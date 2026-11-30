@@ -35,7 +35,7 @@
     "@scorpion/testing": "workspace:*",
     "@scorpion/ui-kit": "workspace:*",
     "@types/pg": "^8.23.1",
-    "fast-check": "4.10.3",
+    "fast-check": "4.11.0",
     "pg": "^8.23.1"
   },
   "peerDependencies": {
