@@ -47,7 +47,7 @@ pnpm check        # ESLint (incl. module boundaries), Prettier, tsc -b, svelte-c
 pnpm test         # Vitest over all packages (Testcontainers tests need Docker)
 pnpm test --filter @scorpion/server   # one package
 pnpm test:e2e     # Playwright smoke test (first: pnpm --filter @scorpion/web exec playwright install chromium)
-pnpm build --profile core-only      # image scorpion:dev-core-only (also: --profile registry)
+pnpm build --profile core-only      # image scorpion:dev-core-only (also: full, denbi, nfdi, registry)
 ```
 
 ## Profiles
@@ -66,7 +66,7 @@ The module lists for each profile are in the comments of the profile files, and 
 matrix is in [docs/architecture.md](docs/architecture.md). Until M2 every profile's module list is
 still empty.
 
-CI publishes the images of `full`, `core-only` and `registry` to `ghcr.io/scorpion-monitoring/scorpion`: `dev-<profile>` follows
+CI publishes the images of `full`, `core-only`, `denbi` and `nfdi` to `ghcr.io/scorpion-monitoring/scorpion`: `dev-<profile>` follows
 `dev`, and `<x.y.z>-<profile>` is built for every release tag (see [CONTRIBUTING.md](CONTRIBUTING.md#images-in-the-registry)).
 
 ```bash
