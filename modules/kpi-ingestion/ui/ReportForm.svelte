@@ -164,7 +164,7 @@
       const result = await commitForm(api, {
         serviceId: selected.service.id,
         period: selected.period,
-        values: valuesPayload(values),
+        values: valuesPayload(values, selected.grid),
       });
       saved = t('submit.form.saved', {
         month: monthLabel(selected.period, locale()),
@@ -251,7 +251,10 @@
                   aria-required={isMandatory(row)}
                   aria-invalid={errors.length > 0}
                   aria-describedby={`${id}-help${errors.length > 0 ? ` ${id}-error` : ''}`}
-                  value={values[row.indicatorId] ?? ''}
+                  readonly={row.locked}
+                  value={row.locked
+                    ? (row.measurement?.value ?? '')
+                    : (values[row.indicatorId] ?? '')}
                   oninput={(event) => {
                     values[row.indicatorId] = event.currentTarget.value;
                     draft.values = { ...values };
@@ -263,6 +266,9 @@
                 {#if unit}<span class="text-sm">{unit}</span>{/if}
               </div>
               <p id={`${id}-help`} class="text-xs opacity-70">
+                {#if row.locked}{t('submit.form.locked')}{unit || bounds || spec.hint
+                    ? ' · '
+                    : ''}{/if}
                 {#if unit}{t('submit.form.unit', { unit })}{/if}
                 {#if bounds}{unit ? ' · ' : ''}{bounds}{/if}
                 {#if spec.hint}{unit || bounds ? ' · ' : ''}{t('submit.form.hint', {

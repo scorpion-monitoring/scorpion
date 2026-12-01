@@ -58,7 +58,10 @@ describe('the manifest', () => {
       'measurement.recorded@1',
       'measurement.deleted@1',
     ]);
-    expect(Object.keys(manifest.registries ?? {})).toEqual(['ingestion.adapter']);
+    expect(Object.keys(manifest.registries ?? {})).toEqual([
+      'ingestion.adapter',
+      'kpi.indicatorLock',
+    ]);
     expect(manifest.routes).toBeTypeOf('function');
     expect(manifest.ui).toBeTypeOf('function');
   });

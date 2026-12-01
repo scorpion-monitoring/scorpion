@@ -13,6 +13,7 @@ import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { eq, sql } from 'drizzle-orm';
 import { serviceRetrieval } from '../db/schema.ts';
 import { PERMISSION_READ, PERMISSION_RETRIEVAL, RESOURCE_SERVICE } from './permissions.ts';
+import type { BibliometricsSettings } from '../settings-schema.ts';
 import { auditActor } from './publications.ts';
 
 export const RETRIEVAL_OPTED_IN_AUDIT = 'bibliometrics.retrieval.opted-in';
@@ -128,5 +129,26 @@ export function createRetrievalService(
     async isOptedInAsSystem(serviceId) {
       return (await stateOf(serviceId.toLowerCase())).optedIn;
     },
+  };
+}
+
+/**
+ * The contribution to kpi.ingestion's registry `kpi.indicatorLock` (ADR-0056, "Amended: locked against manual submissions"): for a
+ * service whose provider opted in, while lookups are on, the indicators of the two Bibliographic KPI settings are filled in by the
+ * refresh, so no person may enter them by hand (the form shows them read-only, a file or API value for them is a 422). Opted out,
+ * or with lookups off, they are open again.
+ */
+export function kpiLock(deps: {
+  retrieval: Pick<RetrievalService, 'isOptedInAsSystem'>;
+  settings: () => Promise<Pick<BibliometricsSettings, 'enabled' | 'kpi'>>;
+}) {
+  return async (serviceId: string): Promise<string[]> => {
+    const settings = await deps.settings();
+    const ids = [settings.kpi.citationsIndicatorId, settings.kpi.publicationsIndicatorId].filter(
+      (id): id is string => id !== undefined,
+    );
+    if (!settings.enabled || ids.length === 0) return [];
+    if (!uuidPattern.test(serviceId)) return [];
+    return (await deps.retrieval.isOptedInAsSystem(serviceId)) ? ids : [];
   };
 }

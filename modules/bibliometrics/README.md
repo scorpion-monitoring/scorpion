@@ -37,6 +37,12 @@ provider opts in:
 - "check now" is a 409 (the page disables the button and says why);
 - no Bibliographic KPI is written for it, and it is not counted as skipped in the job's report: it is in no slice.
 
+**Locked against manual submissions.** While a service is opted in (and lookups are on), its two Bibliographic KPI
+indicators are filled in by the refresh only: this module contributes them to kpi.ingestion's registry
+`kpi.indicatorLock`, so the Data Submission form shows them read-only, a file, an internal call or API v1 that gives one
+is a 422 naming the row, the import template leaves them out, and deleting a month keeps them. Opted out, or with lookups
+off, they are open to a person again.
+
 What it keeps: its publications, the title lookup at doi.org when one is added, and every count already stored (the list,
 the total and the history still show them). Opting out again stops the next refresh; nothing is deleted. A service that
 opts in again gets, in its next month, the citations of the months it missed, so the months still add up to the total.

@@ -133,6 +133,24 @@ decided by the service's provider:
    `PUT /bibliometrics/services/{serviceId}/retrieval` (internal) changes it; the publication list answers it as `retrieval`
    with `canChange`. Public API v1 is unchanged.
 
+## Amended: locked against manual submissions
+
+(2026-12-01, the maintainer.) A value a person enters for a Bibliographic KPI of an opted-in service would compete with the
+refresh, which writes the month that just ended and subtracts every earlier month. So while a service is opted in and
+lookups are on, its two Bibliographic indicators are **locked**: no person may enter them, in any way.
+
+- **The mechanism is a registry of kpi.ingestion**, `kpi.indicatorLock` (rule 7 of CLAUDE.md: kpi.ingestion does not depend on
+  bibliometrics and never names it). An entry answers, for one service, the ids of the indicators its module fills in; the
+  lock is the union, asked at every write. `bibliometrics` contributes the two indicators of its settings for an opted-in
+  service.
+- **What it locks.** `upsertBatch` (the form, the files, the internal routes, API v1 and the migration tool) refuses a row of a
+  locked indicator with a 422 naming it; the trusted `upsertBatchAsSystem` is not locked. The month grid marks the row
+  `locked`, the form shows it read-only and never requires it, and the import template leaves it out.
+- **Deleting a month keeps the locked values** (decided here, not by the maintainer): the delete of a month undoes what people
+  entered; the refresh's values are not theirs to delete. A month's `storedCount` leaves them out.
+- **Values entered before the opt-in stay** and count in the sums, so the months still add up to the total. Opting out, or
+  turning lookups off, opens the indicators again.
+
 ## Consequences
 
 - A DOI resolved once serves every service that lists it, and its metadata outlives the publication rows. Adding a

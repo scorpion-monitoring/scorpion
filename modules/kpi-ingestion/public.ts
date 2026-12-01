@@ -67,6 +67,14 @@ export {
   type AdapterOutput,
 } from './service/adapters.ts';
 export { escapeCell, unescapeCell } from './service/escape.ts';
+// Indicators another module fills in for a service, which no person may enter by hand (ADR-0056, "Amended: locked against manual
+// submissions"); `bibliometrics` contributes.
+export {
+  INDICATOR_LOCK_REGISTRY,
+  indicatorLockEntrySchema,
+  LOCKED_PROBLEM,
+  type IndicatorLockEntry,
+} from './service/locks.ts';
 export { parseCsv, writeCsv, type CsvResult } from './service/csv.ts';
 export { guardXlsx, MAX_INFLATED_BYTES, type GuardResult } from './service/xlsx-guard.ts';
 export {

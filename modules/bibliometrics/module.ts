@@ -10,7 +10,7 @@ import {
 } from '@scorpion/integrations';
 import { defineModule, type JobResult } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
-import type { KpiIngestionPublic } from '@scorpion/kpi-ingestion/public';
+import { INDICATOR_LOCK_REGISTRY, type KpiIngestionPublic } from '@scorpion/kpi-ingestion/public';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { registerRoutes } from './routes.ts';
 import {
@@ -27,7 +27,7 @@ import {
   RESOURCE_SERVICE,
 } from './service/permissions.ts';
 import { writePolicy } from './service/policy.ts';
-import { createRetrievalService, type RetrievalService } from './service/retrieval.ts';
+import { createRetrievalService, kpiLock, type RetrievalService } from './service/retrieval.ts';
 import { citationsUpdatedSchema } from './service/events.ts';
 import { refreshJobDataSchema, runRefreshJob } from './service/job.ts';
 import { kpiSettingCheck, type KpiWriteDeps } from './service/kpi-write.ts';
@@ -109,6 +109,7 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
   let citations: CitationService | undefined;
   let openAlexParts: OpenAlexSourceDeps | undefined;
   let kpiParts: KpiWriteDeps | undefined;
+  let lockParts: ((serviceId: string) => Promise<string[]>) | undefined;
   const need = <T>(value: T | undefined): T => {
     if (value === undefined) throw new Error('bibliometrics: asked before start');
     return value;
@@ -182,6 +183,10 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
       [CITATION_SOURCE_REGISTRY]: [openAlexSource(() => need(openAlexParts))],
       // The two KPI indicators must be numeric and in the category Bibliographic: a 422 on save, not only the picker (ADR-0057).
       'settings.check': [{ module: MODULE_ID, check: kpiSettingCheck(() => need(kpiParts)) }],
+      // The Bibliographic KPIs of an opted-in service are filled in by the refresh: kpi.ingestion refuses them by hand (ADR-0056).
+      [INDICATOR_LOCK_REGISTRY]: [
+        { module: MODULE_ID, locked: (serviceId: string) => need(lockParts)(serviceId) },
+      ],
       // Approved members of the service's provider may change its publications, and its approved managers may opt it in to
       // citation retrieval; asked of registry.services at every call.
       'authz.resourcePolicy': [
@@ -215,6 +220,7 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
       const common = { authz: ctx.deps['core.authz'], services };
       // The provider's opt-in to citation retrieval (ADR-0056, "Amended: the provider opts in").
       const retrieval = createRetrievalService(ctx, common);
+      lockParts = kpiLock({ retrieval, settings: () => ctx.settings.get() });
       // The Bibliographic KPI: trusted reads of kpi.framework and the trusted write of kpi.ingestion, called by the refresh only.
       kpiParts = {
         kpi: ctx.deps['kpi.framework'],

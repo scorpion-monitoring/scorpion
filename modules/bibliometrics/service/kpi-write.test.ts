@@ -199,9 +199,11 @@ describe('the citations KPI', () => {
     expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-05': 10, '2026-06': 5 });
   });
 
-  it('counts a value a person entered in an earlier month, so the sum still equals the total', async () => {
+  it('counts a value a person entered in an earlier month (before the opt-in locked it), so the sum still equals the total', async () => {
     const w = await kpiWorld();
     await w.save({ citationsIndicatorId: w.ind.citations.id });
+    // Opted out, the indicator is open to a person; opted in, it is locked (see "the lock against manual submissions").
+    await w.biblio.retrieval.set(w.people.admin, w.svc.id, false);
     await w.biblio.publications.list(w.people.admin, w.svc.id, { page: 0, pageSize: 5 });
     const ingestion = w.kernel.services.get('kpi.ingestion') as {
       measurements: {
@@ -214,6 +216,7 @@ describe('the citations KPI', () => {
       [{ indicator: w.ind.citations.id, period: '2026-02', value: 40 }],
       { source: 'form' },
     );
+    await w.biblio.retrieval.set(w.people.admin, w.svc.id, true);
     await w.add(w.svc.id, 50);
     await w.refresh([w.svc.id]);
     expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-02': 40, '2026-06': 10 });

@@ -1,8 +1,9 @@
 // The provider's opt-in to citation retrieval (ADR-0056, "Amended: the provider opts in") against real Postgres, the real
 // authoriser and the real audit trail: every service starts opted out; only Admin and an approved manager of the service's provider
 // may switch it (a member who is not a manager, another provider and an anonymous caller may not); each change writes an audit
-// entry in its transaction; and only an opted-in service's DOIs reach a citation source, by the monthly refresh and "check now",
-// and only it gets the Bibliographic KPIs. What is stored stays readable after an opt-out.
+// entry in its transaction; only an opted-in service's DOIs reach a citation source, by the monthly refresh and "check now",
+// and only it gets the Bibliographic KPIs, which are then locked against manual submissions in kpi.ingestion (the registry
+// `kpi.indicatorLock`). What is stored stays readable after an opt-out.
 import { Unauthorized, type Actor } from '@scorpion/contracts';
 import { createStubOpenAlex } from '@scorpion/integrations';
 import type { JobRun, ModuleContext } from '@scorpion/kernel';
@@ -17,6 +18,7 @@ import {
 } from '../test/harness.ts';
 import { kpiWorld } from '../test/kpi-world.ts';
 import { REFRESH_JOB } from './citations.ts';
+import { LOCKED_PROBLEM } from '@scorpion/kpi-ingestion/public';
 import { RETRIEVAL_OPTED_IN_AUDIT, RETRIEVAL_OPTED_OUT_AUDIT } from './retrieval.ts';
 
 const h = useBibliometrics();
@@ -240,5 +242,135 @@ describe('what the opt-in decides', () => {
       { period: '2026-06', value: '12' },
       { period: '2026-08', value: '8' },
     ]);
+  });
+});
+
+describe('the lock against manual submissions', () => {
+  type Ingestion = {
+    measurements: {
+      upsertBatch: (...args: unknown[]) => Promise<unknown>;
+      upsertByName: (...args: unknown[]) => Promise<unknown>;
+      deleteMonth: (...args: unknown[]) => Promise<{ deleted: number }>;
+    };
+    reads: {
+      grid: (
+        ...args: unknown[]
+      ) => Promise<{ storedCount: number; rows: { indicatorId: string; locked: boolean }[] }>;
+    };
+    ingestion: { template: (...args: unknown[]) => Promise<{ bytes: Uint8Array }> };
+  };
+  const ingestionOf = (s: BiblioStarted) => s.kernel.services.get('kpi.ingestion') as Ingestion;
+
+  async function lockedWorld() {
+    const w = await kpiWorld(h);
+    await w.save({
+      citationsIndicatorId: w.ind.citations.id,
+      publicationsIndicatorId: w.ind.publications.id,
+    });
+    return { ...w, kpii: ingestionOf(w) };
+  }
+
+  it('refuses a citations or publications value by hand for an opted-in service, naming the row, in every shape [ASVS-8.2.1]', async () => {
+    const w = await lockedWorld();
+    const rows = [
+      { indicator: w.ind.citations.id, period: '2026-05', value: 4 },
+      { indicator: w.ind.publications.id, period: '2026-05', value: 1 },
+    ];
+    await expect(
+      w.kpii.measurements.upsertBatch(w.people.member, w.svc.id, rows, { source: 'form' }),
+    ).rejects.toMatchObject({
+      status: 422,
+      errors: [
+        { in: 'body', path: 'rows[0].indicator', message: LOCKED_PROBLEM },
+        { in: 'body', path: 'rows[1].indicator', message: LOCKED_PROBLEM },
+      ],
+    });
+    // Admin too: the value is the refresh's, not a person's.
+    await expect(
+      w.kpii.measurements.upsertBatch(w.people.admin, w.svc.id, rows.slice(0, 1), {
+        source: 'csv',
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+    // The legacy shape of API v1 names it as `[0].kpi`.
+    await expect(
+      w.kpii.measurements.upsertByName(w.people.member, w.svc.id, [
+        { kpi: w.ind.citations.id, value: 4, date: '2026-05' },
+      ]),
+    ).rejects.toMatchObject({
+      status: 422,
+      errors: [{ in: 'body', path: '[0].kpi', message: LOCKED_PROBLEM }],
+    });
+    const { rows: stored } = await w.pool.query(
+      'select 1 from kpii_measurement where service_id = $1',
+      [w.svc.id],
+    );
+    expect(stored).toEqual([]);
+  });
+
+  it('opens again when the provider opts out, or lookups are turned off', async () => {
+    const w = await lockedWorld();
+    const row = { indicator: w.ind.citations.id, period: '2026-05', value: 4 };
+    await w.biblio.retrieval.set(w.people.manager, w.svc.id, false);
+    await expect(
+      w.kpii.measurements.upsertBatch(w.people.member, w.svc.id, [row], { source: 'form' }),
+    ).resolves.toMatchObject({ inserted: 1 });
+    await w.biblio.retrieval.set(w.people.manager, w.svc.id, true);
+    const settings = w.settingsAdmin();
+    const current = await settings.get(w.people.admin, 'bibliometrics');
+    await settings.update(w.people.admin, 'bibliometrics', {
+      version: current.version,
+      values: {
+        enabled: false,
+        kpi: {
+          citationsIndicatorId: w.ind.citations.id,
+          publicationsIndicatorId: w.ind.publications.id,
+        },
+      },
+    });
+    await expect(
+      w.kpii.measurements.upsertBatch(w.people.member, w.svc.id, [{ ...row, value: 5 }], {
+        source: 'form',
+      }),
+    ).resolves.toMatchObject({ updated: 1 });
+  });
+
+  it('marks the locked rows of the month grid, keeps their values when the month is deleted, and leaves them out of the template', async () => {
+    const w = await lockedWorld();
+    await w.add(w.svc.id, 9, { given: '2026-06' });
+    await w.refresh();
+    const grid = await w.kpii.reads.grid(w.people.manager, w.svc.id, '2026-06');
+    expect(grid.rows.map((row) => row.locked)).toEqual([true, true]);
+    // Two values are stored for June, both locked: a delete of the month would delete none.
+    expect(grid.storedCount).toBe(0);
+    expect(
+      (
+        await w.kpii.measurements.deleteMonth(w.people.manager, {
+          serviceId: w.svc.id,
+          period: '2026-06',
+        })
+      ).deleted,
+    ).toBe(0);
+    const { rows } = await w.pool.query<{ n: number }>(
+      `select count(*)::int as n from kpii_measurement where service_id = $1 and period = '2026-06-30'`,
+      [w.svc.id],
+    );
+    expect(rows[0]!.n).toBe(2);
+    const template = await w.kpii.ingestion.template(w.people.member, w.svc.id, 'csv');
+    const header = new TextDecoder().decode(template.bytes).split(/\r?\n/)[0]!;
+    expect(header).not.toContain(w.ind.citations.name);
+    expect(header).not.toContain(w.ind.publications.name);
+    // Opted out, the template has their columns again.
+    await w.biblio.retrieval.set(w.people.manager, w.svc.id, false);
+    const open = await w.kpii.ingestion.template(w.people.member, w.svc.id, 'csv');
+    expect(new TextDecoder().decode(open.bytes)).toContain(w.ind.citations.name);
+  });
+
+  it('does not lock the services that have not opted in, nor anything with the KPI settings empty', async () => {
+    const w = await kpiWorld(h);
+    const row = { indicator: w.ind.citations.id, period: '2026-05', value: 4 };
+    // The settings are empty: nothing to lock even though the service is opted in.
+    await expect(
+      ingestionOf(w).measurements.upsertBatch(w.people.member, w.svc.id, [row], { source: 'form' }),
+    ).resolves.toMatchObject({ inserted: 1 });
   });
 });

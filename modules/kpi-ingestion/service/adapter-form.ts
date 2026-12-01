@@ -32,7 +32,7 @@ export const formAdapter: AdapterEntry = {
     }
     if (rows.length > 0)
       for (const indicator of context.indicators)
-        if (indicator.mandatory && !given.has(indicator.indicatorId))
+        if (indicator.mandatory && !indicator.locked && !given.has(indicator.indicatorId))
           problems.push({
             row: 1,
             column: position.get(indicator.indicatorId)!,

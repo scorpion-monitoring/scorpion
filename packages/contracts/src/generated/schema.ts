@@ -13061,6 +13061,8 @@ export interface paths {
                                     value: string;
                                     valueNumber: number | null;
                                 } | null;
+                                /** @description Another module fills this indicator in for the service (such as the Bibliographic KPIs of a service opted in to citation retrieval): a submission of it is refused with a 422, and deleting the month keeps its value. */
+                                locked: boolean;
                             }[];
                             /** @description How many values the service has for the month, of every indicator (a dropped one included): what a delete of the month deletes. */
                             storedCount: number;
