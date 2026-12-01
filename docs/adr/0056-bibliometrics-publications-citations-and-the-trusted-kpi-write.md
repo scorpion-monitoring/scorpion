@@ -82,6 +82,33 @@ earlier month written. The maintainer changed this before the release, because t
   publication of no known month is skipped until a member gives it on the page, through a new delegated route
   `PATCH …/publications/{publicationId}` with the scoped write (stored on `biblio_publication`, audited).
 
+## Amended: monthly refresh, the KPI written for the past month
+
+(2026-12-01, the maintainer.) The refresh ran every Monday at 04:00 UTC and wrote the citations KPI into the month the run
+happened in. A month's value was therefore final only after its last Monday: citations gained between that Monday and the
+end of the month were counted in the next month, so the split between months followed the weekday, not the calendar. And
+"check now" also wrote the KPI, so a manual check in the middle of a month overwrote the month with a partial value.
+
+1. **The refresh runs once a month, on the 1st at 04:00 UTC (`0 4 1 * *`), and writes the month that just ended.** There
+   is no weekly run any more. The job keeps its name, its slices of 2,000 DOIs, its retry and its timeout. A scheduled run
+   writes the month **before `since`**, the start of the refresh's first slice, which every later slice already carries in
+   its job data; it never reads the clock per slice, so a slice that runs late or a retry writes the same month, and the run
+   of 1 January writes December of the year before. Citations: the total now minus the sum of the months **before** the
+   written one. Publications: every month from the first publication to the written month; a publication dated after it is
+   left out, and the run of its own month counts it. The rest of the sprint 3 amendment stands (the whole total on the
+   first run, a negative month written as it is, a service skipped while incomplete or undated, the 1900 clamp).
+2. **"Check now" refreshes the counts but writes no KPI value.** `refresh` calls the KPI write only for `trigger ===
+'schedule'`; it stays the only caller of the trusted write.
+3. **The citation history of a publication is month-wise:** at most one point per source and month (the latest count of
+   that month), at most 120 (ten years of months). The answer keeps its shape, so `day` is the UTC day of the count shown.
+   Snapshots are not changed or deleted. A citation series of a whole service comes from the measurements, which the Trend
+   widget already reads; nothing new is needed for it.
+
+**Changeover (no migration).** The Monday run of 1 December 2026 wrote a partial December under the old logic. The run of
+1 January 2027 overwrites December with the full value (the total minus everything before December), so no data migration
+is needed. Citations gained from 24 to 30 November stay in December. A month in which a service was incomplete stays empty,
+and the next month's value includes those citations: the months always add up to the total.
+
 ## Consequences
 
 - A DOI resolved once serves every service that lists it, and its metadata outlives the publication rows. Adding a
