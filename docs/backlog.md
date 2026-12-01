@@ -530,9 +530,9 @@ Found while using the instance; not yet investigated.
   that Vite bundles (ADR-0038, decision 2). Method: `docker image inspect` on `docker build --build-arg PROFILE=registry` of each tree on the same machine.
 - **The reference is English.** `@scalar/api-reference` 1.74.0 has no `locale` option (its bundle holds German and other texts, but `<html lang>` does not
   select them; tried with `de`). When it gets one, the route can pass the browser's language; the landing page and the link back are en and de already.
-- **One policy report on load.** The bundle's Zod tests `Function('')` inside a `try`; the reference's policy has no `'unsafe-eval'`, so the browser reports a
-  `script-src` violation of `eval`, and Zod falls back. No console message. `e2e/support/reference.ts` (`KNOWN_REPORTS`) names it and fails on any other; if a
-  Scalar upgrade removes it the test says so (the list is then emptied), if it adds one the upgrade is read first (ADR-0038).
+- **~~One policy report on load.~~ Gone with `@scalar/api-reference` 1.85.0.** Up to 1.82.1 the bundle's Zod tested `Function('')` inside a `try` and the
+  browser reported a `script-src` violation of `eval`. The Dependabot bump to 1.85.0 (PR #200) removed it; `KNOWN_REPORTS` in `e2e/support/reference.ts` is
+  now empty, so any report after a Scalar upgrade fails the test and is read first (ADR-0038).
 - **"Powered by Scalar" is a link to the vendor** in the sidebar of the reference. It is followed only by a click and nothing is fetched. Hiding it would be a
   custom CSS rule; not done, as the licence (MIT) does not ask for it and the maintainer did not ask to.
 - **`/docs/reference` is reachable on a fresh install** (before the first administrator exists), unlike the shell's pages, which show the first-administrator form.

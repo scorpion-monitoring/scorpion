@@ -114,7 +114,7 @@ test.describe('the API reference', () => {
     expect(after).toBe(before);
     for (const secret of [good, wrong, invented]) expect(after).not.toContain(secret);
 
-    // 6. Nothing left the origin (the landing page and the reference), and the policy had one report: the known one.
+    // 6. Nothing left the origin (the landing page and the reference), and the policy had no report beyond the known ones (none today).
     expectNoForeignRequest(seen.requests, new URL(baseURL!).origin);
     expect(await seen.reports()).toEqual(KNOWN_REPORTS);
     expect(seen.policyMessages).toEqual([]);
