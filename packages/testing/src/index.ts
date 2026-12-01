@@ -39,8 +39,10 @@ export {
 } from './kpi.ts';
 export { makeMeasurement, type MakeMeasurement, type MeasurementRow } from './measurements.ts';
 export {
+  makeCitationSnapshot,
   makeDoiMetadata,
   makePublication,
+  type MakeCitationSnapshot,
   type MakeDoiMetadata,
   type MakePublication,
   type PublicationRow,
