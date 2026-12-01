@@ -62,14 +62,18 @@ describe('historySpec', () => {
   const points = [
     { source: 'openalex', day: '2026-06-01', citedByCount: 3 },
     { source: 'other', day: '2026-06-01', citedByCount: 9 },
-    { source: 'openalex', day: '2026-06-08', citedByCount: 5 },
+    { source: 'openalex', day: '2026-07-28', citedByCount: 5 },
   ];
-  it('draws the points of the source the list shows, oldest first', () => {
+  it('draws the points of the source the list shows, oldest first, one per month labelled with the month', () => {
     expect(historySpec(points, 'openalex', 'Citations', 'en')).toEqual({
       type: 'line',
-      categories: ['Jun 1, 2026', 'Jun 8, 2026'],
+      categories: ['June 2026', 'July 2026'],
       series: [{ name: 'Citations', values: [3, 5] }],
     });
+    expect(historySpec(points, 'openalex', 'Zitationen', 'de')?.categories).toEqual([
+      'Juni 2026',
+      'Juli 2026',
+    ]);
   });
   it('draws nothing without a point', () => {
     expect(historySpec([], 'openalex', 'Citations', 'en')).toBeNull();

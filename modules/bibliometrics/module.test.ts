@@ -4,6 +4,7 @@ import manifest from './module.ts';
 import packageJson from './package.json' with { type: 'json' };
 import { CITATIONS_UPDATED_EVENT, REFRESH_JOB } from './service/citations.ts';
 import { citationsUpdatedSchema } from './service/events.ts';
+import { refreshJobDataSchema } from './service/job.ts';
 import { PERMISSION_READ, PERMISSION_WRITE } from './service/permissions.ts';
 import { writePolicy } from './service/policy.ts';
 import {
@@ -27,16 +28,17 @@ describe('the manifest', () => {
     ]);
   });
 
-  it('emits the citation event, listens to nothing, and has the weekly refresh job', () => {
+  it('emits the citation event, listens to nothing, and has the monthly refresh job', () => {
     expect(Object.keys(manifest.events?.emits ?? {})).toEqual([CITATIONS_UPDATED_EVENT]);
     expect(manifest.events?.emits?.[CITATIONS_UPDATED_EVENT]).toBe(citationsUpdatedSchema);
     expect(manifest.events?.on).toBeUndefined();
     expect(manifest.jobs?.map((job) => job.name)).toEqual([REFRESH_JOB]);
     const job = manifest.jobs![0]!;
-    // Monday 04:00 UTC.
-    expect(job.schedule).toBe('0 4 * * 1');
-    expect(job.retry.limit).toBeGreaterThan(0);
-    expect(job.timeoutSeconds).toBeGreaterThan(0);
+    // The 1st of each month, 04:00 UTC; the retry and the timeout are those of the weekly job it replaced.
+    expect(job.schedule).toBe('0 4 1 * *');
+    expect(job.data).toBe(refreshJobDataSchema);
+    expect(job.retry).toEqual({ limit: 2, delaySeconds: 900 });
+    expect(job.timeoutSeconds).toBe(1800);
   });
 
   it('declares the registry biblio.citationSource and contributes OpenAlex as its one built-in entry', () => {

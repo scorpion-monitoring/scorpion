@@ -15381,7 +15381,7 @@ export interface paths {
         };
         /**
          * The citation history of a publication
-         * @description The citation counts of a publication of this service over time: at most one per source and day (the latest), the last 520, oldest first. A publication of another service is a 404.
+         * @description The citation counts of a publication of this service over time: at most one point per source and month (the latest count of that month), the last 120, oldest first. A publication of another service is a 404.
          */
         get: {
             parameters: {
@@ -15407,13 +15407,13 @@ export interface paths {
                             /** Format: uuid */
                             publicationId: string;
                             doi: string;
-                            /** @description Oldest first; at most one point per source and day (the latest count of that day), the last 520. A week with no count (not found, failed) has no point. */
+                            /** @description Oldest first; at most one point per source and month (the latest count of that month), the last 120. A month with no count (not found, failed) has no point. */
                             points: {
                                 /** @description The id of the citation source. */
                                 source: string;
                                 /**
                                  * Format: date
-                                 * @description The UTC day of the count.
+                                 * @description The UTC day of the count: the latest count of its month.
                                  */
                                 day: string;
                                 citedByCount: number;

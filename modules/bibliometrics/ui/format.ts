@@ -43,7 +43,10 @@ export const waitMinutes = (seconds: number | undefined) =>
 export const doiHref = (doi: string) =>
   `https://doi.org/${doi.split('/').map(encodeURIComponent).join('/')}`;
 
-/** The history of one source as a line chart: one category per day, oldest first. */
+/**
+ * The history of one source as a line chart: one category per month (the server sends the latest count of each month), labelled
+ * with the month and year, oldest first.
+ */
 export function historySpec(
   points: readonly { source: string; day: string; citedByCount: number }[],
   source: string | null,
@@ -54,7 +57,7 @@ export function historySpec(
   if (mine.length === 0) return null;
   return {
     type: 'line',
-    categories: mine.map((point) => dayText(point.day, locale)),
+    categories: mine.map((point) => issuedText(point.day.slice(0, 7), locale)!),
     series: [{ name: series, values: mine.map((point) => point.citedByCount) }],
   };
 }

@@ -1,15 +1,18 @@
-// The two Bibliographic KPIs (ADR-0056 decisions 5 and 7, amended in M16 sprint 3), written after a slice of the citation refresh
-// through the trusted `kpi.ingestion.upsertBatchAsSystem` with source `bibliometrics`, for the services the slice finishes. Only
-// `refresh` calls `writeKpi` (a test checks it). Both are written so that the Trend widget, which adds the months up, shows totals:
+// The two Bibliographic KPIs (ADR-0056 decisions 5 and 7, amended in M16 sprint 3 and for the monthly refresh), written after a
+// slice of the scheduled citation refresh through the trusted `kpi.ingestion.upsertBatchAsSystem` with source `bibliometrics`, for
+// the services the slice finishes. Only `refresh` calls `writeKpi`, and only for a scheduled run (a test checks it); "check now"
+// writes none. The run on the 1st writes the month that just ended (`kpiPeriodOf(since)`), so every slice and retry of one refresh
+// writes the same month. Both are written so that the Trend widget, which adds the months up, shows totals:
 //
 // - **Citations** (`kpi.citationsIndicatorId`): the month's new citations, the service's total now minus the sum of the values the
-//   indicator has in earlier months (`reads.totalsAsSystem`). With none, the whole total goes in as its start. A removed publication or
+//   indicator has in the months before it (`reads.totalsAsSystem`). With none, the whole total goes in as its start. A removed publication or
 //   a lowered count gives a negative month, so the months always add up to the total. The total is taken only when it is whole: every
 //   publication has a count of the primary source taken by **this** refresh (`since`); otherwise the service is skipped and counted.
-// - **Publications** (`kpi.publicationsIndicatorId`): for every month from the first to the current one, how many of the service's
+// - **Publications** (`kpi.publicationsIndicatorId`): for every month from the first to the written one, how many of the service's
 //   publications were issued in it (0 for a month with none). The month is the one a provider member gave, else the agency's date
 //   at month or day precision. A service with a publication of no such month is skipped and counted: the page asks the provider for
-//   it (no guess). A date after the current month counts in the current month, one before 1900 in January 1900.
+//   it (no guess). A publication dated after the written month is left out (the run of its own month counts it), one before 1900
+//   counts in January 1900.
 import type { FieldProblem } from '@scorpion/contracts';
 import type { Db } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
@@ -119,24 +122,34 @@ const monthAt = (index: number) =>
   `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 
 /**
+ * The month a scheduled refresh writes: the one before `since` (in UTC), the start of the refresh's first slice, which every later
+ * slice carries. So a slice that runs late, or a retry, writes the same month; the run of 1 January writes December. Exported for
+ * its table-driven test.
+ */
+export const kpiPeriodOf = (since: Date) => monthAt(monthIndex(monthOf(since)) - 1);
+
+/**
  * The month counts of one service's publications from its first month (or the first month the indicator already holds, so a month
- * whose publications were removed goes back to 0) to the current month. Exported for its table-driven test.
+ * whose publications were removed goes back to 0) to `period` (`YYYY-MM`). A publication of a later month is left out. Exported for
+ * its table-driven test.
  */
 export function publicationMonths(
   months: readonly string[],
   firstStored: string | undefined,
-  now: Date,
+  period: string,
 ): { period: string; value: number }[] {
-  const current = monthIndex(monthOf(now));
+  const last = monthIndex(period);
   const floor = MIN_YEAR * 12;
-  const indices = months.map((month) => Math.max(floor, Math.min(current, monthIndex(month))));
-  if (firstStored !== undefined) indices.push(Math.max(floor, monthIndex(firstStored)));
-  if (indices.length === 0) return [];
+  const counted = months
+    .map((month) => Math.max(floor, monthIndex(month)))
+    .filter((index) => index <= last);
+  const starts = [...counted];
+  if (firstStored !== undefined) starts.push(Math.max(floor, monthIndex(firstStored)));
+  if (starts.length === 0) return [];
   const counts = new Map<number, number>();
-  for (const index of indices.slice(0, months.length))
-    counts.set(index, (counts.get(index) ?? 0) + 1);
+  for (const index of counted) counts.set(index, (counts.get(index) ?? 0) + 1);
   const out: { period: string; value: number }[] = [];
-  for (let index = Math.min(...indices); index <= current; index++)
+  for (let index = Math.min(...starts); index <= last; index++)
     out.push({ period: monthAt(index), value: counts.get(index) ?? 0 });
   return out;
 }
@@ -150,7 +163,8 @@ interface Run {
   lastDoi: string | undefined;
   /** When the refresh began (its first slice): a count taken before is not of this run. */
   since: Date;
-  now: Date;
+  /** The month written (`YYYY-MM`): `kpiPeriodOf(since)` for the scheduled refresh. */
+  period: string;
   log: { warn: (data: object, message: string) => void };
 }
 
@@ -206,7 +220,7 @@ export async function writeKpi(db: Db, deps: KpiWriteDeps, input: Run): Promise<
      group by p.service_id
      order by p.service_id`);
 
-  const current = monthOf(input.now);
+  const period = input.period;
   const write = async (
     serviceId: string,
     rows: { indicator: string; period: string; value: number }[],
@@ -243,14 +257,10 @@ export async function writeKpi(db: Db, deps: KpiWriteDeps, input: Run): Promise<
       if (Number(row.found) < Number(row.of) || !input.source) report.citationsSkippedIncomplete++;
       else if (!effective.has(citationsId)) report.citationsSkippedNotInSet++;
       else {
-        const [earlier] = await deps.reads.totalsAsSystem(row.service_id, [citationsId], current);
+        const [earlier] = await deps.reads.totalsAsSystem(row.service_id, [citationsId], period);
         const value = Number(row.total ?? 0) - (earlier?.sum ?? 0);
         if (
-          await write(
-            row.service_id,
-            [{ indicator: citationsId, period: current, value }],
-            'new citations',
-          )
+          await write(row.service_id, [{ indicator: citationsId, period, value }], 'new citations')
         )
           report.citationsWritten++;
       }
@@ -274,11 +284,11 @@ export async function writeKpi(db: Db, deps: KpiWriteDeps, input: Run): Promise<
         report.publicationsSkippedUndated++;
         continue;
       }
-      const [stored] = await deps.reads.totalsAsSystem(row.service_id, [publicationsId], current);
+      const [stored] = await deps.reads.totalsAsSystem(row.service_id, [publicationsId], period);
       const months = publicationMonths(
         dated.map((entry) => entry.month!),
         stored?.firstPeriod.slice(0, 7),
-        input.now,
+        period,
       );
       if (
         await write(

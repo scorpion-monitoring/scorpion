@@ -13,7 +13,7 @@ import { citationRun, citationSnapshot, doiMetadata, publication } from '../db/s
 import type { BibliometricsSettings } from '../settings-schema.ts';
 import { PERMISSION_READ, PERMISSION_WRITE, RESOURCE_SERVICE } from './permissions.ts';
 import type { MetadataStore } from './publications.ts';
-import { kpiOff, writeKpi, type KpiReport, type KpiWriteDeps } from './kpi-write.ts';
+import { kpiOff, kpiPeriodOf, writeKpi, type KpiReport, type KpiWriteDeps } from './kpi-write.ts';
 import { SOURCE_BATCH_SIZE, type CitationSourceEntry, type SourceCounts } from './sources.ts';
 
 export const REFRESH_JOB = 'bibliometrics.citations.refresh';
@@ -22,8 +22,8 @@ export const CITATIONS_UPDATED_EVENT = 'bibliometrics.citations.updated@1';
 export const SLICE_SIZE = 2000;
 /** "Check now" is refused for this long after the last manual refresh of the service. */
 export const MANUAL_COOLDOWN_SECONDS = 600;
-/** The most points the history of a publication has: ten years of weeks. */
-export const HISTORY_MAX_POINTS = 520;
+/** The most points the history of a publication has: ten years of months. */
+export const HISTORY_MAX_POINTS = 120;
 /** The most DOIs whose metadata one slice looks up again (each lookup may take up to 5 s). */
 export const METADATA_RETRIES_PER_SLICE = 200;
 
@@ -72,7 +72,7 @@ export interface RefreshReport extends KpiReport {
 
 export interface HistoryPoint {
   source: string;
-  /** The UTC day of the snapshot, `YYYY-MM-DD`. */
+  /** The UTC day of the snapshot, `YYYY-MM-DD`: the day of the latest count of its month. */
   day: string;
   citedByCount: number;
   takenAt: Date;
@@ -81,7 +81,7 @@ export interface HistoryPoint {
 export interface History {
   publicationId: string;
   doi: string;
-  /** Oldest first: at most one point per source and day (the latest of that day), at most 520. */
+  /** Oldest first: at most one point per source and month (the latest count of that month), at most 120. */
   points: HistoryPoint[];
 }
 
@@ -427,8 +427,9 @@ export function createCitationService(
         report.failed += counts.failed;
       }
 
-      // The KPI after the counts of every source are stored; only here (a test checks that nothing else writes it).
-      if (deps.kpi && sources.length > 0)
+      // The KPI after the counts of every source are stored; only here (a test checks that nothing else writes it), and only for the
+      // scheduled refresh, which writes the month before it began. "Check now" refreshes the counts but writes no month.
+      if (trigger === 'schedule' && deps.kpi && sources.length > 0)
         Object.assign(
           report,
           await writeKpi(db, deps.kpi, {
@@ -437,7 +438,7 @@ export function createCitationService(
             serviceIds: part.serviceIds,
             lastDoi: part.next,
             since,
-            now: clock(),
+            period: kpiPeriodOf(since),
             log: ctx.log,
           }),
         );
@@ -509,6 +510,7 @@ export function createCitationService(
           and(eq(publication.id, publicationId.toLowerCase()), eq(publication.serviceId, service)),
         );
       if (!row) throw new NotFound('This service has no such publication.');
+      // The latest count of each source and UTC month; `day` is the day of that count.
       const { rows } = await db.execute<{
         source: string;
         day: string;
@@ -516,14 +518,15 @@ export function createCitationService(
         taken_at: Date | string;
       }>(sql`
         select source, day, cited_by_count, taken_at from (
-          select distinct on (source, day) source, day, cited_by_count, taken_at
+          select distinct on (source, month) source, day, cited_by_count, taken_at
             from (
-              select source, to_char(taken_at at time zone 'UTC', 'YYYY-MM-DD') as day, cited_by_count, taken_at
+              select source, to_char(taken_at at time zone 'UTC', 'YYYY-MM') as month,
+                     to_char(taken_at at time zone 'UTC', 'YYYY-MM-DD') as day, cited_by_count, taken_at
                 from ${citationSnapshot}
                where doi = ${row.doi}
             ) snapshots
-           order by source, day, taken_at desc
-        ) daily
+           order by source, month, taken_at desc
+        ) monthly
         order by taken_at desc
         limit ${HISTORY_MAX_POINTS}`);
       return {

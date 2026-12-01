@@ -128,7 +128,7 @@ export const publicationListSchema = listEnvelope(publicationSchema).extend({
 
 export const historyPointSchema = z.object({
   source: z.string().describe('The id of the citation source.'),
-  day: z.iso.date().describe('The UTC day of the count.'),
+  day: z.iso.date().describe('The UTC day of the count: the latest count of its month.'),
   citedByCount: z.number().int().min(0),
   takenAt: z.iso.datetime(),
 });
@@ -140,7 +140,7 @@ export const publicationHistorySchema = z.object({
     .array(historyPointSchema)
     .max(HISTORY_MAX_POINTS)
     .describe(
-      `Oldest first; at most one point per source and day (the latest count of that day), the last ${HISTORY_MAX_POINTS}. A week with no count (not found, failed) has no point.`,
+      `Oldest first; at most one point per source and month (the latest count of that month), the last ${HISTORY_MAX_POINTS}. A month with no count (not found, failed) has no point.`,
     ),
 });
 
@@ -270,7 +270,7 @@ export const publicationHistoryRoute = createRoute({
   path: `${BASE}/{publicationId}/history`,
   permission: PERMISSION_READ,
   summary: 'The citation history of a publication',
-  description: `The citation counts of a publication of this service over time: at most one per source and day (the latest), the last ${HISTORY_MAX_POINTS}, oldest first. A publication of another service is a 404.`,
+  description: `The citation counts of a publication of this service over time: at most one point per source and month (the latest count of that month), the last ${HISTORY_MAX_POINTS}, oldest first. A publication of another service is a 404.`,
   request: { params: publicationParams },
   responses: {
     200: {

@@ -4,7 +4,7 @@ The publications of a service, by DOI, and their citation counts over time. Deci
 [ADR-0056](../../docs/adr/0056-bibliometrics-publications-citations-and-the-trusted-kpi-write.md); plan:
 [M16](../../docs/m16-sprint-plan.md).
 
-Status: M16 done (sprint 3). The service page has a section "Publications"; the weekly citation refresh can fill two
+Status: M16 done (sprint 3). The service page has a section "Publications"; the monthly citation refresh can fill two
 Bibliographic KPIs, new citations and publications per month ([below](#the-bibliographic-kpis)).
 
 Dependencies: `core.authz`, `core.settings`, `registry.services`, `kpi.framework` (the indicator of the KPI) and
@@ -38,7 +38,7 @@ All under `/api/internal/bibliometrics/services/{serviceId}`, answered with `Cac
 | `POST /publications` `{ doi }`                     | 201 with the publication; 409 if the service lists the DOI already; 422 naming `doi`                                                               |
 | `DELETE /publications/{publicationId}`             | 204; 404 for a publication of another service, which is not touched                                                                                |
 | `PATCH /publications/{publicationId}` `{ issued }` | 200 with the publication; the month or day a provider gives ([below](#the-month-of-a-publication)); 404 for another service's; 422 naming `issued` |
-| `GET /publications/{publicationId}/history`        | The citation counts over time: one point per source and day (the latest of the day), the last 520, oldest first; 404 for another service's         |
+| `GET /publications/{publicationId}/history`        | The citation counts over time: one point per source and month (the latest of the month), the last 120, oldest first; 404 for another service's     |
 | `POST /citations/refresh` ("check now")            | 202 with `runIds` (one per citation source that is on); 409 while lookups are off; 429 with `Retry-After` within ten minutes (rate limit `strict`) |
 
 The list is ordered by the date the work was issued (the one a provider gave, else the agency's), newest first, with unknown dates last, then by id. Dates are as
@@ -68,16 +68,18 @@ an agency without CSL-JSON support gives `failed`.
 
 ## Citations
 
-Every Monday at 04:00 UTC the job `bibliometrics.citations.refresh` asks every citation source that is on for the
+On the 1st of every month at 04:00 UTC (`0 4 1 * *`) the job `bibliometrics.citations.refresh` asks every citation source that is on for the
 citation counts of all DOIs the instance lists. Each DOI is asked once, however many services list it. The only built-in
 source is OpenAlex (`https://api.openalex.org/works`, 100 DOIs per request, at most three attempts, 5 seconds each).
-One run of the job handles at most 2,000 DOIs and queues the next part. It also looks up again the title of every DOI
+One run of the job handles at most 2,000 DOIs and queues the next part, which carries when the refresh began (`since`). It also looks up again the title of every DOI
 whose lookup failed, or that was added while lookups were off. A DOI that doi.org did not know (`not-found`) is not
 asked again; adding it anew asks again. The admin job page (`/admin/system`) lists the runs with their counts; it has no
-"run now" (a platform trigger is in the backlog), so between two Mondays only "check now" of one service starts a refresh.
+"run now" (a platform trigger is in the backlog), so between two monthly runs only "check now" of one service starts a refresh.
 
-What a run stored is kept as history: one snapshot per DOI and source, with its date. Running twice on one day is harmless:
-the history keeps the latest count of each day.
+What a run stored is kept as history: one snapshot per DOI and source, with its date. The history of a publication shows
+one point per source and month, the latest count of that month (with the day it was taken), at most the last 120 months.
+Running twice is harmless: the history keeps the latest count of each month, and the snapshots themselves all stay. A
+citation series of a whole service is the citations KPI below (the Trend widget reads it).
 
 **Unknown is not zero.** A publication has `citedByCount: null` until a source has given a count. That happens when:
 
@@ -93,7 +95,8 @@ says over how many publications it is taken: `{ total: 312, found: 4, of: 5 }`. 
 **Check now** (`POST .../citations/refresh`) queues the refresh of one service for the job and answers 202 at once; the
 counts appear when the worker has run it. It needs the same scoped write as adding a publication, and it is refused for
 ten minutes after the last "check now" of that service. This keeps a person from spending the instance's daily OpenAlex
-budget. The weekly run does not count toward the ten minutes.
+budget. The monthly run does not count toward the ten minutes. "Check now" updates the counts (the list, the total and
+the history) but **writes no KPI value**, so it can never overwrite a month with a partial value.
 
 **Runs** are rows of `biblio_citation_run`: per source and part, `asked`, `found`, `failed`, and a fixed `error` text
 such as `rate-limited: 100 DOIs`. It never holds a URL or a key.
@@ -139,19 +142,23 @@ To turn them on:
    contribution to `core.settings`' registry `settings.check`, ADR-0057). Only an id that changed is checked, so an
    indicator that changed category later does not stop an administrator from saving the other settings.
 
-From then on every refresh (the Monday run and "check now") writes, with source `bibliometrics`, through
-`kpi.ingestion`'s trusted `upsertBatchAsSystem` (ADR-0056 decision 7 as amended):
+From then on the monthly refresh (not "check now") writes, with source `bibliometrics`, through `kpi.ingestion`'s
+trusted `upsertBatchAsSystem` (ADR-0056 decision 7 as amended), the values of **the month that just ended**: the month
+before the refresh began (`since`, which every slice and retry of the refresh carries), so the run of 1 July writes June
+and the run of 1 January writes December of the year before, however late a slice runs:
 
 - **Citations: the month's new citations.** The service's citation total now (of the source the list shows,
-  OpenAlex) minus the sum of what the indicator holds for the service's **earlier** months (`totalsAsSystem` of
-  kpi.ingestion, whatever wrote them). With nothing there, the whole total goes in as its start. A second run in the
-  month replaces the month's value. A removed publication or a count OpenAlex lowered gives a **negative** month, so
+  OpenAlex) minus the sum of what the indicator holds for the service's months **before** the written one
+  (`totalsAsSystem` of kpi.ingestion, whatever wrote them). With nothing there, the whole total goes in as its start. A
+  second refresh for the same month replaces its value. A removed publication or a count OpenAlex lowered gives a **negative** month, so
   the months always add up to the total; an indicator with a minimum of 0 refuses that value (`kpiFailed`). The total
-  is taken only when **every** publication has a count from **this** refresh; a partial total is not written.
-- **Publications: the number issued per month**, from the month of the first publication to the current month, 0 for
+  is taken only when **every** publication has a count from **this** refresh; a partial total is not written. That
+  month stays empty, and the next complete month includes its citations.
+- **Publications: the number issued per month**, from the month of the first publication to the written month, 0 for
   a month with none (so a removed publication drops out of its month at the next refresh). The month of a publication
-  is the one a member of the provider gave on the page, else the agency's date at month or day precision. A date
-  after the current month counts in the current month, one before 1900 in January 1900. **A service with a
+  is the one a member of the provider gave on the page, else the agency's date at month or day precision. A
+  publication dated after the written month is left out; the run of its own month counts it. One before 1900 counts
+  in January 1900. **A service with a
   publication of no known month is skipped** until a member gives it: the section shows how many lack one and offers
   "Set the month" (nothing is guessed from a year).
 
@@ -167,8 +174,13 @@ A service is **skipped**, and counted in the job's report, when:
 
 `citationsWritten` and `publicationsWritten` count the services written; `citationsKpi` and `publicationsKpi` are `off`
 with the setting empty and `unusable` when the chosen indicator was deleted or is no longer numeric and Bibliographic
-(nothing is written; the log says so). A service whose DOIs cross two slices of the weekly run is decided by the slice
+(nothing is written; the log says so). A service whose DOIs cross two slices of the monthly run is decided by the slice
 that holds its last DOI. A service whose last publication was removed is in no slice, so its values stay as they were.
+
+**Changeover from the weekly run (December 2026).** Until 30 November 2026 the job ran every Monday and wrote the month it
+ran in. Its last run, on Monday 1 December 2026, wrote a partial December; the run of 1 January 2027 overwrites December
+with the full value (the total minus everything before December), so nothing needs migrating. Citations gained from 24 to
+30 November count in December.
 
 ## The month of a publication
 

@@ -145,11 +145,13 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
 
     jobs: [
       {
-        // Weekly, Monday 04:00 UTC, for every service; "check now" queues it for one. One slice of at most 2,000 DOIs per
-        // run, then the next slice is queued. With a KPI indicator set, each slice also writes the services it finishes: the month's
-        // new citations and the publications per month (the report's `citations*` and `publications*` counts). The job page lists the runs.
+        // Monthly, on the 1st at 04:00 UTC, for every service; "check now" queues it for one. One slice of at most 2,000 DOIs per
+        // run, then the next slice is queued with the same `since`. With a KPI indicator set, each slice of the scheduled run also
+        // writes the services it finishes for the month that just ended (the month before `since`): its new citations and the
+        // publications per month (the report's `citations*` and `publications*` counts). "Check now" writes no KPI. The job page
+        // lists the runs.
         name: REFRESH_JOB,
-        schedule: '0 4 * * 1',
+        schedule: '0 4 1 * *',
         data: refreshJobDataSchema,
         retry: { limit: 2, delaySeconds: 900 },
         timeoutSeconds: 1800,
