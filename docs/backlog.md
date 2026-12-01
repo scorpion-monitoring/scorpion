@@ -2,6 +2,8 @@
 
 ## Kernel follow-ups
 
+- **pg-boss is pinned to 12.38.2; find out why 12.40.0 breaks the cron schedule.** Dependabot's grouped update (#200) moved pg-boss from 12.38.2 to 12.40.0, and from that merge on `dev`'s CI failed `packages/kernel/src/jobs.test.ts` "runs on its cron schedule and leaves a history entry" (no succeeded run within 20 s). Measured on 2026-12-01: 3 of 3 passes at `f8c44ac` (12.38.2), 2 of 3 failures at `78163e2` (12.40.0), 5 of 5 passes with the pin (cron-parser stays at 5.10.6). `packages/kernel/package.json` names the exact version and `.github/dependabot.yml` ignores newer ones. To lift the pin: read the pg-boss changes between 12.38.2 and 12.40.0 for the scheduler (its cron check interval or the first check after start), adapt the kernel or the test if the new behaviour is intended, then remove the ignore and the pin together.
+
 - ~~Outbox retention~~ Done in M4 sprint 4: `deleteDeliveredEvents` in the kernel, the job `core.audit.system.outbox-retention` (setting
   `outboxRetentionDays`, default 14) deletes events whose deliveries are all `delivered` and events with no subscribers; an event with a
   `pending` or `dead` delivery stays. Requeue of a `dead` mail delivery is done (M4 sprint 3), requeue of a `dead` outbox delivery too
