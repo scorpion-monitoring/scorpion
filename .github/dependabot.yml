@@ -27,6 +27,10 @@ updates:
     ignore:
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # pg-boss 12.40.0 broke the cron schedule test of the kernel; held at 12.38.2 until that is understood
+      # (docs/backlog.md, "Kernel follow-ups"). Remove this together with the exact pin in packages/kernel/package.json.
+      - dependency-name: 'pg-boss'
+        versions: ['> 12.38.2']
 
   - package-ecosystem: github-actions
     directory: /
