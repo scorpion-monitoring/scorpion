@@ -17,7 +17,13 @@ import { measurement } from '../db/schema.ts';
 import { resolveIndicatorRef, type IndicatorChoice } from './names.ts';
 import { MANDATORY_NECESSITY } from './necessity.ts';
 import { daysInMonth, normalisePeriodBound } from './period.ts';
-import { PERMISSION_MEASUREMENT_READ, PERMISSION_V1_READ } from './permissions.ts';
+import {
+  PERMISSION_DELETE_MONTH,
+  PERMISSION_MEASUREMENT_READ,
+  PERMISSION_V1_READ,
+  RESOURCE_SERVICE,
+  viaToken,
+} from './permissions.ts';
 import { resolveServiceRef, type ServiceLookup } from './service-ref.ts';
 import { fromColumns } from './values.ts';
 
@@ -114,6 +120,13 @@ export interface MonthGrid {
   /** The last day of the month. */
   period: string;
   rows: GridRow[];
+  /**
+   * How many values the service has stored for the month, of every indicator: those of `rows` and those of an indicator it has since
+   * dropped. It is what a delete of the month would delete.
+   */
+  storedCount: number;
+  /** The caller may delete the month (`kpi.ingestion.measurement.delete-month` on the service, not with a token). */
+  canDeleteMonth: boolean;
 }
 
 /** One month of the coverage of a service: how many of the effective indicators, and of the mandatory ones, have a value. */
@@ -204,7 +217,7 @@ export interface ReadsService {
 }
 
 export interface ReadsDeps {
-  authz: Pick<AuthzService, 'require'>;
+  authz: Pick<AuthzService, 'require' | 'can'>;
   services: Pick<ServicesPublic, 'existsAsSystem'> & ServiceLookup;
   kpi: Pick<
     KpiFrameworkPublic,
@@ -429,9 +442,21 @@ export function createReadsService(ctx: ModuleContext, deps: ReadsDeps): ReadsSe
                 ),
               );
       const byIndicator = new Map(stored.map((row) => [row.indicatorId, row]));
+      const [all] = await db
+        .select({ n: count() })
+        .from(measurement)
+        .where(and(eq(measurement.serviceId, serviceId), eq(measurement.period, month.value)));
+      const canDeleteMonth =
+        !viaToken(actor) &&
+        (await deps.authz.can(actor, PERMISSION_DELETE_MONTH, {
+          type: RESOURCE_SERVICE,
+          id: serviceId,
+        }));
       return {
         serviceId,
         period: month.value,
+        storedCount: all?.n ?? 0,
+        canDeleteMonth,
         rows: effective.map((row) => {
           const value = byIndicator.get(row.indicatorId);
           return {

@@ -499,3 +499,41 @@ of the page are in sprint 4's addendum and were measured again (see the backlog)
 
 - **The reminder runs on the day or after it** (the maintainer's decision of 2026-11-16, which replaces the exact day check of item 10 above). The job is due when the UTC day is `reminders.dayOfMonth` or later in the same month (`reminderDue`); `kpii_reminder_sent` still keeps a provider from a second mail, so the daily runs after the first send nothing for it. A node that was down on the day now sends on its next run. The cost named in sprint 5 stays: a provider that was complete on the day and lost a mandatory value later in the month is asked on the 20th. The `skipped` value `not-the-day` is now `before-the-day`.
 - **The loader reads the reference data once per visit.** The adapters, the `necessity` and `kpi.unit` terms and the value types (4 of the 9 reads; the plan said 5, counting the picker's list, which depends on the search text and stays) go through `UiLoadContext.remember`, a visit cache of the web process keyed by a hash of the request's cookie header, five minutes long, never holding a failure. A month change reads 5 things, not 9.
+
+## Amended: deleting a month
+
+**Context.** A provider entered November's values as December. A submission replaces a value and never removes one, so the only fix was SQL on the
+production database, which skips the service layer, the audit trail and the events. Item 1 above ("the one write path") and §12 of the M10 plan
+(no delete) are amended for this one case; a single wrong value is still corrected by submitting it again.
+
+**Decision.**
+
+1. **One delete: every value of one service in one month.** `measurements.deleteMonth(actor, { serviceId, period })` deletes the values of every
+   indicator of the service for the month, an indicator the service has since dropped included (what is left of the wrong entry would otherwise
+   stay hidden from the grid). It lives in `service/measurements.ts` with `upsertBatch`, so the walker of `module.test.ts` still allows one file.
+   The statement is scoped to the service and the month (`where service_id = … and period = …`; FEATURES §5, defect 7).
+2. **A scoped permission for the managers.** `kpi.ingestion.measurement.delete-month`, `scope: 'service'`. Admin holds it through core.authz;
+   the **approved managers** of the service's provider hold it through the same `authz.resourcePolicy` entry as `submit`, which now maps each
+   permission to its question (`isProviderMemberAsSystem` for `submit`, `isProviderManagerAsSystem` for `delete-month`) and asks at every call.
+   A plain member, who may submit, may not delete: a submission can be corrected by the next one, a delete cannot. No role holds it. The id is
+   kebab case like the other ids of the repository (`edit-identity`), not `deleteMonth`.
+3. **The route names the plain `ingest`.** `DELETE /kpi/ingestion/services/{serviceId}/months/{period}` (internal) names
+   `kpi.ingestion.measurement.ingest`, the existing write permission of the page, rather than a new plain permission: the service decides
+   (ADR-0034), and a read-only token cannot reach it. The path is under the module's own `/kpi/ingestion/` and says `months`, not
+   `measurements`, so the measurement walker of `defect-01` (the v1 and grid routes) and the ingestion walker do not both claim it.
+4. **No token, no public API.** There is no `DELETE /api/v1/measurements` and no token scope; `deleteMonth` also refuses an actor that came with
+   an access token whatever it names, because a token could otherwise name the scoped permission (the token form accepts any declared one) and
+   reach the internal route. The grid's `canDeleteMonth` uses the same rule (`viaToken`), so the page never offers what the call refuses.
+5. **An empty month is `deleted: 0`, not 404.** A delete is idempotent: a second click or a retried request after a lost answer must not show an
+   error. 404 stays for a service that does not exist. The page shows the button only when the month has values.
+6. **The trail keeps the values.** In the delete's transaction: `measurement.deleted@1` (`{ serviceId, period, count, actorId }`, never a
+   value, only when something was deleted) and the audit entries `kpi.ingestion.measurement.month-deleted` (ADR-0021) with the person, the
+   service, the month, the count and every deleted value as stored (`numeric` or `text`), so the month can be written back. The trail's sink
+   keeps at most 8 KiB of a payload and redacts keys that end in `value` or `code`, so the values are packed into as many entries as they need
+   and a long text is cut into numbered pieces (`service/audit-parts.ts`). When the event or an entry cannot be written, nothing is deleted.
+7. **The reminder is not reset.** `kpii_reminder_sent` keeps its row: a month that was mailed is not mailed again because its values went.
+
+**Consequences.** Managers can correct a wrong-month entry on the Data Submission page without an operator. The delete cannot be undone from the
+page; the audit entries are what an operator restores from. `kpi.impact` and other listeners of `measurement.recorded@1` are not told of a
+delete unless they subscribe to `measurement.deleted@1` (nothing subscribes today). A delete of single values and a delete through the public
+API stay open (backlog).

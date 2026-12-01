@@ -1,8 +1,11 @@
 // Starts kpi.ingestion over real Postgres with the modules it depends on (authz, kpi.framework, registry.services and what
 // they need). The vocabularies of core.settings are the real ones. The clock of the module is injected: `s.clock.set(date)`
-// moves "now" (the default is 2026-06-15), so no test depends on the date it runs on. `extra` adds fixture modules.
+// moves "now" (the default is 2026-06-15), so no test depends on the date it runs on. `extra` adds fixture modules; `audit` adds
+// core.audit, so the entries of `ctx.audit` are real rows of its trail.
 import { Writable } from 'node:stream';
 import type { UserActor } from '@scorpion/contracts';
+import { createAuditModule } from '@scorpion/core-audit/module';
+import auditPackage from '@scorpion/core-audit/package.json' with { type: 'json' };
 import authzModule from '@scorpion/core-authz/module';
 import authzPackage from '@scorpion/core-authz/package.json' with { type: 'json' };
 import blobModule from '@scorpion/core-blob/module';
@@ -49,6 +52,8 @@ export interface KpiStartOptions {
   /** The module's "now" at start; default 2026-06-15T12:00:00Z. */
   now?: Date;
   extra?: FixtureModule[];
+  /** Adds core.audit: `ctx.audit` then writes rows of its trail (without it the kernel's sink does nothing). */
+  audit?: boolean;
   /** Collects every log line the kernel writes (trace level). */
   logLines?: string[];
   /** The instance's `BASE_PATH` and `ORIGIN`, for what builds a link (the reminder). Default: the root of `http://localhost:3000`. */
@@ -109,7 +114,12 @@ export function useKpi(): KpiHarness {
     options: KpiStartOptions = {},
     clock: () => Date = () => options.now ?? DEFAULT_NOW,
   ): Promise<Kernel> {
-    const extra = options.extra ?? [];
+    const extra: FixtureModule[] = [
+      ...(options.audit
+        ? [{ manifest: createAuditModule() as never, packageJson: auditPackage }]
+        : []),
+      ...(options.extra ?? []),
+    ];
     const kernel = createKernel({
       profile: {
         name: 'kpi-test',

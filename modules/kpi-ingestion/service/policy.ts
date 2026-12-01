@@ -1,19 +1,33 @@
-// The resource policy of the scoped permission `kpi.ingestion.measurement.submit` (ADR-0041 Decision 4), contributed to the
-// registry `authz.resourcePolicy`: an approved member of the service's provider may submit measurements for it. The rule
-// is asked of registry.services (`isProviderMemberAsSystem`), which owns the provider links, so it is written once. It asks
-// at EVERY call and keeps nothing, so a removed or left member is refused at the next call. It only adds access and grants
+// The resource policy of the scoped permissions of kpi.ingestion (ADR-0041 Decision 4 and "Amended: deleting a month"), contributed to
+// the registry `authz.resourcePolicy`. One entry for the resource type `service`, with one question per permission:
+//
+// - `kpi.ingestion.measurement.submit`: is the person an approved **member** of the service's provider (`isProviderMemberAsSystem`)?
+// - `kpi.ingestion.measurement.delete-month`: is the person an approved **manager** of it (`isProviderManagerAsSystem`)?
+//
+// Both questions are asked of registry.services, which owns the provider links, so each rule is written once. The policy asks at EVERY
+// call and keeps nothing, so a member who left or a manager who was demoted is refused at the next call. It only adds access and grants
 // no other permission; Admin needs no entry (core.authz resolves every declared permission for the role).
 import { z } from '@scorpion/contracts';
-import { PERMISSION_SUBMIT, RESOURCE_SERVICE } from './permissions.ts';
+import { PERMISSION_DELETE_MONTH, PERMISSION_SUBMIT, RESOURCE_SERVICE } from './permissions.ts';
 
 const isUuid = (value: string) => z.uuid().safeParse(value).success;
 
-export interface SubmitPolicyDeps {
-  /** `registry.services/public`'s read, reached through a function because the service exists only once the module starts. */
-  isProviderMember: () => (userId: string, serviceId: string) => Promise<boolean>;
+/** A read of `registry.services/public`: does this person hold that place at the provider of this service? */
+type ProviderQuestion = (userId: string, serviceId: string) => Promise<boolean>;
+
+export interface ServicePolicyDeps {
+  /** `isProviderMemberAsSystem`, reached through a function because the service exists only once the module starts. */
+  isProviderMember: () => ProviderQuestion;
+  /** `isProviderManagerAsSystem`, the same way. */
+  isProviderManager: () => ProviderQuestion;
 }
 
-export function submitPolicy(deps: SubmitPolicyDeps) {
+export function servicePolicy(deps: ServicePolicyDeps) {
+  // The permission and the question that decides it. A permission that is not here is not this policy's to give.
+  const questions: ReadonlyMap<string, () => ProviderQuestion> = new Map([
+    [PERMISSION_SUBMIT, deps.isProviderMember],
+    [PERMISSION_DELETE_MONTH, deps.isProviderManager],
+  ]);
   return {
     resourceType: RESOURCE_SERVICE,
     async allows(request: {
@@ -21,10 +35,11 @@ export function submitPolicy(deps: SubmitPolicyDeps) {
       permission: string;
       resource: { type: string; id?: string | undefined };
     }): Promise<boolean> {
-      if (request.permission !== PERMISSION_SUBMIT) return false;
+      const question = questions.get(request.permission);
+      if (!question) return false;
       // A resource without a (valid) id names no service; the read would only say no.
       if (!request.resource.id || !isUuid(request.resource.id)) return false;
-      return deps.isProviderMember()(request.actor.userId, request.resource.id);
+      return question()(request.actor.userId, request.resource.id);
     },
   };
 }
