@@ -25,6 +25,27 @@ The add, remove and "check now" routes name the plain `bibliometrics.publication
 The service then checks the scoped write with the service as the resource (a delegated route, ADR-0034). A signed-in
 non-member gets 403, and gets it before learning whether the service exists.
 
+## The provider's opt-in to citation retrieval
+
+Turning lookups on in the settings (`enabled`) is not enough for a service: its **provider must opt in** too
+([ADR-0056](../../docs/adr/0056-bibliometrics-publications-citations-and-the-trusted-kpi-write.md), "Amended: the provider
+opts in"). Every service starts opted out, including those that listed publications before the opt-in existed. Until its
+provider opts in:
+
+- the monthly refresh sends none of its DOIs to a citation source (a DOI another, opted-in service lists is still asked,
+  for that service);
+- "check now" is a 409 (the page disables the button and says why);
+- no Bibliographic KPI is written for it, and it is not counted as skipped in the job's report: it is in no slice.
+
+What it keeps: its publications, the title lookup at doi.org when one is added, and every count already stored (the list,
+the total and the history still show them). Opting out again stops the next refresh; nothing is deleted. A service that
+opts in again gets, in its next month, the citations of the months it missed, so the months still add up to the total.
+
+The switch is on the service page ("Citation lookups"), shown to everyone; only Admin and the approved **managers** of the
+service's provider can change it. That needs `bibliometrics.retrieval.manage`, scoped to the service and granted to managers
+by the same resource policy (a member who is not a manager may add publications but not opt the service in). The route
+`PUT /retrieval` is delegated like the writes above. Each change writes an audit entry.
+
 Publications are visible to signed-in people only. They are not on the public catalogue page and not in public API v1
 (both in the backlog).
 
@@ -32,14 +53,15 @@ Publications are visible to signed-in people only. They are not on the public ca
 
 All under `/api/internal/bibliometrics/services/{serviceId}`, answered with `Cache-Control: no-store`:
 
-| Route                                              | Answers                                                                                                                                            |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /publications`                                | The list envelope, 0-based pages, 5 per page by default and at most 50, plus `citations` (the service total); 404 for an unknown service           |
-| `POST /publications` `{ doi }`                     | 201 with the publication; 409 if the service lists the DOI already; 422 naming `doi`                                                               |
-| `DELETE /publications/{publicationId}`             | 204; 404 for a publication of another service, which is not touched                                                                                |
-| `PATCH /publications/{publicationId}` `{ issued }` | 200 with the publication; the month or day a provider gives ([below](#the-month-of-a-publication)); 404 for another service's; 422 naming `issued` |
-| `GET /publications/{publicationId}/history`        | The citation counts over time: one point per source and month (the latest of the month), the last 120, oldest first; 404 for another service's     |
-| `POST /citations/refresh` ("check now")            | 202 with `runIds` (one per citation source that is on); 409 while lookups are off; 429 with `Retry-After` within ten minutes (rate limit `strict`) |
+| Route                                              | Answers                                                                                                                                                                                                     |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /publications`                                | The list envelope, 0-based pages, 5 per page by default and at most 50, plus `citations` (the service total) and `retrieval` (the opt-in, and whether the caller may change it); 404 for an unknown service |
+| `POST /publications` `{ doi }`                     | 201 with the publication; 409 if the service lists the DOI already; 422 naming `doi`                                                                                                                        |
+| `DELETE /publications/{publicationId}`             | 204; 404 for a publication of another service, which is not touched                                                                                                                                         |
+| `PATCH /publications/{publicationId}` `{ issued }` | 200 with the publication; the month or day a provider gives ([below](#the-month-of-a-publication)); 404 for another service's; 422 naming `issued`                                                          |
+| `GET /publications/{publicationId}/history`        | The citation counts over time: one point per source and month (the latest of the month), the last 120, oldest first; 404 for another service's                                                              |
+| `POST /citations/refresh` ("check now")            | 202 with `runIds` (one per citation source that is on); 409 while lookups are off or the service is not opted in; 429 with `Retry-After` within ten minutes (rate limit `strict`)                           |
+| `PUT /retrieval` `{ optedIn }`                     | 200 with `{ optedIn, changedAt }`; the provider's opt-in ([above](#the-providers-opt-in-to-citation-retrieval)); 403 for anyone but Admin and a manager of the provider; 404 for an unknown service         |
 
 The list is ordered by the date the work was issued (the one a provider gave, else the agency's), newest first, with unknown dates last, then by id. Dates are as
 precise as the registration agency knows them: `2020`, `2020-09` or `2020-09-16`.
@@ -69,9 +91,9 @@ an agency without CSL-JSON support gives `failed`.
 ## Citations
 
 On the 1st of every month at 04:00 UTC (`0 4 1 * *`) the job `bibliometrics.citations.refresh` asks every citation source that is on for the
-citation counts of all DOIs the instance lists. Each DOI is asked once, however many services list it. The only built-in
+citation counts of all DOIs that services **opted in** to retrieval list ([above](#the-providers-opt-in-to-citation-retrieval)). Each DOI is asked once, however many services list it. The only built-in
 source is OpenAlex (`https://api.openalex.org/works`, 100 DOIs per request, at most three attempts, 5 seconds each).
-One run of the job handles at most 2,000 DOIs and queues the next part, which carries when the refresh began (`since`). It also looks up again the title of every DOI
+One run of the job handles at most 2,000 DOIs and queues the next part, which carries when the refresh began (`since`). It also looks up again (at doi.org) the title of every DOI of its slice, so of an opted-in service,
 whose lookup failed, or that was added while lookups were off. A DOI that doi.org did not know (`not-found`) is not
 asked again; adding it anew asks again. The admin job page (`/admin/system`) lists the runs with their counts; it has no
 "run now" (a platform trigger is in the backlog), so between two monthly runs only "check now" of one service starts a refresh.
@@ -194,10 +216,13 @@ publications without one (`undated`).
 
 Adding and removing a publication and giving its date write `bibliometrics.publication.added`,
 `bibliometrics.publication.removed` and `bibliometrics.publication.dated` to the audit trail, with the service id and the
-DOI (and the date given), in the same transaction as the change. Without `core.audit` in the profile
+DOI (and the date given), in the same transaction as the change. Opting a service in or out writes
+`bibliometrics.retrieval.opted-in` or `bibliometrics.retrieval.opted-out` (subject `bibliometrics.retrieval`, the service id),
+in the transaction of the change; setting the state the service has already writes nothing. Without `core.audit` in the profile
 nothing is written and the change still happens.
 
 ## Demo data
 
 `pnpm scorpion seed --demo` adds three fictional publications under the Crossref test prefix `10.5555/` to the first two
-demo services, with their metadata and two fictional citation counts a week apart, and makes no network request.
+demo services, opts those services in to citation retrieval (as the demo Admin), adds their metadata and two fictional
+citation counts a week apart, and makes no network request.

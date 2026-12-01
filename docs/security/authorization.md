@@ -63,6 +63,7 @@ the same file answers 401 and 403 on every non-public route.
 | `PATCH /bibliometrics/services/{serviceId}/publications/{publicationId}`       | bibliometrics          | `bibliometrics.publication.read`             | default    | no             |
 | `POST /bibliometrics/services/{serviceId}/citations/refresh`                   | bibliometrics          | `bibliometrics.publication.read`             | strict     | no             |
 | `POST /bibliometrics/services/{serviceId}/publications`                        | bibliometrics          | `bibliometrics.publication.read`             | default    | no             |
+| `PUT /bibliometrics/services/{serviceId}/retrieval`                            | bibliometrics          | `bibliometrics.publication.read`             | default    | no             |
 | `GET /audit`                                                                   | core.audit             | `core.audit.read`                            | default    | no             |
 | `GET /audit/{id}`                                                              | core.audit             | `core.audit.read`                            | default    | yes            |
 | `GET /audit/export.csv`                                                        | core.audit             | `core.audit.export`                          | default    | yes, with body |
@@ -269,9 +270,13 @@ that service, which Admin holds and the module's policy grants to the approved m
 every call. The scoped check comes before the service is looked up, so a non-member gets 403 for an unknown service too. The remove and the
 date write by id **and** service, so a publication of another service is a 404 and is not touched. "Check now" also has the `strict` rate limit and a
 10-minute rule per service in the service (429 with `Retry-After`), because it spends the instance's daily budget at OpenAlex. The history
-(`GET …/publications/{publicationId}/history`) is a read like the list, and answers 404 for a publication of another service. The matrix of
-`defect-01.privilege-escalation.test.ts` expects 403 for a plain User on the four writes and checks that a refused "check now" records no run
-and a refused date changes nothing.
+(`GET …/publications/{publicationId}/history`) is a read like the list, and answers 404 for a publication of another service.
+`PUT /bibliometrics/services/{serviceId}/retrieval` (the provider's opt-in to citation retrieval, ADR-0056 "Amended: the provider opts in") is
+delegated the same way, but the service asks the scoped `bibliometrics.retrieval.manage`, which Admin holds and the policy grants only to the
+approved **managers** of the service's provider: a member who may add publications may not opt the service in. Without the opt-in, "check now"
+is a 409 and the refresh sends none of the service's DOIs. The matrix of
+`defect-01.privilege-escalation.test.ts` expects 403 for a plain User on the five writes and checks that a refused "check now" records no run,
+a refused date changes nothing and a refused opt-in stores nothing.
 
 Public routes, and why each is open: sign-in, registration, password reset, address confirmation and the OIDC start and callback are how
 anonymous people become signed-in ones, and carry the `strict` rate limit; `POST /bootstrap/first-admin` needs the first-run token that
@@ -730,7 +735,8 @@ DOI (`biblio_publication`, the service id a plain column) and the metadata of ea
 anonymous or public. **Writing** needs the scoped `bibliometrics.publication.write` on the service (the delegated routes above). The metadata comes
 from doi.org and the registration agency, never from the caller, and its fields are bounded by the adapter. Citation counts
 (`biblio_citation_snapshot`, per DOI and source) and the runs that fetched them (`biblio_citation_run`) are written only by the citation refresh,
-which the weekly job runs and "check now" queues; no route takes a count from a caller. The optional OpenAlex key is a secret of `core.settings`
+which the monthly job runs and "check now" queues, and only for services whose provider opted in (`biblio_service_retrieval`); no route
+takes a count from a caller. The optional OpenAlex key is a secret of `core.settings`
 (`bibliometrics.openalex-api-key`), read by trusted code only and sent only in the `Authorization` header of the request to OpenAlex. The two
 optional Bibliographic KPIs are written by the citation refresh alone, through `kpi.ingestion`'s trusted `upsertBatchAsSystem` (no route, no
 caller's input; ADR-0056 decision 7), into the indicators an administrator chose in the module's settings (`core.settings.write`, checked by
@@ -744,6 +750,8 @@ caller's input; ADR-0056 decision 7), into the indicators an administrator chose
 | the metadata (title, authors, date, ...)        | holders of `publication.read`                                                                      | the DOI resolver only, after the add commits                                 |
 | the failure `reason` of a lookup                | **nobody through an API**                                                                          | the DOI resolver (a fixed code, never a URL)                                 |
 | the audit entries `bibliometrics.publication.*` | holders of `core.audit.read`                                                                       | `add`, `remove` and `setIssued`, in the same transaction as the change       |
+| the opt-in to citation retrieval                | holders of `publication.read` (`retrieval` in the list)                                            | `RetrievalService.set` (`bibliometrics.retrieval.manage`: Admin, managers)   |
+| the audit entries `bibliometrics.retrieval.*`   | holders of `core.audit.read`                                                                       | `RetrievalService.set`, in the same transaction as the change                |
 | the citation counts and their dates             | holders of `publication.read` (the list and the history)                                           | the citation refresh only, from the citation sources                         |
 | a run (`asked`, `found`, `failed`, `error`)     | **nobody through an API** (the job-run history shows the job's counts to `core.audit.system.read`) | the citation refresh; `error` is a fixed text, never a URL or a key          |
 | the OpenAlex key                                | **nobody**                                                                                         | `core.settings.secret.write`, or `scorpion set-secret`                       |

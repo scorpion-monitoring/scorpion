@@ -20,8 +20,14 @@ import {
   type CitationService,
 } from './service/citations.ts';
 import { createDemoSeed, demoResolver, type BibliometricsDemoDeps } from './service/demo-seed.ts';
-import { PERMISSION_READ, PERMISSION_WRITE, RESOURCE_SERVICE } from './service/permissions.ts';
+import {
+  PERMISSION_READ,
+  PERMISSION_RETRIEVAL,
+  PERMISSION_WRITE,
+  RESOURCE_SERVICE,
+} from './service/permissions.ts';
 import { writePolicy } from './service/policy.ts';
+import { createRetrievalService, type RetrievalService } from './service/retrieval.ts';
 import { citationsUpdatedSchema } from './service/events.ts';
 import { refreshJobDataSchema, runRefreshJob } from './service/job.ts';
 import { kpiSettingCheck, type KpiWriteDeps } from './service/kpi-write.ts';
@@ -51,6 +57,7 @@ export type {
   ServiceCitations,
 } from './service/citations.ts';
 export type { CitationSourceEntry, SourceCounts } from './service/sources.ts';
+export type { RetrievalService, RetrievalState } from './service/retrieval.ts';
 export type {
   Publication,
   PublicationMetadata,
@@ -67,6 +74,8 @@ export interface BibliometricsService {
   publications: PublicationsService;
   /** The citation refresh, "check now" and the history of a publication. */
   citations: CitationService;
+  /** The provider's opt-in to citation retrieval for a service. */
+  retrieval: RetrievalService;
 }
 
 // The service types of the dependencies shape `ctx.deps`.
@@ -95,6 +104,7 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
   // The policy and the demo seed are contributions made before the module starts; they reach the services through these
   // closures (the pattern of kpi.ingestion).
   let isProviderMember: ServicesPublic['isProviderMemberAsSystem'] | undefined;
+  let isProviderManager: ServicesPublic['isProviderManagerAsSystem'] | undefined;
   let demoParts: BibliometricsDemoDeps | undefined;
   let citations: CitationService | undefined;
   let openAlexParts: OpenAlexSourceDeps | undefined;
@@ -125,6 +135,11 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
         scope: RESOURCE_SERVICE,
         description:
           'Add and remove the publications of one service (Admin, and the approved members of the service provider through the policy of this module)',
+      },
+      [PERMISSION_RETRIEVAL]: {
+        scope: RESOURCE_SERVICE,
+        description:
+          'Allow or stop citation retrieval and the Bibliographic KPIs for one service (Admin, and the approved managers of the service provider through the policy of this module)',
       },
     },
 
@@ -167,10 +182,13 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
       [CITATION_SOURCE_REGISTRY]: [openAlexSource(() => need(openAlexParts))],
       // The two KPI indicators must be numeric and in the category Bibliographic: a 422 on save, not only the picker (ADR-0057).
       'settings.check': [{ module: MODULE_ID, check: kpiSettingCheck(() => need(kpiParts)) }],
-      // Approved members of the service's provider may change its publications; asked of registry.services at every call.
+      // Approved members of the service's provider may change its publications, and its approved managers may opt it in to
+      // citation retrieval; asked of registry.services at every call.
       'authz.resourcePolicy': [
         writePolicy({
           isProviderMember: () => (userId, serviceId) => need(isProviderMember)(userId, serviceId),
+          isProviderManager: () => (userId, serviceId) =>
+            need(isProviderManager)(userId, serviceId),
         }),
       ],
     },
@@ -185,6 +203,7 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
       const services = ctx.deps['registry.services'];
       const settingsService = ctx.deps['core.settings'];
       isProviderMember = services.isProviderMemberAsSystem;
+      isProviderManager = services.isProviderManagerAsSystem;
       const testing = process.env.NODE_ENV === 'test';
       openAlexParts = {
         client:
@@ -194,6 +213,8 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
         apiKey: () => settingsService.getSecret(OPENALEX_KEY_SECRET),
       };
       const common = { authz: ctx.deps['core.authz'], services };
+      // The provider's opt-in to citation retrieval (ADR-0056, "Amended: the provider opts in").
+      const retrieval = createRetrievalService(ctx, common);
       // The Bibliographic KPI: trusted reads of kpi.framework and the trusted write of kpi.ingestion, called by the refresh only.
       kpiParts = {
         kpi: ctx.deps['kpi.framework'],
@@ -210,6 +231,7 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
         settings: () => ctx.settings.get(),
         metadata: createMetadataStore(ctx, resolver),
         enqueue: (data) => ctx.jobs.enqueue(REFRESH_JOB, data),
+        retrieval,
         kpi: kpiParts,
         ...(options.clock ? { clock: options.clock } : {}),
       });
@@ -218,6 +240,7 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
         resolver,
         lookupsEnabled: async () => (await ctx.settings.get()).enabled,
         citations,
+        retrieval,
         ...(options.clock ? { clock: options.clock } : {}),
       });
       demoParts = {
@@ -230,6 +253,7 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
             settings: async () => ({ ...(await ctx.settings.get()), enabled: true }),
             metadata: createMetadataStore(ctx, demoResolver()),
             enqueue: () => Promise.resolve(),
+            retrieval,
             clock: () => now,
           }),
         // The seed's own service: its resolver answers from the seed's table, so the seed never reaches the network.
@@ -238,14 +262,16 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
           resolver: demoResolver(),
           lookupsEnabled: () => Promise.resolve(true),
           citations,
+          retrieval,
         }),
+        retrieval,
       };
-      return { publications, citations };
+      return { publications, citations, retrieval };
     },
 
     routes: (r) => {
       const service = r.service<BibliometricsService>();
-      registerRoutes(r, service.publications, service.citations);
+      registerRoutes(r, service.publications, service.citations, service.retrieval);
     },
   });
 }

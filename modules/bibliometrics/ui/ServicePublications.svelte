@@ -1,7 +1,8 @@
 <script lang="ts">
   // The section "Publications" of the service page (M16 sprint 3): the publications of the service with their metadata and
   // citation counts, five per page, and the citation total. Whether the caller may add, remove and check now is the answer's
-  // `canEdit`, never a guess from a role; the server checks the scoped write again. One call when the page opens (the list);
+  // `canEdit`, and whether they may opt the service in to citation retrieval its `retrieval.canChange`, never a guess from a role;
+  // the server checks the scoped permission again. One call when the page opens (the list);
   // the history of a publication is read only when it is opened, so the shared `default` rate-limit bucket is spared.
   import { unwrap } from '@scorpion/contracts/client';
   import {
@@ -146,6 +147,36 @@
     }
   }
 
+  // ----- the provider's opt-in to citation retrieval --------------------------------------------------
+  // Shown to everyone; the switch only when the answer's `retrieval.canChange` says so (a manager of the provider, or Admin).
+  const retrievalId = headingId;
+  let retrievalBusy = $state(false);
+  let retrievalFailed = $state<string>();
+
+  async function setRetrieval(optedIn: boolean) {
+    if (!loaded) return;
+    retrievalBusy = true;
+    retrievalFailed = undefined;
+    try {
+      const state = await unwrap(
+        api.PUT('/bibliometrics/services/{serviceId}/retrieval', {
+          params: { path: { serviceId: service.id } },
+          body: { optedIn },
+        }),
+      );
+      loaded = { ...loaded, retrieval: { ...loaded.retrieval, ...state } };
+      checkState = undefined;
+      toaster.success(t(state.optedIn ? 'biblio.retrieval.allowed' : 'biblio.retrieval.stopped'));
+    } catch (error) {
+      retrievalFailed = failureMessage(failureOf(error), t, {
+        403: t('biblio.retrieval.forbidden'),
+        404: t('biblio.gone'),
+      });
+    } finally {
+      retrievalBusy = false;
+    }
+  }
+
   // ----- check now ------------------------------------------------------------------------------------
   let checking = $state(false);
   let checkState = $state<{ kind: 'queued' | 'refused'; text: string }>();
@@ -273,6 +304,31 @@
         })}
       {/if}
     </p>
+
+    <div class="flex flex-col gap-1" data-testid="publication-retrieval">
+      <h3 class="font-semibold">{t('biblio.retrieval.title')}</h3>
+      <p class="text-sm" data-testid="publication-retrieval-state">
+        {loaded.retrieval.optedIn ? t('biblio.retrieval.on') : t('biblio.retrieval.off')}
+      </p>
+      {#if loaded.retrieval.canChange}
+        <label class="flex cursor-pointer items-center gap-2" for="retrieval-{retrievalId}">
+          <input
+            id="retrieval-{retrievalId}"
+            type="checkbox"
+            class="toggle toggle-sm"
+            aria-describedby="retrieval-hint-{retrievalId}"
+            checked={loaded.retrieval.optedIn}
+            disabled={retrievalBusy}
+            onchange={(event) => void setRetrieval(event.currentTarget.checked)}
+          />
+          <span>{t('biblio.retrieval.toggle')}</span>
+        </label>
+        <p id="retrieval-hint-{retrievalId}" class="text-sm opacity-70">
+          {t('biblio.retrieval.hint')}
+        </p>
+      {/if}
+      {#if retrievalFailed}<Alert kind="error">{retrievalFailed}</Alert>{/if}
+    </div>
 
     {#if removeFailed}<Alert kind="error">{removeFailed}</Alert>{/if}
     {#if loaded.canEdit && loaded.undated > 0}
@@ -477,11 +533,17 @@
           <button
             type="button"
             class="btn btn-sm"
-            disabled={checking || loaded.metadata.totalCount === 0}
+            disabled={checking || loaded.metadata.totalCount === 0 || !loaded.retrieval.optedIn}
+            aria-describedby={loaded.retrieval.optedIn ? undefined : `check-hint-${retrievalId}`}
             onclick={() => void checkNow()}
           >
             {t('biblio.check.submit')}
           </button>
+          {#if !loaded.retrieval.optedIn}
+            <span id="check-hint-{retrievalId}" class="text-sm opacity-70">
+              {t('biblio.check.notOptedIn')}
+            </span>
+          {/if}
         </div>
         <p role="status" class:text-warning={checkState?.kind === 'refused'} class="text-sm">
           {checkState?.text ?? ''}

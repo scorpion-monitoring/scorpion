@@ -5,7 +5,7 @@ import packageJson from './package.json' with { type: 'json' };
 import { CITATIONS_UPDATED_EVENT, REFRESH_JOB } from './service/citations.ts';
 import { citationsUpdatedSchema } from './service/events.ts';
 import { refreshJobDataSchema } from './service/job.ts';
-import { PERMISSION_READ, PERMISSION_WRITE } from './service/permissions.ts';
+import { PERMISSION_READ, PERMISSION_RETRIEVAL, PERMISSION_WRITE } from './service/permissions.ts';
 import { writePolicy } from './service/policy.ts';
 import {
   CITATION_SOURCE_REGISTRY,
@@ -15,13 +15,18 @@ import {
 import { settingsSchema } from './settings-schema.ts';
 
 describe('the manifest', () => {
-  it('has the id, the table prefix, the two permissions and the settings', () => {
+  it('has the id, the table prefix, the three permissions and the settings', () => {
     expect(manifest.id).toBe('bibliometrics');
     expect(manifest.tablePrefix).toBe('biblio_');
     const permissions = manifest.permissions ?? {};
-    expect(Object.keys(permissions)).toEqual([PERMISSION_READ, PERMISSION_WRITE]);
+    expect(Object.keys(permissions)).toEqual([
+      PERMISSION_READ,
+      PERMISSION_WRITE,
+      PERMISSION_RETRIEVAL,
+    ]);
     expect(permissions[PERMISSION_READ]?.scope).toBeUndefined();
     expect(permissions[PERMISSION_WRITE]?.scope).toBe('service');
+    expect(permissions[PERMISSION_RETRIEVAL]?.scope).toBe('service');
     expect(manifest.settings).toBe(settingsSchema);
     expect(manifest.contributes?.['authz.defaultRole']).toEqual([
       { role: 'user', permissions: [PERMISSION_READ] },
@@ -107,14 +112,43 @@ describe('the write policy', () => {
     resource: { type: 'service', id: id ?? undefined },
   });
 
-  it('asks registry.services for the write only, and only with a service id', async () => {
+  it('asks registry.services whether the person is a member for the write, and only with a service id', async () => {
     const isMember = vi.fn(() => Promise.resolve(true));
-    const policy = writePolicy({ isProviderMember: () => isMember });
+    const isManager = vi.fn(() => Promise.resolve(false));
+    const policy = writePolicy({
+      isProviderMember: () => isMember,
+      isProviderManager: () => isManager,
+    });
     expect(await policy.allows(request(PERMISSION_WRITE))).toBe(true);
     expect(isMember).toHaveBeenCalledWith('u1', serviceId);
     expect(await policy.allows(request(PERMISSION_READ))).toBe(false);
     expect(await policy.allows(request(PERMISSION_WRITE, null))).toBe(false);
     expect(await policy.allows(request(PERMISSION_WRITE, 'not-a-uuid'))).toBe(false);
     expect(isMember).toHaveBeenCalledTimes(1);
+    expect(isManager).not.toHaveBeenCalled();
+  });
+
+  it('asks whether the person is a manager for the opt-in to retrieval, never whether a member', async () => {
+    const isMember = vi.fn(() => Promise.resolve(true));
+    const isManager = vi.fn(() => Promise.resolve(false));
+    const policy = writePolicy({
+      isProviderMember: () => isMember,
+      isProviderManager: () => isManager,
+    });
+    // A member who is not a manager is refused.
+    expect(await policy.allows(request(PERMISSION_RETRIEVAL))).toBe(false);
+    expect(isManager).toHaveBeenCalledWith('u1', serviceId);
+    isManager.mockResolvedValue(true);
+    expect(await policy.allows(request(PERMISSION_RETRIEVAL))).toBe(true);
+    expect(await policy.allows(request(PERMISSION_RETRIEVAL, 'not-a-uuid'))).toBe(false);
+    expect(isManager).toHaveBeenCalledTimes(2);
+    expect(isMember).not.toHaveBeenCalled();
+  });
+
+  it('declares the opt-in permission scoped to the service, held by no role', () => {
+    expect(manifest.permissions?.[PERMISSION_RETRIEVAL]).toMatchObject({ scope: 'service' });
+    expect(manifest.contributes?.['authz.defaultRole']).toEqual([
+      { role: 'user', permissions: [PERMISSION_READ] },
+    ]);
   });
 });

@@ -20,6 +20,7 @@ import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { doiMetadata, publication } from '../db/schema.ts';
 import type { CitationService, ServiceCitations } from './citations.ts';
+import type { RetrievalService, RetrievalState } from './retrieval.ts';
 import { PERMISSION_READ, PERMISSION_WRITE, RESOURCE_SERVICE } from './permissions.ts';
 
 /** Publications per page when the caller gives no size (FEATURES §3.12), and the most one page holds. */
@@ -72,6 +73,8 @@ export interface PublicationPage {
    * controls only then; the write itself checks again.
    */
   canEdit: boolean;
+  /** Whether the provider allows citation retrieval for this service, and whether the caller may change that (ADR-0056). */
+  retrieval: RetrievalState & { canChange: boolean };
 }
 
 export interface PublicationsService {
@@ -113,6 +116,8 @@ export interface PublicationsDeps {
   lookupsEnabled: () => Promise<boolean>;
   /** The citation counts the list shows. */
   citations: Pick<CitationService, 'latest' | 'serviceTotal'>;
+  /** The opt-in the list shows. */
+  retrieval: Pick<RetrievalService, 'get'>;
   /** "Now", for the current month a given date may not pass. Default: the system clock. */
   clock?: () => Date;
 }
@@ -138,7 +143,7 @@ function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
-function auditActor(actor: Actor): AuditActor {
+export function auditActor(actor: Actor): AuditActor {
   if (actor.kind !== 'user') return { kind: 'anonymous' };
   return actor.via === 'token'
     ? { kind: 'token', userId: actor.userId, tokenId: actor.tokenId ?? null }
@@ -437,6 +442,7 @@ export function createPublicationsService(
           type: RESOURCE_SERVICE,
           id: service,
         }),
+        retrieval: await deps.retrieval.get(actor, service),
       };
     },
 

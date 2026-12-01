@@ -467,9 +467,16 @@ describe('listing publications', () => {
       citations: { source: 'openalex', sourceLabel: 'OpenAlex', total: null, found: 0, of: 7 },
       // Three of the seven have no date precise to the month (2, 4 and 6).
       undated: 3,
-      // A plain user may read, not change.
+      // A plain user may read, not change, and may not opt the service in or out either.
       canEdit: false,
+      retrieval: {
+        optedIn: true,
+        changedAt: beyond.retrieval.changedAt,
+        changedBy: w.people.admin.userId,
+        canChange: false,
+      },
     });
+    expect(beyond.retrieval.changedAt).toBeInstanceOf(Date);
   });
 
   it('gives the issued date at its precision', async () => {

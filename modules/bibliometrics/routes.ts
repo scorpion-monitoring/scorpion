@@ -1,7 +1,8 @@
 // The internal routes of the publications of a service (ADR-0056). Thin: Zod parses and bounds the input, one service
 // call, the answer is mapped field by field. The write routes are delegated (ADR-0034): they carry the plain read, which
-// keeps out anyone who is not signed in, and the service checks the scoped `bibliometrics.publication.write` on the
-// service, so a person of another provider is 403. Every answer is `no-store`: it depends on who asks.
+// keeps out anyone who is not signed in, and the service checks the scoped `bibliometrics.publication.write` (or, for the
+// opt-in to citation retrieval, `bibliometrics.retrieval.manage`) on the service, so a person of another provider is 403.
+// Every answer is `no-store`: it depends on who asks.
 import {
   createRoute,
   listEnvelope,
@@ -22,6 +23,7 @@ import {
   type ServiceCitations,
 } from './service/citations.ts';
 import { PERMISSION_READ } from './service/permissions.ts';
+import type { RetrievalService, RetrievalState } from './service/retrieval.ts';
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
@@ -110,6 +112,18 @@ export const serviceCitationsSchema = z
   })
   .describe('The citations of the whole service (all pages): "312 citations, 4 of 5 found".');
 
+export const retrievalStateSchema = z.object({
+  optedIn: z
+    .boolean()
+    .describe(
+      'Whether the provider allows citation retrieval for this service: only then does the monthly refresh (and "check now") ask a citation source for its DOIs and write its Bibliographic KPIs. `false` until a manager of the provider opts in.',
+    ),
+  changedAt: z.iso
+    .datetime()
+    .nullable()
+    .describe('When it was last changed; `null` while nobody has changed it.'),
+});
+
 export const publicationListSchema = listEnvelope(publicationSchema).extend({
   citations: serviceCitationsSchema,
   undated: z
@@ -124,6 +138,15 @@ export const publicationListSchema = listEnvelope(publicationSchema).extend({
     .describe(
       'Whether the caller may add and remove publications of this service and check its citations now (`bibliometrics.publication.write` on the service).',
     ),
+  retrieval: retrievalStateSchema
+    .extend({
+      canChange: z
+        .boolean()
+        .describe(
+          'Whether the caller may opt the service in or out (`bibliometrics.retrieval.manage` on the service: Admin, or a manager of its provider).',
+        ),
+    })
+    .describe("The provider's opt-in to citation retrieval for this service."),
 });
 
 export const historyPointSchema = z.object({
@@ -288,7 +311,7 @@ export const refreshCitationsRoute = createRoute({
   permission: PERMISSION_READ,
   rateLimit: 'strict',
   summary: 'Check the citations of a service now',
-  description: `Queues a citation refresh of this service's publications and answers at once with the runs. Refused for ${MANUAL_COOLDOWN_SECONDS / 60} minutes after the last one of the service (429 with \`Retry-After\`), so the instance's daily budget at the citation source is not spent by hand. Needs \`bibliometrics.publication.write\` on the service: Admin, or a member of its provider.`,
+  description: `Queues a citation refresh of this service's publications and answers at once with the runs. Refused for ${MANUAL_COOLDOWN_SECONDS / 60} minutes after the last one of the service (429 with \`Retry-After\`), so the instance's daily budget at the citation source is not spent by hand. Only for a service whose provider has opted in (409 otherwise). Needs \`bibliometrics.publication.write\` on the service: Admin, or a member of its provider.`,
   request: { params: serviceParam },
   responses: {
     202: {
@@ -296,8 +319,44 @@ export const refreshCitationsRoute = createRoute({
       content: { 'application/json': { schema: refreshAcceptedSchema } },
     },
     404: { description: 'No such service.' },
-    409: { description: 'Citation lookups are turned off on this instance.' },
+    409: {
+      description:
+        'Citation lookups are turned off on this instance, or the provider has not opted this service in.',
+    },
     429: { description: 'The citations of this service were checked less than ten minutes ago.' },
+  },
+});
+
+export const setRetrievalRoute = createRoute({
+  method: 'put',
+  path: '/bibliometrics/services/{serviceId}/retrieval',
+  // Delegated (ADR-0034): the service checks the scoped `bibliometrics.retrieval.manage` on the service.
+  permission: PERMISSION_READ,
+  rateLimit: 'default',
+  summary: 'Allow or stop citation retrieval for a service',
+  description:
+    'Opts the service in (`true`) or out (`false`) of citation retrieval. Only an opted-in service\'s DOIs are sent to a citation source, by the monthly refresh and by "check now", and only for it are the Bibliographic KPIs written; the publications and the counts already stored stay either way. Setting the state the service has already changes nothing. Needs `bibliometrics.retrieval.manage` on the service: Admin, or a manager of its provider.',
+  request: {
+    params: serviceParam,
+    body: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: z.strictObject({
+            optedIn: z
+              .boolean()
+              .describe('`true` to allow citation retrieval, `false` to stop it.'),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'The state now.',
+      content: { 'application/json': { schema: retrievalStateSchema } },
+    },
+    404: { description: 'No such service.' },
   },
 });
 
@@ -335,6 +394,10 @@ function citationsOut(value: ServiceCitations): z.output<typeof serviceCitations
   };
 }
 
+function retrievalOut(value: RetrievalState): z.output<typeof retrievalStateSchema> {
+  return { optedIn: value.optedIn, changedAt: value.changedAt?.toISOString() ?? null };
+}
+
 function historyOut(value: History): z.output<typeof publicationHistorySchema> {
   return {
     publicationId: value.publicationId,
@@ -354,6 +417,7 @@ export function registerRoutes(
   r: RouteRegistrar,
   publications: PublicationsService,
   citations: CitationService,
+  retrieval: RetrievalService,
 ) {
   r.internal(listPublicationsRoute, (async (c) => {
     const { serviceId } = c.req.valid('param');
@@ -366,6 +430,7 @@ export function registerRoutes(
         citations: citationsOut(page.citations),
         undated: page.undated,
         canEdit: page.canEdit,
+        retrieval: { ...retrievalOut(page.retrieval), canChange: page.retrieval.canChange },
       },
       200,
     );
@@ -400,6 +465,14 @@ export function registerRoutes(
     noStore(c);
     return c.json(historyOut(history), 200);
   }) satisfies RouteHandler<typeof publicationHistoryRoute, AppEnv>);
+
+  r.internal(setRetrievalRoute, (async (c) => {
+    const { serviceId } = c.req.valid('param');
+    const { optedIn } = c.req.valid('json');
+    const state = await retrieval.set(c.get('actor'), serviceId, optedIn);
+    noStore(c);
+    return c.json(retrievalOut(state), 200);
+  }) satisfies RouteHandler<typeof setRetrievalRoute, AppEnv>);
 
   r.internal(refreshCitationsRoute, (async (c) => {
     const { serviceId } = c.req.valid('param');

@@ -1,7 +1,12 @@
 // The only file other modules may import. Nothing depends on bibliometrics yet; this offers the permission ids, the limits,
 // the names of the job, the event, the registry and the secret, and the route definitions (for their contract tests in
 // apps/server). Nothing reads `biblio_*` except through the service.
-export { PERMISSION_READ, PERMISSION_WRITE, RESOURCE_SERVICE } from './service/permissions.ts';
+export {
+  PERMISSION_READ,
+  PERMISSION_RETRIEVAL,
+  PERMISSION_WRITE,
+  RESOURCE_SERVICE,
+} from './service/permissions.ts';
 export { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './service/publications.ts';
 export { DEMO_PUBLICATIONS } from './service/demo-seed.ts';
 export {
@@ -17,7 +22,9 @@ export {
   refreshAcceptedSchema,
   refreshCitationsRoute,
   removePublicationRoute,
+  retrievalStateSchema,
   serviceCitationsSchema,
+  setRetrievalRoute,
 } from './routes.ts';
 export {
   HISTORY_MAX_POINTS,

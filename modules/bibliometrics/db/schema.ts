@@ -7,8 +7,10 @@
 // a service, so a DOI that two services list is asked once.
 // `biblio_doi_metadata` is a cache of the DOI resolver shared by every service that lists the DOI; it has no foreign key to
 // `biblio_publication` and outlives its rows.
+// `biblio_service_retrieval` holds the opt-in of a service's provider to citation retrieval (ADR-0056, amended 2026-12-01).
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   date,
   index,
@@ -173,3 +175,16 @@ export const citationSnapshot = pgTable(
     check('biblio_citation_snapshot_count_check', sql`${table.citedByCount} >= 0`),
   ],
 );
+
+/**
+ * Whether the provider of a service allows citation retrieval for it (ADR-0056, "Amended: the provider opts in"). Without a row,
+ * or with `opted_in` false, the refresh sends none of the service's DOIs to a citation source and writes no Bibliographic KPI for
+ * it. One row per service, kept when the provider opts out again, so the page can say who changed it and when.
+ */
+export const serviceRetrieval = pgTable('biblio_service_retrieval', {
+  serviceId: uuid('service_id').primaryKey(),
+  optedIn: boolean('opted_in').notNull(),
+  /** A user id, kept as written. */
+  changedBy: uuid('changed_by'),
+  changedAt: timestamptz('changed_at').notNull().defaultNow(),
+});

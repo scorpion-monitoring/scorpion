@@ -221,8 +221,12 @@ export function useBibliometrics() {
   };
 }
 
-/** A service of one provider, a service of another, and the people the write policy has to tell apart. */
-export async function world(s: BiblioStarted) {
+/**
+ * A service of one provider, a service of another, and the people the write policy has to tell apart. Both services are opted in
+ * to citation retrieval by the demo Admin, as a provider manager would (ADR-0056, "Amended: the provider opts in"), unless
+ * `optedIn` is false: then neither is, which is how every service starts.
+ */
+export async function world(s: BiblioStarted, options: { optedIn?: boolean } = {}) {
   const provider = await makeOrganisation(s.pool, { type: 'provider' });
   const other = await makeOrganisation(s.pool, { type: 'provider' });
   const svc = await makeService(s.pool, { provider: provider.id });
@@ -247,7 +251,10 @@ export async function world(s: BiblioStarted) {
   await join(people.requested, provider.id, 'requested');
   await join(people.left, provider.id, 'left');
   await join(people.elsewhere, other.id, 'approved');
-  return { ...s, svc, elsewhereSvc, people };
+  if (options.optedIn ?? true)
+    for (const service of [svc, elsewhereSvc])
+      await s.biblio.retrieval.set(people.admin, service.id, true);
+  return { ...s, svc, elsewhereSvc, provider, other, people };
 }
 
 let counter = 0;
@@ -266,7 +273,8 @@ export async function countRows(
     | 'biblio_publication'
     | 'biblio_doi_metadata'
     | 'biblio_citation_run'
-    | 'biblio_citation_snapshot',
+    | 'biblio_citation_snapshot'
+    | 'biblio_service_retrieval',
   where = 'true',
   values: unknown[] = [],
 ): Promise<number> {

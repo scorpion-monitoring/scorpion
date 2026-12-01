@@ -109,6 +109,30 @@ end of the month were counted in the next month, so the split between months fol
 is needed. Citations gained from 24 to 30 November stay in December. A month in which a service was incomplete stays empty,
 and the next month's value includes those citations: the months always add up to the total.
 
+## Amended: the provider opts in
+
+(2026-12-01, the maintainer.) An administrator turning citation lookups on for the instance does not mean that every
+provider wants the citations of its services retrieved and turned into KPIs. So retrieval is **per service and opt-in**,
+decided by the service's provider:
+
+1. **What it decides.** Only the DOIs of services whose provider opted in are sent to a citation source, by the monthly
+   refresh and by "check now" (a 409 otherwise), and only for those services are the Bibliographic KPIs written. The
+   publications, the doi.org lookup of a publication's title when it is added, and the counts already stored stay as they
+   are. A DOI that an opted-in and an opted-out service both list is asked once, for the opted-in one; its count is the
+   DOI's and shows on both pages, as stored counts always do. The metadata retry of the job covers the DOIs of its slice,
+   so only of opted-in services.
+2. **Everyone starts opted out**, including services that listed publications before: no migration opts anyone in, since no
+   provider was asked. A service that opts in again gets in its next month the citations of the months it missed (the
+   months always add up to the total, as for an incomplete month).
+3. **Who decides.** A new permission `bibliometrics.retrieval.manage`, scoped to `service`, which Admin holds and the module's
+   resource policy grants to the approved **managers** of the service's provider (`registry.services.isProviderManagerAsSystem`,
+   asked at every call), not to every member: it is a decision of the provider, not upkeep of the list. No role holds it.
+4. **Where it lives.** A table `biblio_service_retrieval` (one row per service: `opted_in`, `changed_by`, `changed_at`; a plain
+   `service_id`, no foreign key), written only by `RetrievalService.set` with an audit entry
+   (`bibliometrics.retrieval.opted-in` / `opted-out`) in the same transaction. The delegated route
+   `PUT /bibliometrics/services/{serviceId}/retrieval` (internal) changes it; the publication list answers it as `retrieval`
+   with `canChange`. Public API v1 is unchanged.
+
 ## Consequences
 
 - A DOI resolved once serves every service that lists it, and its metadata outlives the publication rows. Adding a

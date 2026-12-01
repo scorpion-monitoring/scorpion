@@ -2,6 +2,10 @@
 // "check now" of one service, the history of a publication and the counts the list shows. The one way to change
 // `biblio_citation_run` and `biblio_citation_snapshot`; the job and the routes go through it.
 //
+// Only the services whose provider opted in (`biblio_service_retrieval`, ADR-0056 "Amended: the provider opts in") take part: the
+// refresh sends a DOI only when an opted-in service lists it, writes the KPIs only for opted-in services, and "check now" is a 409
+// for a service that has not opted in. What is stored stays readable either way.
+//
 // A missing number is never a zero (decision 5): a DOI a source does not know, a failed batch and a source that is off have
 // no snapshot, and the reads say `null`. Snapshots belong to the DOI, so a DOI that two services list is asked once.
 import { DomainError, NotFound, Conflict, Invalid, type Actor } from '@scorpion/contracts';
@@ -14,6 +18,7 @@ import type { BibliometricsSettings } from '../settings-schema.ts';
 import { PERMISSION_READ, PERMISSION_WRITE, RESOURCE_SERVICE } from './permissions.ts';
 import type { MetadataStore } from './publications.ts';
 import { kpiOff, kpiPeriodOf, writeKpi, type KpiReport, type KpiWriteDeps } from './kpi-write.ts';
+import { optedInServices, type RetrievalService } from './retrieval.ts';
 import { SOURCE_BATCH_SIZE, type CitationSourceEntry, type SourceCounts } from './sources.ts';
 
 export const REFRESH_JOB = 'bibliometrics.citations.refresh';
@@ -54,8 +59,11 @@ export interface RefreshOptions {
  * refresh began (for the next slice). The `kpi*` counts are the Bibliographic KPI's (sprint 3).
  */
 export interface RefreshReport extends KpiReport {
-  /** `disabled` when the setting `enabled` is off: nothing was asked. */
-  skipped?: 'disabled';
+  /**
+   * `disabled` when the setting `enabled` is off; `not-opted-in` when "check now" ran for a service whose provider has opted out
+   * since. Nothing was asked.
+   */
+  skipped?: 'disabled' | 'not-opted-in';
   dois: number;
   services: number;
   sources: number;
@@ -111,7 +119,7 @@ export interface CitationService {
   refresh(trigger: RefreshTrigger, options?: RefreshOptions): Promise<RefreshReport>;
   /**
    * "Check now" for one service: needs `bibliometrics.publication.write` on the service; 404 for an unknown service, 409
-   * when lookups are off, 429 with `Retry-After` within ten minutes of the last one. Records a waiting run per source and
+   * when lookups are off or the provider has not opted in, 429 with `Retry-After` within ten minutes of the last one. Records a waiting run per source and
    * queues the job. Answers the run ids.
    */
   requestRefresh(actor: Actor, serviceId: string): Promise<{ runIds: string[] }>;
@@ -134,6 +142,8 @@ export interface CitationDeps {
   metadata: MetadataStore;
   /** Queues the job for a manual refresh. */
   enqueue: (data: RefreshJobData) => Promise<unknown>;
+  /** Whether a service's provider opted in to retrieval ("check now" asks it). */
+  retrieval: Pick<RetrievalService, 'isOptedInAsSystem'>;
   /** The Bibliographic KPI: kpi.framework's trusted reads and kpi.ingestion's trusted write. Absent: no KPI (the demo seed). */
   kpi?: KpiWriteDeps;
   clock?: () => Date;
@@ -201,12 +211,16 @@ export function createCitationService(
   }
   const primarySource = async () => (await primaryEntry())?.id ?? null;
 
-  /** The slice: distinct DOIs after `after`, in DOI order, with the services that list each; at most 2,000 of both. */
+  /**
+   * The slice: distinct DOIs after `after`, in DOI order, with the services that list each; at most 2,000 of both. Only the
+   * publications of services whose provider opted in: a DOI that only other services list is not asked, and they get no KPI.
+   */
   async function slice(options: RefreshOptions) {
     const services = options.serviceIds?.map((id) => id.toLowerCase());
     const where = and(
       options.after ? gt(publication.doi, options.after) : undefined,
       services ? inArray(publication.serviceId, services) : undefined,
+      sql`${publication.serviceId} in ${optedInServices}`,
     );
     const rows = await db
       .select({
@@ -402,6 +416,20 @@ export function createCitationService(
         return { ...report, skipped: 'disabled' };
       }
 
+      // A "check now" whose provider opted out after asking: its waiting runs say why they stayed empty.
+      if (
+        trigger === 'manual' &&
+        options.serviceIds?.length === 1 &&
+        !(await deps.retrieval.isOptedInAsSystem(options.serviceIds[0]!))
+      ) {
+        for (const run of waiting.filter((r) => r.finishedAt === null))
+          await db
+            .update(citationRun)
+            .set({ error: 'the service has not opted in', finishedAt: sql`now()` })
+            .where(eq(citationRun.id, run.id));
+        return { ...report, skipped: 'not-opted-in' };
+      }
+
       const part = await slice(options);
       report.dois = part.dois.length;
       report.services = part.serviceIds.length;
@@ -457,6 +485,8 @@ export function createCitationService(
       const sources = enabledSources(settings);
       if (sources.length === 0)
         throw new Conflict('Citation lookups are turned off on this instance.');
+      if (!(await deps.retrieval.isOptedInAsSystem(service)))
+        throw new Conflict('The provider of this service has not allowed citation lookups for it.');
       const runIds = await db.tx(async (tx) => {
         // One request per service at a time: the check and the insert are one step.
         await tx.execute(

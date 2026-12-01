@@ -12,5 +12,11 @@ export const PERMISSION_READ = 'bibliometrics.publication.read';
  * of this module. No role holds it, so no route can name it: the service calls `ctx.authz.require` with the service.
  */
 export const PERMISSION_WRITE = 'bibliometrics.publication.write';
-/** The resource type (and `scope`) of the scoped permission: a service of `registry.services`. */
+/**
+ * Allow or stop citation retrieval for one service (ADR-0056, "Amended: the provider opts in"). Scoped to `service`: Admin holds it
+ * everywhere, and the approved **managers** of the service's provider hold it through the policy of this module (a member who is
+ * not a manager does not). No role holds it, so no route can name it: the service calls `ctx.authz.require` with the service.
+ */
+export const PERMISSION_RETRIEVAL = 'bibliometrics.retrieval.manage';
+/** The resource type (and `scope`) of the scoped permissions: a service of `registry.services`. */
 export const RESOURCE_SERVICE = 'service';

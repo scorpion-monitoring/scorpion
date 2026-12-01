@@ -13,6 +13,8 @@ import {
   refreshAcceptedSchema,
   refreshCitationsRoute,
   removePublicationRoute,
+  retrievalStateSchema,
+  setRetrievalRoute,
 } from '@scorpion/bibliometrics/public';
 import { listEnvelope, PROBLEM_CONTENT_TYPE, problemSchema } from '@scorpion/contracts';
 import { createStubDoiResolver } from '@scorpion/integrations';
@@ -23,7 +25,7 @@ import { useIdentityApp, type Reply } from './testing/identity-app.ts';
 const app = useIdentityApp({ shared: true });
 let started: Awaited<ReturnType<typeof app.start>>;
 type Who = { cookie: string; csrf: string };
-const people: Record<'admin' | 'member' | 'stranger', Who> = {} as never;
+const people: Record<'admin' | 'manager' | 'member' | 'stranger', Who> = {} as never;
 let svc: { id: string };
 let otherSvc: { id: string };
 const KNOWN = '10.5555/contract-known';
@@ -57,6 +59,13 @@ beforeAll(async () => {
   const member = await started.signedIn(`biblio-member-${suffix}`);
   await makeMembership(pool, { organisationId: provider.id, userId: member.user.id });
   people.member = member;
+  const manager = await started.signedIn(`biblio-manager-${suffix}`);
+  await makeMembership(pool, {
+    organisationId: provider.id,
+    userId: manager.user.id,
+    role: 'manager',
+  });
+  people.manager = manager;
   people.stranger = await started.signedIn(`biblio-stranger-${suffix}`);
 });
 
@@ -350,6 +359,60 @@ describe(`GET ${publicationHistoryRoute.path}`, () => {
   });
 });
 
+const retrieval = (serviceId: string) => `/bibliometrics/services/${serviceId}/retrieval`;
+
+describe(`PUT ${setRetrievalRoute.path}`, () => {
+  it('lets a manager of the provider opt the service in and out, never cached, and the list shows it [ASVS-8.2.1]', async () => {
+    const provider = await makeOrganisation(started.kernel.pool, { type: 'provider' });
+    const fresh = await makeService(started.kernel.pool, { provider: provider.id });
+    const before = publicationListSchema.parse(
+      (await started.get(base(fresh.id), session(people.stranger))).body,
+    );
+    expect(before.retrieval).toEqual({ optedIn: false, changedAt: null, canChange: false });
+
+    const on = await started.call('PUT', retrieval(svc.id), {
+      ...session(people.manager),
+      body: { optedIn: true },
+    });
+    documented(setRetrievalRoute, on);
+    expect(on.status).toBe(200);
+    expect(on.res.headers.get('cache-control')).toBe('no-store');
+    expect(retrievalStateSchema.parse(on.body).optedIn).toBe(true);
+    const listed = publicationListSchema.parse(
+      (await started.get(base(svc.id), session(people.manager))).body,
+    );
+    expect(listed.retrieval).toMatchObject({ optedIn: true, canChange: true });
+
+    const off = await started.call('PUT', retrieval(svc.id), {
+      ...session(people.admin),
+      body: { optedIn: false },
+    });
+    expect(retrievalStateSchema.parse(off.body).optedIn).toBe(false);
+    await started.call('PUT', retrieval(svc.id), {
+      ...session(people.admin),
+      body: { optedIn: true },
+    });
+  });
+
+  const cases: [string, number, keyof typeof people | undefined, () => string, unknown][] = [
+    ['anonymous', 401, undefined, () => svc.id, { optedIn: true }],
+    ['a member who is not a manager', 403, 'member', () => svc.id, { optedIn: true }],
+    ['a signed-in person of another provider', 403, 'stranger', () => svc.id, { optedIn: true }],
+    ['an unknown service', 404, 'admin', () => crypto.randomUUID(), { optedIn: true }],
+    ['a service id that is no uuid', 422, 'admin', () => 'not-a-uuid', { optedIn: true }],
+    ['no boolean', 422, 'admin', () => svc.id, { optedIn: 'yes' }],
+    ['an unknown field', 422, 'admin', () => svc.id, { optedIn: true, everything: true }],
+  ];
+  it.each(cases)('answers %s with %i', async (_label, status, who, serviceId, body) => {
+    const reply = await started.call('PUT', retrieval(serviceId()), {
+      ...(who ? session(people[who]) : {}),
+      body,
+    });
+    documented(setRetrievalRoute, reply);
+    expect(reply.status).toBe(status);
+  });
+});
+
 describe(`POST ${refreshCitationsRoute.path}`, () => {
   const refresh = (serviceId: string) => `/bibliometrics/services/${serviceId}/citations/refresh`;
 
@@ -358,6 +421,10 @@ describe(`POST ${refreshCitationsRoute.path}`, () => {
   });
 
   it('answers 202 with the run ids, never cached, then 429 with Retry-After within ten minutes [ASVS-8.2.1]', async () => {
+    await started.call('PUT', retrieval(svc.id), {
+      ...session(people.manager),
+      body: { optedIn: true },
+    });
     const reply = await started.post(refresh(svc.id), session(people.member));
     documented(refreshCitationsRoute, reply);
     expect(reply.status).toBe(202);
@@ -377,6 +444,7 @@ describe(`POST ${refreshCitationsRoute.path}`, () => {
     ['a signed-in non-member', 403, 'stranger', () => otherSvc.id],
     ['an unknown service', 404, 'admin', () => crypto.randomUUID()],
     ['a service id that is no uuid', 422, 'admin', () => 'not-a-uuid'],
+    ['a service whose provider has not opted in', 409, 'admin', () => otherSvc.id],
   ];
   it.each(refreshCases)('answers %s with %i', async (_label, status, who, serviceId) => {
     const reply = await started.post(refresh(serviceId()), who ? session(people[who]) : {});
