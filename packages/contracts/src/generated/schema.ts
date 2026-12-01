@@ -13062,6 +13062,10 @@ export interface paths {
                                     valueNumber: number | null;
                                 } | null;
                             }[];
+                            /** @description How many values the service has for the month, of every indicator (a dropped one included): what a delete of the month deletes. */
+                            storedCount: number;
+                            /** @description The caller may delete the month (`kpi.ingestion.measurement.delete-month` on the service, signed in and not with a token). */
+                            canDeleteMonth: boolean;
                         };
                     };
                 };
@@ -13113,6 +13117,98 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/kpi/ingestion/services/{serviceId}/months/{period}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete every value of one month of a service
+         * @description Deletes the values of every indicator of the service for the month (`YYYY-MM`), those of an indicator the service has since dropped included, and answers how many. Needs `kpi.ingestion.measurement.delete-month` on the service (Admin, or an approved manager of its provider) and a signed-in person; a request with an access token is 403. A month with no value answers `deleted: 0`. 404 for a service that does not exist, 422 for a bad or future month. The deleted values are kept in the audit trail. Cannot be undone.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                    /** @description The month: `YYYY-MM`. */
+                    period: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The month is deleted. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The month that was deleted: its last day, `YYYY-MM-DD`. */
+                            period: string;
+                            /** @description How many values were deleted, of every indicator; 0 for a month that had none. */
+                            deleted: number;
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;

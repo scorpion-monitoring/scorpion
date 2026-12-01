@@ -8,7 +8,21 @@
  * calls `ctx.authz.require` with the service, and that call is the authorization.
  */
 export const PERMISSION_SUBMIT = 'kpi.ingestion.measurement.submit';
-/** The resource type (and `scope`) of the scoped permission: a service of `registry.services`. */
+/**
+ * Delete every measurement of one service in one month (the wrong-month entry; ADR-0041 "Amended: deleting a month"). Scoped to
+ * `service`: Admin holds it everywhere, and the **approved managers** of the service's provider hold it through the policy below. A
+ * plain member, who may submit, does not: a delete cannot be undone by the next upload. It is not a role's permission and has no token
+ * scope (no route of the public API deletes), so no route can name it as a pipeline check: `deleteMonth` calls `ctx.authz.require`
+ * with the service, and that call is the authorization; the route names the plain `kpi.ingestion.measurement.ingest`.
+ */
+export const PERMISSION_DELETE_MONTH = 'kpi.ingestion.measurement.delete-month';
+/**
+ * Whether the actor came with an access token. `delete-month` is never a token's: `deleteMonth` refuses it and the grid says no (one rule
+ * for both, so the page never offers what the call would refuse).
+ */
+export const viaToken = (actor: { kind: string; via?: string }): boolean =>
+  actor.kind === 'user' && actor.via === 'token';
+/** The resource type (and `scope`) of the scoped permissions: a service of `registry.services`. */
 export const RESOURCE_SERVICE = 'service';
 
 /**
@@ -28,8 +42,9 @@ export const PERMISSION_V1_WRITE = 'kpi.ingestion.v1.write';
 /** Read the grid of a month and the coverage of a service on the signed-in pages (the Data Submission page of sprint 4). */
 export const PERMISSION_MEASUREMENT_READ = 'kpi.ingestion.measurement.read';
 /**
- * Preview and commit a file or a form (the internal routes of sprint 3). The role `user` holds it and it is **not** enough: the service
- * checks the scoped `kpi.ingestion.measurement.submit`. It is a permission of its own, apart from the read, so that a token that may
+ * Preview and commit a file or a form (the internal routes of sprint 3), and delete a month (the plain check of its route). The role
+ * `user` holds it and it is **not** enough: the service checks the scoped `kpi.ingestion.measurement.submit`, or for a delete the
+ * scoped `kpi.ingestion.measurement.delete-month`. It is a permission of its own, apart from the read, so that a token that may
  * only read the grid cannot be used to write (ADR-0015).
  */
 export const PERMISSION_INGEST = 'kpi.ingestion.measurement.ingest';

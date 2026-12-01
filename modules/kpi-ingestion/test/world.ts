@@ -39,6 +39,17 @@ export async function breakOutbox(pool: { query(text: string): Promise<unknown> 
   return () => pool.query('drop trigger test_break_outbox on kernel_outbox');
 }
 
+/** Makes every insert into `table` fail (the audit trail, say), so a write that needs it cannot finish. Returns the undo. */
+export async function breakInserts(pool: { query(text: string): Promise<unknown> }, table: string) {
+  if (!/^[a-z_]+$/.test(table)) throw new Error('a table name');
+  await pool.query(`
+    create or replace function test_break_${table}() returns trigger as $$
+    begin raise exception '${table} is broken for this test'; end $$ language plpgsql;
+    create trigger test_break_${table} before insert on ${table}
+      for each row execute function test_break_${table}();`);
+  return () => pool.query(`drop trigger test_break_${table} on ${table}`);
+}
+
 interface Queryable {
   query<R = unknown>(
     text: string,

@@ -1433,6 +1433,15 @@ describe('defect 1: the ingestion routes', () => {
         path: `/kpi/ingestion/template?service=${service}&format=csv`,
       }),
     },
+    // The delete of a month (ADR-0041 "Amended: deleting a month"): the plain `ingest` lets the role `user` reach the service, which
+    // checks the scoped `kpi.ingestion.measurement.delete-month` (Admin and the provider's approved managers only).
+    'DELETE /kpi/ingestion/services/{serviceId}/months/{period}': {
+      plainMay: false,
+      sample: (service) => ({
+        method: 'DELETE',
+        path: `/kpi/ingestion/services/${service}/months/2026-01`,
+      }),
+    },
   };
   const start = () => app.start({ tokenCacheTtlMs: 0, kpi: true, ingestion: true });
   const callRow = (

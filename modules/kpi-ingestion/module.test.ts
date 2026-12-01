@@ -8,7 +8,11 @@ import { getTableName, is } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 import * as schema from './db/schema.ts';
-import manifest, { measurementRecordedSchema, settingsSchema } from './module.ts';
+import manifest, {
+  measurementDeletedSchema,
+  measurementRecordedSchema,
+  settingsSchema,
+} from './module.ts';
 import packageJson from './package.json' with { type: 'json' };
 import { useKpi } from './test/harness.ts';
 
@@ -28,13 +32,18 @@ const filesUnder = (folder: string, keep: (name: string) => boolean): string[] =
   });
 
 describe('the manifest', () => {
-  it('has the id, the table prefix kpii_, the one scoped permission and the four plain ones', () => {
+  it('has the id, the table prefix kpii_, the two scoped permissions and the four plain ones', () => {
     expect(manifest.id).toBe('kpi.ingestion');
     expect(manifest.tablePrefix).toBe('kpii_');
     expect(manifest.permissions).toEqual({
       'kpi.ingestion.measurement.submit': {
         scope: 'service',
         impliedBy: ['kpi.ingestion.v1.write'],
+        description: expect.any(String) as string,
+      },
+      // a manager's, never a token's: no `impliedBy`, so no scope of the public API reaches it
+      'kpi.ingestion.measurement.delete-month': {
+        scope: 'service',
         description: expect.any(String) as string,
       },
       'kpi.ingestion.v1.read': { description: expect.any(String) as string },
@@ -44,8 +53,11 @@ describe('the manifest', () => {
     });
   });
 
-  it('declares the event measurement.recorded@1, the registry ingestion.adapter, its routes and its page (sprint 4)', () => {
-    expect(Object.keys(manifest.events?.emits ?? {})).toEqual(['measurement.recorded@1']);
+  it('declares the events measurement.recorded@1 and measurement.deleted@1, the registry ingestion.adapter, its routes and its page (sprint 4)', () => {
+    expect(Object.keys(manifest.events?.emits ?? {})).toEqual([
+      'measurement.recorded@1',
+      'measurement.deleted@1',
+    ]);
     expect(Object.keys(manifest.registries ?? {})).toEqual(['ingestion.adapter']);
     expect(manifest.routes).toBeTypeOf('function');
     expect(manifest.ui).toBeTypeOf('function');
@@ -99,7 +111,7 @@ describe('the manifest', () => {
     expect(packageJson.peerDependenciesMeta).toEqual({
       '@scorpion/core-ui-shell': { optional: true },
     });
-    // `submit` is in no role: the service decides who may write for a service. The plain ones are what a token's scopes name.
+    // `submit` and `delete-month` are in no role: the service decides who may write or delete for a service. The plain ones are what a token's scopes name.
     expect(manifest.contributes?.['authz.defaultRole']).toEqual([
       {
         role: 'user',
@@ -155,7 +167,10 @@ describe('the schema', () => {
       '@scorpion/kpi-framework/public',
       '@scorpion/registry-organisations/public',
       '@scorpion/registry-services/public',
-      // the test harness composes the real modules it needs (the eslint rule lists it as a manifest importer)
+      // the test harness composes the real modules it needs (the eslint rule lists it as a manifest importer); core.audit only for
+      // the tests that read the trail (a dev dependency: the module itself needs nothing of it, `ctx.audit` is the kernel's)
+      '@scorpion/core-audit/module',
+      '@scorpion/core-audit/package.json',
       '@scorpion/core-authz/module',
       '@scorpion/core-authz/package.json',
       '@scorpion/core-blob/module',
@@ -264,7 +279,7 @@ describe('one write path', () => {
   const WRITES =
     /(insert\s+into|update|delete\s+from)\s+"?kpii_measurement\b|\.(insert|update|delete)\(\s*measurement\s*\)/i;
 
-  it('has no code that writes kpii_measurement except upsertBatch (the form, CSV, XLSX, the routes and the migration tool call it)', () => {
+  it('has no code that writes kpii_measurement except measurements.ts: upsertBatch (the form, CSV, XLSX, the routes and the migration tool call it) and deleteMonth', () => {
     const writers = sources
       .filter((file) => WRITES.test(readFileSync(file, 'utf8')))
       .map((file) => relative(root, file));
@@ -293,8 +308,9 @@ describe('one write path', () => {
   });
 });
 
-describe('the event measurement.recorded@1', () => {
-  it('is declared with the schema this module exports', () => {
+describe('the events measurement.recorded@1 and measurement.deleted@1', () => {
+  it('are declared with the schemas this module exports', () => {
     expect(manifest.events?.emits?.['measurement.recorded@1']).toBe(measurementRecordedSchema);
+    expect(manifest.events?.emits?.['measurement.deleted@1']).toBe(measurementDeletedSchema);
   });
 });

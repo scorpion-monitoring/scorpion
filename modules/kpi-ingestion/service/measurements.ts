@@ -1,20 +1,35 @@
 // The measurements of a service and the one way to write them (ADR-0041 Decision 1, defect 6). `upsertBatch` is called by
 // the form, the CSV and XLSX adapters, the internal routes, `POST /api/v1/measurements` and the migration tool; its trusted
 // sibling `upsertBatchAsSystem` (ADR-0056 decision 7) by the citation refresh of `bibliometrics` only; nothing
-// else writes `kpii_measurement` (a walker in `measurement-writers.test.ts` checks it). A batch is all or nothing: one bad
+// else writes `kpii_measurement` (a walker in `module.test.ts` checks it). The one delete is `deleteMonth` (ADR-0041 "Amended:
+// deleting a month"): every value of one service in one month, by an Admin or a manager of the provider. A batch is all or nothing: one bad
 // row refuses the whole batch with one 422 that names every bad path, and a good batch is one statement per chunk
 // (`insert … on conflict (service, indicator, period) do update … where the value differs`), so the same month twice is an
 // update and never a second row.
-import { Conflict, Invalid, NotFound, type Actor, type FieldProblem } from '@scorpion/contracts';
+import {
+  Conflict,
+  Forbidden,
+  Invalid,
+  NotFound,
+  type Actor,
+  type FieldProblem,
+} from '@scorpion/contracts';
 import type { AuthzService } from '@scorpion/core-authz/public';
-import { ids, type Db, type ModuleContext } from '@scorpion/kernel';
+import { ids, type AuditActor, type Db, type ModuleContext } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { and, inArray, eq, sql } from 'drizzle-orm';
 import { measurement } from '../db/schema.ts';
+import { auditParts } from './audit-parts.ts';
 import { resolveIndicatorRef, type IndicatorChoice, type IndicatorRefResult } from './names.ts';
 import { normalisePeriod } from './period.ts';
-import { PERMISSION_SUBMIT, PERMISSION_V1_WRITE, RESOURCE_SERVICE } from './permissions.ts';
+import {
+  PERMISSION_DELETE_MONTH,
+  PERMISSION_SUBMIT,
+  PERMISSION_V1_WRITE,
+  RESOURCE_SERVICE,
+  viaToken,
+} from './permissions.ts';
 import { resolveServiceRef, type ServiceLookup } from './service-ref.ts';
 import { sameColumns, toColumns, type ValueColumns } from './values.ts';
 
@@ -67,6 +82,24 @@ export interface UpsertResult {
   rows: RowResult[];
 }
 
+/** What `deleteMonth` deletes: every value of one service in one month. */
+export interface DeleteMonthInput {
+  /** The id of the service. */
+  serviceId: string;
+  /** `YYYY-MM` (or `YYYY-MM-DD`, any day of the month); the month is stored as its last day. */
+  period: string;
+}
+
+export interface DeleteMonthResult {
+  /** The month that was asked for, as stored: its last day, `YYYY-MM-DD`. */
+  period: string;
+  /** How many values were deleted; 0 for a month that had none. */
+  deleted: number;
+}
+
+/** The action of the audit entries of a deleted month. */
+export const AUDIT_MONTH_DELETED = 'kpi.ingestion.measurement.month-deleted';
+
 export interface MeasurementsService {
   /**
    * Records the values for one service in one transaction. Needs `kpi.ingestion.measurement.submit` on the service
@@ -108,6 +141,18 @@ export interface MeasurementsService {
     service: string,
     items: readonly unknown[],
   ): Promise<Omit<UpsertResult, 'rows'>>;
+
+  /**
+   * Deletes every value of one service in one month, of every indicator (a dropped one included): the way to undo values entered for
+   * the wrong month (ADR-0041 "Amended: deleting a month"). Needs the scoped `kpi.ingestion.measurement.delete-month` on the service
+   * (Admin, or an approved **manager** of its provider) and a signed-in person: a token is 403 whatever it names. The order of the answers
+   * is 401, 403, 422 (an id that is no id), 404 (no such service), 422 (a bad or future month). A month with no value deletes nothing
+   * and answers `deleted: 0`, not 404. In one transaction: the delete, scoped to the service and the month; the event
+   * `measurement.deleted@1` (ids, the month and the count, never a value); and the audit entries that hold every deleted value
+   * (`AUDIT_MONTH_DELETED`, as many as the trail's size limit needs), so the month can be rebuilt. A failure of either undoes the delete.
+   * `kpii_reminder_sent` is left alone: a month that was mailed is not mailed again.
+   */
+  deleteMonth(actor: Actor, input: DeleteMonthInput): Promise<DeleteMonthResult>;
 }
 
 export interface MeasurementsDeps {
@@ -161,6 +206,15 @@ const LEGACY: Naming = {
 };
 
 const problem = (path: string, message: string): FieldProblem => ({ in: 'body', path, message });
+const pathProblem = (path: string, message: string): FieldProblem => ({
+  in: 'path',
+  path,
+  message,
+});
+
+/** Who did it, for the trail. `deleteMonth` has refused an anonymous caller and a token by then, so it is a signed-in person. */
+const auditActor = (actor: Actor): AuditActor =>
+  actor.kind === 'user' ? { kind: 'user', userId: actor.userId } : { kind: 'anonymous' };
 const fail = (problems: readonly FieldProblem[], total = problems.length) =>
   new Invalid(
     total > MAX_PROBLEMS
@@ -520,6 +574,66 @@ export function createMeasurementsService(
         LEGACY,
       );
       return { inserted, updated, unchanged, rejected };
+    },
+
+    async deleteMonth(actor, input) {
+      const given = typeof input?.serviceId === 'string' ? input.serviceId : '';
+      // The scoped permission first, as in `guard`: a stranger is 403 whether or not the service exists. Then the person: a delete
+      // cannot be undone, so it is a signed-in person's act on the page and never a script's, whatever scopes a token names.
+      await deps.authz.require(actor, PERMISSION_DELETE_MONTH, {
+        type: RESOURCE_SERVICE,
+        id: given,
+      });
+      if (viaToken(actor))
+        throw new Forbidden('A month is deleted by a signed-in person, not with an access token.');
+      if (!uuidPattern.test(given))
+        throw new Invalid('The request is not valid.', [
+          pathProblem('serviceId', 'must be the id of a service'),
+        ]);
+      const serviceId = given.toLowerCase();
+      if (!(await deps.services.existsAsSystem(serviceId)))
+        throw new NotFound('There is no such service.');
+      const month = normalisePeriod(input.period, deps.clock());
+      if (!month.ok)
+        throw new Invalid('The request is not valid.', [pathProblem('period', month.problem)]);
+      const period = month.value;
+      const by = actorId(actor);
+
+      return db.tx(async (tx) => {
+        // Scoped to the service and the month (defect 7's rule: never an unscoped delete); the values come back for the trail.
+        const removed = await tx
+          .delete(measurement)
+          .where(and(eq(measurement.serviceId, serviceId), eq(measurement.period, period)))
+          .returning({
+            indicatorId: measurement.indicatorId,
+            numeric: measurement.valueNumeric,
+            text: measurement.valueText,
+          });
+        if (removed.length === 0) return { period, deleted: 0 };
+        await ctx.events.emit('measurement.deleted@1', {
+          serviceId,
+          period,
+          count: removed.length,
+          actorId: by,
+        });
+        const parts = auditParts(removed);
+        for (const [index, values] of parts.entries())
+          await ctx.audit({
+            action: AUDIT_MONTH_DELETED,
+            outcome: 'ok',
+            actor: auditActor(actor),
+            subject: { type: RESOURCE_SERVICE, id: serviceId },
+            payload: {
+              serviceId,
+              period,
+              count: removed.length,
+              part: index + 1,
+              parts: parts.length,
+              values,
+            },
+          });
+        return { period, deleted: removed.length };
+      });
     },
   };
 }

@@ -9,6 +9,7 @@ export {
   PERIOD_FORMS,
 } from './service/period.ts';
 export {
+  PERMISSION_DELETE_MONTH,
   PERMISSION_INGEST,
   PERMISSION_MEASUREMENT_READ,
   PERMISSION_SUBMIT,
@@ -46,7 +47,7 @@ export {
   MAX_API_ITEMS,
   writeMeasurementsV1Route,
 } from './routes-v1.ts';
-export { getCoverageRoute, getGridRoute } from './routes.ts';
+export { deleteMonthRoute, getCoverageRoute, getGridRoute } from './routes.ts';
 export {
   getRunRoute,
   listAdaptersRoute,
@@ -92,9 +93,12 @@ export {
 // permission check, for a job with no person behind it (the citation refresh of bibliometrics). Never call it with input from a request,
 // and never give it a route; like `SettingsService.getSecret`, it trusts its caller.
 export {
+  AUDIT_MONTH_DELETED,
   MAX_BATCH_MONTHS,
   MAX_BATCH_ROWS,
   MAX_PROBLEMS,
+  type DeleteMonthInput,
+  type DeleteMonthResult,
   type MeasurementInput,
   type MeasurementsService,
   type RowResult,
