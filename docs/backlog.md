@@ -656,7 +656,6 @@ Measurements (a development machine, Postgres in a container; the method is in t
 - **The preflight for a path that no route has** lists the methods of the whole v1 surface, as before; answering with `GET` only (or refusing) is a one-line change in `preflight.ts` if wanted.
 - ~~**No delete or correction of a measurement other than an upsert.**~~ Done: the managers of a service's provider and Admin delete one month of a service on the Data Submission page (`deleteMonth`, `kpi.ingestion.measurement.delete-month`, [ADR-0041, "Amended: deleting a month"](adr/0041-measurement-model.md#amended-deleting-a-month)). (was: Out of scope for M10 (plan §12); a wrong value is replaced, never removed.)
 - **No `DELETE /api/v1/measurements`, and no delete of a single value.** The delete of a month is internal and refuses a token (ADR-0041, "Amended: deleting a month", decision 4). A public delete needs a token scope that is safe to hand out and an ADR; a single value is still corrected by submitting it again.
-- **`packages/kernel/src/jobs.test.ts` "runs on its cron schedule" is a timing flake** (seen 2026-12-01 while building the delete of a month, on a branch that does not touch the kernel: it failed in the full suite and in 2 of 3 runs alone). It waits at most 20 s for the first cron tick, so it fails when the start falls badly against the schedule. Wait for a tick the test controls (or the scheduler's interval plus a margin) instead of wall time.
 
 ## Measurement follow-ups (M10 sprint 3)
 
