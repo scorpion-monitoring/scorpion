@@ -3,12 +3,11 @@
 import { expect, type Page } from '@playwright/test';
 
 /**
- * The policy reports (`securitypolicyviolation`) the reference makes today, and no others. The bundle's Zod
- * tests whether it may compile validators with `try { Function('') } catch {}`; the policy has no `'unsafe-eval'`, so
- * the browser reports it, Zod falls back, and nothing is lost (ADR-0038). A new report after an upgrade of Scalar fails
- * the test that uses this list, which is the point.
+ * The policy reports (`securitypolicyviolation`) the reference makes today: none. Up to `@scalar/api-reference` 1.82.1
+ * the bundle's Zod tested `try { Function('') } catch {}` and the browser reported `script-src eval` (ADR-0038); 1.85.0
+ * no longer does. A new report after an upgrade of Scalar fails the test that uses this list, which is the point.
  */
-export const KNOWN_REPORTS = ['script-src eval'];
+export const KNOWN_REPORTS: string[] = [];
 
 export interface Watch {
   /** Every address the page asked for, with the method. */
