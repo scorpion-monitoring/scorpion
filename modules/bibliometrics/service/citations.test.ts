@@ -34,6 +34,25 @@ import {
 import { CITATION_SOURCE_REGISTRY, OPENALEX_KEY_SECRET, type SourceCounts } from './sources.ts';
 
 const h = useBibliometrics();
+
+/** The measurements of a service's indicator, read straight from kpi.ingestion's table (a test may; module code may not). */
+async function stored(w: { pool: BiblioStarted['pool'] }, serviceId: string, indicatorId: string) {
+  return (
+    await w.pool.query<{ period: string; value: string; source: string; updated_by: string }>(
+      `select to_char(period, 'YYYY-MM') as period, value_numeric::text as value, source, updated_by
+         from kpii_measurement where service_id = $1 and indicator_id = $2 order by period`,
+      [serviceId, indicatorId],
+    )
+  ).rows;
+}
+const measurementsOf = async (
+  w: { pool: BiblioStarted['pool'] },
+  serviceId: string,
+  indicatorId: string,
+) =>
+  Object.fromEntries(
+    (await stored(w, serviceId, indicatorId)).map((row) => [row.period, Number(row.value)]),
+  );
 const anonymous: Actor = { kind: 'anonymous' };
 
 /** Runs the job's handler as the worker would, with a fake `ctx.jobs` that records what it queues. */
@@ -586,8 +605,8 @@ describe('the month the KPIs are written for', () => {
     await w.add(w.svc.id, 21, { given: '2026-05' });
     const report = await w.biblio.citations.refresh('schedule');
     expect(report).toMatchObject({ citationsWritten: 1, publicationsWritten: 1 });
-    expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-06': 21 });
-    expect(await w.values(w.svc.id, w.ind.publications.id)).toEqual({
+    expect(await measurementsOf(w, w.svc.id, w.ind.citations.id)).toEqual({ '2026-06': 21 });
+    expect(await measurementsOf(w, w.svc.id, w.ind.publications.id)).toEqual({
       '2026-05': 1,
       '2026-06': 0,
     });
@@ -639,19 +658,27 @@ describe('the month the KPIs are written for', () => {
     expect(first.report).toMatchObject({ dois: SLICE_SIZE, citationsWritten: 1, nextSlice: true });
     const queued = first.queued[0] as { since: string };
     expect(queued.since).toBe('2026-07-01T04:00:00.000Z');
-    expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-06': SLICE_SIZE });
+    expect(await measurementsOf(w, w.svc.id, w.ind.citations.id)).toEqual({
+      '2026-06': SLICE_SIZE,
+    });
 
     // The second slice runs after midnight on 1 August (a long queue, or retries): still June.
     now = new Date('2026-08-01T00:30:00Z');
     const second = await runJob(w, queued);
     expect(second.report).toMatchObject({ dois: 1, citationsWritten: 1, nextSlice: false });
-    expect(await w.values(w.elsewhereSvc.id, w.ind.citations.id)).toEqual({ '2026-06': 7 });
+    expect(await measurementsOf(w, w.elsewhereSvc.id, w.ind.citations.id)).toEqual({
+      '2026-06': 7,
+    });
     // Its retry, with a changed count: June again, never July.
     now = new Date('2026-08-01T00:45:00Z');
     w.counts['10.5555/b-00000'] = 9;
     await runJob(w, queued);
-    expect(await w.values(w.elsewhereSvc.id, w.ind.citations.id)).toEqual({ '2026-06': 9 });
-    expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-06': SLICE_SIZE });
+    expect(await measurementsOf(w, w.elsewhereSvc.id, w.ind.citations.id)).toEqual({
+      '2026-06': 9,
+    });
+    expect(await measurementsOf(w, w.svc.id, w.ind.citations.id)).toEqual({
+      '2026-06': SLICE_SIZE,
+    });
   });
 
   it('is December of the year before for the refresh of 1 January', async () => {
@@ -669,11 +696,11 @@ describe('the month the KPIs are written for', () => {
     // Dated January: the run of 1 February counts it.
     await w.add(w.svc.id, 0, { given: '2027-01' });
     await w.refresh();
-    expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({
+    expect(await measurementsOf(w, w.svc.id, w.ind.citations.id)).toEqual({
       '2026-11': 50,
       '2026-12': 10,
     });
-    expect(await w.values(w.svc.id, w.ind.publications.id)).toEqual({
+    expect(await measurementsOf(w, w.svc.id, w.ind.publications.id)).toEqual({
       '2026-11': 1,
       '2026-12': 1,
     });

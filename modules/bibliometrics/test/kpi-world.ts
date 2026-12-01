@@ -1,6 +1,7 @@
 // A started module set up for the two Bibliographic KPIs, shared by `kpi-write.test.ts` and `citations.test.ts`: OpenAlex answers
 // from `counts` (changed between runs), a service whose KPI set holds a citations and a publications indicator, a service with no
-// KPIs, and indicators the settings must refuse.
+// KPIs, and indicators the settings must refuse. The measurements written are read in the test files (`measurementsOf`), since only
+// a test file may name another module's table (the guard in core-identity's `bootstrap-migration.test.ts`).
 import type { UserActor } from '@scorpion/contracts';
 import { createStubOpenAlex, type DoiResolver } from '@scorpion/integrations';
 import { makeIndicator, makeKpiSet, makePublication, makeServiceKpis } from '@scorpion/testing';
@@ -89,18 +90,6 @@ export async function kpiWorld(
     if (count !== undefined) counts[doi] = count;
     return doi;
   };
-  const stored = async (serviceId: string, indicatorId: string) =>
-    (
-      await w.pool.query<{ period: string; value: string; source: string; updated_by: string }>(
-        `select to_char(period, 'YYYY-MM') as period, value_numeric::text as value, source, updated_by
-           from kpii_measurement where service_id = $1 and indicator_id = $2 order by period`,
-        [serviceId, indicatorId],
-      )
-    ).rows;
-  const values = async (serviceId: string, indicatorId: string) =>
-    Object.fromEntries(
-      (await stored(serviceId, indicatorId)).map((row) => [row.period, Number(row.value)]),
-    );
   /** The scheduled refresh (of these services only, when given), which writes the month before it began. */
   const refresh = (serviceIds?: string[], since?: Date) =>
     w.biblio.citations.refresh('schedule', { serviceIds, since });
@@ -114,8 +103,6 @@ export async function kpiWorld(
     ind: { citations, publications, usage, note },
     save,
     add,
-    stored,
-    values,
     refresh,
     checkNow,
   };

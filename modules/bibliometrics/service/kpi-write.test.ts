@@ -9,12 +9,38 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { DomainError } from '@scorpion/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { uniqueDoi, useBibliometrics } from '../test/harness.ts';
+import { uniqueDoi, useBibliometrics, type BiblioStarted } from '../test/harness.ts';
 import { kpiWorld as startKpiWorld, type Kpi } from '../test/kpi-world.ts';
 import { KPI_SOURCE, kpiPeriodOf, publicationMonths } from './kpi-write.ts';
 
 const h = useBibliometrics();
-const kpiWorld = (options: { clock?: () => Date } = {}) => startKpiWorld(h, options);
+const kpiWorld = async (options: { clock?: () => Date } = {}) => {
+  const w = await startKpiWorld(h, options);
+  return {
+    ...w,
+    stored: (serviceId: string, indicatorId: string) => stored(w, serviceId, indicatorId),
+    values: (serviceId: string, indicatorId: string) => measurementsOf(w, serviceId, indicatorId),
+  };
+};
+
+/** The measurements of a service's indicator, read straight from kpi.ingestion's table (a test may; module code may not). */
+async function stored(w: { pool: BiblioStarted['pool'] }, serviceId: string, indicatorId: string) {
+  return (
+    await w.pool.query<{ period: string; value: string; source: string; updated_by: string }>(
+      `select to_char(period, 'YYYY-MM') as period, value_numeric::text as value, source, updated_by
+         from kpii_measurement where service_id = $1 and indicator_id = $2 order by period`,
+      [serviceId, indicatorId],
+    )
+  ).rows;
+}
+const measurementsOf = async (
+  w: { pool: BiblioStarted['pool'] },
+  serviceId: string,
+  indicatorId: string,
+) =>
+  Object.fromEntries(
+    (await stored(w, serviceId, indicatorId)).map((row) => [row.period, Number(row.value)]),
+  );
 
 async function rejection(promise: Promise<unknown>): Promise<DomainError> {
   try {
