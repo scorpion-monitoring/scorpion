@@ -17,6 +17,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -188,3 +189,52 @@ export const serviceRetrieval = pgTable('biblio_service_retrieval', {
   changedBy: uuid('changed_by'),
   changedAt: timestamptz('changed_at').notNull().defaultNow(),
 });
+
+/**
+ * A DOI a citation source answered it does not know, in a run (ADR-0056, "Amended: when the lookup fails"). Not a count: unknown is
+ * never zero. The KPI uses it to tell "not in this source" (which does not block the service's month) from "the lookup failed" (which
+ * does). Only a DOI the source answered for has a row; a failed batch has none.
+ */
+export const citationNotFound = pgTable(
+  'biblio_citation_not_found',
+  {
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => citationRun.id, { onDelete: 'cascade' }),
+    doi: text().notNull(),
+    source: text().notNull(),
+    takenAt: timestamptz('taken_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('biblio_citation_not_found_run_doi_key').on(table.runId, table.doi),
+    index('biblio_citation_not_found_doi_idx').on(table.doi, table.source, table.takenAt),
+    check(
+      'biblio_citation_not_found_doi_check',
+      sql`char_length(${table.doi}) between 4 and 256 and ${table.doi} = lower(${table.doi})`,
+    ),
+  ],
+);
+
+/**
+ * What the scheduled refresh did with the citations KPI of a service for a month (`YYYY-MM`, the month that had just ended). The catch-up
+ * runs of days 2 to 7 ask it for the services still to do, and the lock of kpi.ingestion opens a month whose value could not be taken
+ * once the catch-up is over. `written`: the value is in. `not-in-set`: the service's KPI set does not hold the indicator. `incomplete`:
+ * a lookup failed. `not-countable`: no publication was found in the source. `failed`: kpi.ingestion refused the value.
+ */
+export const kpiMonth = pgTable(
+  'biblio_kpi_month',
+  {
+    serviceId: uuid('service_id').notNull(),
+    period: text().notNull(),
+    outcome: text().notNull(),
+    recordedAt: timestamptz('recorded_at').notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.serviceId, table.period] }),
+    check('biblio_kpi_month_period_check', sql`${table.period} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
+    check(
+      'biblio_kpi_month_outcome_check',
+      sql`${table.outcome} in ('written', 'not-in-set', 'incomplete', 'not-countable', 'failed')`,
+    ),
+  ],
+);

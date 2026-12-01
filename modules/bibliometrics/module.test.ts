@@ -39,8 +39,8 @@ describe('the manifest', () => {
     expect(manifest.events?.on).toBeUndefined();
     expect(manifest.jobs?.map((job) => job.name)).toEqual([REFRESH_JOB]);
     const job = manifest.jobs![0]!;
-    // The 1st of each month, 04:00 UTC; the retry and the timeout are those of the weekly job it replaced.
-    expect(job.schedule).toBe('0 4 1 * *');
+    // The 1st of each month, 04:00 UTC, and the catch-up runs of days 2 to 7; the retry and the timeout are those of the weekly job.
+    expect(job.schedule).toBe('0 4 1-7 * *');
     expect(job.data).toBe(refreshJobDataSchema);
     expect(job.retry).toEqual({ limit: 2, delaySeconds: 900 });
     expect(job.timeoutSeconds).toBe(1800);

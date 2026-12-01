@@ -109,7 +109,7 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
   let citations: CitationService | undefined;
   let openAlexParts: OpenAlexSourceDeps | undefined;
   let kpiParts: KpiWriteDeps | undefined;
-  let lockParts: ((serviceId: string) => Promise<string[]>) | undefined;
+  let lockParts: ReturnType<typeof kpiLock> | undefined;
   const need = <T>(value: T | undefined): T => {
     if (value === undefined) throw new Error('bibliometrics: asked before start');
     return value;
@@ -161,13 +161,14 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
 
     jobs: [
       {
-        // Monthly, on the 1st at 04:00 UTC, for every service; "check now" queues it for one. One slice of at most 2,000 DOIs per
+        // Monthly, on the 1st at 04:00 UTC, for every opted-in service, and on days 2 to 7 as a catch-up for the services whose
+        // citations month is not done yet (ADR-0056 "Amended: when the lookup fails"); "check now" queues it for one. One slice of at most 2,000 DOIs per
         // run, then the next slice is queued with the same `since`. With a KPI indicator set, each slice of the scheduled run also
         // writes the services it finishes for the month that just ended (the month before `since`): its new citations and the
         // publications per month (the report's `citations*` and `publications*` counts). "Check now" writes no KPI. The job page
         // lists the runs.
         name: REFRESH_JOB,
-        schedule: '0 4 1 * *',
+        schedule: '0 4 1-7 * *',
         data: refreshJobDataSchema,
         retry: { limit: 2, delaySeconds: 900 },
         timeoutSeconds: 1800,
@@ -220,7 +221,12 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
       const common = { authz: ctx.deps['core.authz'], services };
       // The provider's opt-in to citation retrieval (ADR-0056, "Amended: the provider opts in").
       const retrieval = createRetrievalService(ctx, common);
-      lockParts = kpiLock({ retrieval, settings: () => ctx.settings.get() });
+      lockParts = kpiLock({
+        db: ctx.db,
+        retrieval,
+        settings: () => ctx.settings.get(),
+        clock: options.clock ?? (() => new Date()),
+      });
       // The Bibliographic KPI: trusted reads of kpi.framework and the trusted write of kpi.ingestion, called by the refresh only.
       kpiParts = {
         kpi: ctx.deps['kpi.framework'],

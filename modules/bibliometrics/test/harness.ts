@@ -65,7 +65,11 @@ export interface BiblioStartOptions {
   resolver?: DoiResolver;
   /** The OpenAlex adapter for a key. Default: a stub that knows no DOI. */
   openAlex?: (apiKey: string | undefined) => OpenAlex;
-  /** "Now" of the module, and of kpi.ingestion (the month a value may not pass). Default: the system clock. */
+  /**
+   * "Now" of the module, and of kpi.ingestion (the month a value may not pass). Default: the system clock, for bibliometrics moved to
+   * the 1st of its month (same time of day), so a scheduled refresh is the full run of the 1st on any day the tests run, never a
+   * catch-up run of days 2 to 7; kpi.ingestion keeps the system clock (the same month).
+   */
   clock?: () => Date;
   /** Stored settings of the module, written before it starts. */
   settings?: Record<string, unknown>;
@@ -121,7 +125,7 @@ export function useBibliometrics() {
       const manifest = createBibliometricsModule({
         resolver: options.resolver ?? createStubDoiResolver(),
         openAlex: options.openAlex ?? (() => createStubOpenAlex()),
-        ...(options.clock ? { clock: options.clock } : {}),
+        clock: options.clock ?? firstOfTheMonth,
       });
       const extra = options.extra ?? [];
       const secretsKey = makeSecretsKey();
@@ -255,6 +259,13 @@ export async function world(s: BiblioStarted, options: { optedIn?: boolean } = {
     for (const service of [svc, elsewhereSvc])
       await s.biblio.retrieval.set(people.admin, service.id, true);
   return { ...s, svc, elsewhereSvc, provider, other, people };
+}
+
+/** The system clock on the 1st of its month, at the same time of day (the default clock of bibliometrics in tests). */
+function firstOfTheMonth(): Date {
+  const now = new Date();
+  now.setUTCDate(1);
+  return now;
 }
 
 let counter = 0;

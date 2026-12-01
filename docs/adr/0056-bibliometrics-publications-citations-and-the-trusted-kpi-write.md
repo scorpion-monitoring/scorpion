@@ -151,6 +151,28 @@ lookups are on, its two Bibliographic indicators are **locked**: no person may e
 - **Values entered before the opt-in stay** and count in the sums, so the months still add up to the total. Opting out, or
   turning lookups off, opens the indicators again.
 
+## Amended: when the lookup fails
+
+(2026-12-01, the maintainer.) With the monthly refresh and the lock, a failed lookup left a month without a citations value that
+nobody could fill: the job does not retry a source's failure, "check now" writes no KPI, and the provider may not enter it. And a
+single DOI that OpenAlex does not index made a service incomplete every month, so it never had a citations KPI. Three changes:
+
+1. **Catch-up runs.** The job runs on days 1 to 7 (`0 4 1-7 * *`). The run of the 1st is the full run. A scheduled run of every
+   service on days 2 to 7 (the day of `since`, so its slices and retries agree) takes only the opted-in services whose citations
+   month that just ended is not done, and skips altogether while the citations KPI is off or unusable. What became of each
+   service's month is recorded in `biblio_kpi_month` (`written`, `not-in-set`, `incomplete`, `not-countable`, `failed`); `written`
+   and `not-in-set` are done. A written month is never written again by a catch-up.
+2. **A publication the source does not know is left out, not a blocker.** The refresh stores the DOIs a source answered "not
+   found" (`biblio_citation_not_found`; never a count). Such a publication is left out of the total, as long as the source has
+   never had a count of it; a DOI the source knew before and now does not find blocks the month like a failed lookup (decided
+   here: a gap in the index should not make the months fall and rise again). With no publication found at all nothing is written
+   (`not-countable`): unknown is not zero.
+3. **A missed month opens to the provider.** From the 8th of the next month, once its catch-up is over, a citations month whose
+   outcome is `incomplete`, `not-countable` or `failed` is open to a person in kpi.ingestion: the lock registry's entries now
+   answer, per indicator, the months still open. The next automatic month subtracts what they enter, so the months still add up
+   to the total. A written month and the publications indicator never open (decided here: the provider fixes the publications by
+   giving dates).
+
 ## Consequences
 
 - A DOI resolved once serves every service that lists it, and its metadata outlives the publication rows. Adding a

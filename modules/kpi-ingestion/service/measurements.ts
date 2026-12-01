@@ -21,7 +21,7 @@ import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { and, inArray, eq, notInArray, sql } from 'drizzle-orm';
 import { measurement } from '../db/schema.ts';
 import { auditParts } from './audit-parts.ts';
-import { LOCKED_PROBLEM, noLocks, type LockedIndicators } from './locks.ts';
+import { isLocked, LOCKED_PROBLEM, noLocks, type LockedIndicators, type Locks } from './locks.ts';
 import { resolveIndicatorRef, type IndicatorChoice, type IndicatorRefResult } from './names.ts';
 import { normalisePeriod } from './period.ts';
 import {
@@ -258,12 +258,7 @@ export function createMeasurementsService(
   const locks = deps.locked ?? noLocks;
 
   /** Every row of the batch against the KPIs of the service, its value types and the calendar. */
-  async function check(
-    serviceId: string,
-    rows: readonly unknown[],
-    naming: Naming,
-    locked: ReadonlySet<string>,
-  ) {
+  async function check(serviceId: string, rows: readonly unknown[], naming: Naming, locked: Locks) {
     // The trusted read: the scoped permission was checked above, so the actor needs no plain read permission of kpi.framework
     // (a token would otherwise need its scopes too; ADR-0041 "Amended in sprint 2"). The bounds come with the rows.
     const allowed = new Map(
@@ -298,14 +293,17 @@ export function createMeasurementsService(
         let indicatorId: string | undefined;
         const found = naming.resolve(choices, row[naming.indicator]);
         if (!found.ok) here.push(problem(at(naming.indicator), found.problem));
-        else if (locked.has(found.indicatorId))
-          // Another module fills it in for this service (`kpi.indicatorLock`): not by hand.
-          here.push(problem(at(naming.indicator), LOCKED_PROBLEM));
         else indicatorId = found.indicatorId;
 
         // The period.
         const period = normalisePeriod(row[naming.period], now);
         if (!period.ok) here.push(problem(at(naming.period), period.problem));
+
+        // Another module fills it in for this service in this month (`kpi.indicatorLock`): not by hand.
+        if (indicatorId !== undefined && period.ok && isLocked(locked, indicatorId, period.value)) {
+          here.push(problem(at(naming.indicator), LOCKED_PROBLEM));
+          indicatorId = undefined;
+        }
 
         // The value, by the type and the bounds of its indicator.
         let columns: ValueColumns | undefined;
@@ -447,7 +445,7 @@ export function createMeasurementsService(
     if (parameter.length > 0) throw fail(parameter);
 
     // A person's batch may not name a locked indicator; trusted module code (`actor` null) is not locked.
-    const locked = actor === null ? new Set<string>() : await locks(serviceId);
+    const locked: Locks = actor === null ? new Map() : await locks(serviceId);
     const { problems, results, good, months } = await check(serviceId, rows, naming, locked);
     if (months.size > MAX_BATCH_MONTHS)
       throw fail([
@@ -613,8 +611,9 @@ export function createMeasurementsService(
         throw new Invalid('The request is not valid.', [pathProblem('period', month.problem)]);
       const period = month.value;
       const by = actorId(actor);
-      // The values of a locked indicator stay: another module fills them in, and a person may not change them.
-      const locked = [...(await locks(serviceId))];
+      // The values of an indicator locked in this month stay: another module fills them in, and a person may not change them.
+      const all = await locks(serviceId);
+      const locked = [...all.keys()].filter((id) => isLocked(all, id, period));
 
       return db.tx(async (tx) => {
         // Scoped to the service and the month (defect 7's rule: never an unscoped delete); the values come back for the trail.

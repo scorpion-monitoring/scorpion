@@ -7,7 +7,7 @@
 import { Unauthorized, type Actor } from '@scorpion/contracts';
 import { createStubOpenAlex } from '@scorpion/integrations';
 import type { JobRun, ModuleContext } from '@scorpion/kernel';
-import { makeMembership, makePublication } from '@scorpion/testing';
+import { makeMembership, makePublication, makeServiceKpis } from '@scorpion/testing';
 import { describe, expect, it } from 'vitest';
 import {
   countRows,
@@ -372,5 +372,136 @@ describe('the lock against manual submissions', () => {
     await expect(
       ingestionOf(w).measurements.upsertBatch(w.people.member, w.svc.id, [row], { source: 'form' }),
     ).resolves.toMatchObject({ inserted: 1 });
+  });
+});
+
+describe('when the lookup fails', () => {
+  type Upsert = (...args: unknown[]) => Promise<unknown>;
+  const upsertOf = (s: BiblioStarted) =>
+    (s.kernel.services.get('kpi.ingestion') as { measurements: { upsertBatch: Upsert } })
+      .measurements.upsertBatch;
+
+  it('catches up on days 2 to 7 the services whose month is not done, asking only their DOIs, and never overwrites a written month', async () => {
+    let now = new Date('2026-07-01T04:00:00Z');
+    const w = await kpiWorld(h, { clock: () => now });
+    await w.save({ citationsIndicatorId: w.ind.citations.id });
+    await makeServiceKpis(w.pool, { serviceId: w.elsewhereSvc.id, setId: w.set.id, extras: [] });
+    const ok = await w.add(w.elsewhereSvc.id, 3);
+    const flaky = await w.add(w.svc.id, 10);
+    w.fail(flaky);
+    expect(await w.refresh()).toMatchObject({ citationsWritten: 1, citationsSkippedIncomplete: 1 });
+
+    // Day 2: OpenAlex answers again; only the incomplete service is asked, and June is written for it.
+    w.fail(flaky, false);
+    w.counts[flaky] = 10;
+    w.counts[ok] = 99;
+    now = new Date('2026-07-02T04:00:00Z');
+    const report = await w.refresh();
+    expect(report).toMatchObject({ dois: 1, services: 1, citationsWritten: 1 });
+    const months = async (serviceId: string) =>
+      (
+        await w.pool.query<{ period: string; value: string }>(
+          `select to_char(period, 'YYYY-MM') as period, value_numeric::text as value from kpii_measurement
+            where service_id = $1 and indicator_id = $2 order by period`,
+          [serviceId, w.ind.citations.id],
+        )
+      ).rows;
+    expect(await months(w.svc.id)).toEqual([{ period: '2026-06', value: '10' }]);
+    // The written service kept its value of the 1st (3, not 99).
+    expect(await months(w.elsewhereSvc.id)).toEqual([{ period: '2026-06', value: '3' }]);
+    // Day 3: nothing left to do.
+    now = new Date('2026-07-03T04:00:00Z');
+    expect(await w.refresh()).toMatchObject({ dois: 0 });
+  });
+
+  it('writes the month on a catch-up day when the run of the 1st did not happen at all', async () => {
+    const now = new Date('2026-07-03T04:00:00Z');
+    const w = await kpiWorld(h, { clock: () => now });
+    await w.save({ citationsIndicatorId: w.ind.citations.id });
+    await w.add(w.svc.id, 8);
+    expect(await w.refresh()).toMatchObject({ citationsWritten: 1 });
+    expect(await countRows(w.pool, 'biblio_citation_run')).toBe(1);
+  });
+
+  it('asks nothing on a catch-up day while the citations KPI is off', async () => {
+    const stub = createStubOpenAlex();
+    const w = await world(
+      await h.start({ openAlex: () => stub, clock: () => new Date('2026-07-02T04:00:00Z') }),
+    );
+    await makePublication(w.pool, { serviceId: w.svc.id, metadata: {} });
+    expect(await w.biblio.citations.refresh('schedule')).toMatchObject({
+      skipped: 'nothing-to-catch-up',
+    });
+    expect(stub.calls).toEqual([]);
+  });
+
+  it('opens a citations month that stayed empty to a person from the 8th, and only that month; the next month counts it', async () => {
+    let now = new Date('2026-07-01T04:00:00Z');
+    const w = await kpiWorld(h, { clock: () => now });
+    await w.save({
+      citationsIndicatorId: w.ind.citations.id,
+      publicationsIndicatorId: w.ind.publications.id,
+    });
+    const doi = await w.add(w.svc.id, 40, { given: '2026-06' });
+    w.fail(doi);
+    await w.refresh();
+    const upsert = upsertOf(w);
+    const june = (value: number) => [{ indicator: w.ind.citations.id, period: '2026-06', value }];
+
+    // Still in the catch-up (day 7): locked.
+    now = new Date('2026-07-07T12:00:00Z');
+    await expect(
+      upsert(w.people.member, w.svc.id, june(40), { source: 'form' }),
+    ).rejects.toMatchObject({ status: 422, errors: [{ message: LOCKED_PROBLEM }] });
+
+    // From the 8th the provider may enter June by hand; July, and the publications of June, stay locked.
+    now = new Date('2026-07-08T00:00:00Z');
+    await expect(
+      upsert(w.people.member, w.svc.id, june(40), { source: 'form' }),
+    ).resolves.toMatchObject({ inserted: 1 });
+    await expect(
+      upsert(
+        w.people.member,
+        w.svc.id,
+        [{ indicator: w.ind.publications.id, period: '2026-06', value: 1 }],
+        { source: 'form' },
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+    const grid = await (
+      w.kernel.services.get('kpi.ingestion') as {
+        reads: {
+          grid: (...a: unknown[]) => Promise<{ rows: { indicatorId: string; locked: boolean }[] }>;
+        };
+      }
+    ).reads.grid(w.people.member, w.svc.id, '2026-06');
+    expect(Object.fromEntries(grid.rows.map((row) => [row.indicatorId, row.locked]))).toEqual({
+      [w.ind.citations.id]: false,
+      [w.ind.publications.id]: true,
+    });
+
+    // August 1: the lookup works again; July is the total minus June as entered.
+    w.fail(doi, false);
+    w.counts[doi] = 46;
+    now = new Date('2026-08-01T04:00:00Z');
+    await w.refresh();
+    const { rows } = await w.pool.query<{ period: string; value: string }>(
+      `select to_char(period, 'YYYY-MM') as period, value_numeric::text as value from kpii_measurement
+        where service_id = $1 and indicator_id = $2 order by period`,
+      [w.svc.id, w.ind.citations.id],
+    );
+    expect(rows).toEqual([
+      { period: '2026-06', value: '40' },
+      { period: '2026-07', value: '6' },
+    ]);
+    // A month the refresh wrote never opens.
+    now = new Date('2026-08-08T04:00:00Z');
+    await expect(
+      upsert(
+        w.people.member,
+        w.svc.id,
+        [{ indicator: w.ind.citations.id, period: '2026-07', value: 1 }],
+        { source: 'form' },
+      ),
+    ).rejects.toMatchObject({ status: 422 });
   });
 });

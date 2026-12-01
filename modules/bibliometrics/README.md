@@ -96,7 +96,7 @@ an agency without CSL-JSON support gives `failed`.
 
 ## Citations
 
-On the 1st of every month at 04:00 UTC (`0 4 1 * *`) the job `bibliometrics.citations.refresh` asks every citation source that is on for the
+On the 1st of every month at 04:00 UTC the job `bibliometrics.citations.refresh` asks every citation source that is on for the
 citation counts of all DOIs that services **opted in** to retrieval list ([above](#the-providers-opt-in-to-citation-retrieval)). Each DOI is asked once, however many services list it. The only built-in
 source is OpenAlex (`https://api.openalex.org/works`, 100 DOIs per request, at most three attempts, 5 seconds each).
 One run of the job handles at most 2,000 DOIs and queues the next part, which carries when the refresh began (`since`). It also looks up again (at doi.org) the title of every DOI of its slice, so of an opted-in service,
@@ -132,7 +132,7 @@ such as `rate-limited: 100 DOIs`. It never holds a URL or a key.
 ### The OpenAlex key
 
 OpenAlex needs no account. Without a key, an instance shares a small daily budget with everything else on its IP address
-(about 1,000 requests of 100 DOIs, more than enough for the weekly run). A free key raises it tenfold. To use one, get it at
+(about 1,000 requests of 100 DOIs, more than enough for the monthly run and its catch-ups). A free key raises it tenfold. To use one, get it at
 `openalex.org` (a verified mail address) and store it:
 
 ```bash
@@ -192,18 +192,33 @@ and the run of 1 January writes December of the year before, however late a slic
 
 A service is **skipped**, and counted in the job's report, when:
 
-| Report count                  | Why                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `citationsSkippedNotInSet`    | its effective KPI set does not hold the citations indicator (never an error)                           |
-| `citationsSkippedIncomplete`  | one of its publications has no count from this refresh (not found, failed, or asked by an earlier run) |
-| `publicationsSkippedNotInSet` | its effective KPI set does not hold the publications indicator                                         |
-| `publicationsSkippedUndated`  | one of its publications has no month: the provider is asked for it on the page                         |
-| `kpiFailed`                   | `kpi.ingestion` refused a value (a bound of the indicator, a set changed meanwhile); logged            |
+| Report count                   | Why                                                                                                   |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `citationsSkippedNotInSet`     | its effective KPI set does not hold the citations indicator (never an error)                          |
+| `citationsSkippedIncomplete`   | a lookup of one of its publications failed in this refresh (or a DOI counted before is not found now) |
+| `citationsSkippedNotCountable` | none of its publications is in the source: nothing is written                                         |
+| `publicationsSkippedNotInSet`  | its effective KPI set does not hold the publications indicator                                        |
+| `publicationsSkippedUndated`   | one of its publications has no month: the provider is asked for it on the page                        |
+| `kpiFailed`                    | `kpi.ingestion` refused a value (a bound of the indicator, a set changed meanwhile); logged           |
 
 `citationsWritten` and `publicationsWritten` count the services written; `citationsKpi` and `publicationsKpi` are `off`
 with the setting empty and `unusable` when the chosen indicator was deleted or is no longer numeric and Bibliographic
 (nothing is written; the log says so). A service whose DOIs cross two slices of the monthly run is decided by the slice
 that holds its last DOI. A service whose last publication was removed is in no slice, so its values stay as they were.
+
+**When a lookup fails** ([ADR-0056](../../docs/adr/0056-bibliometrics-publications-citations-and-the-trusted-kpi-write.md),
+"Amended: when the lookup fails"):
+
+- The job also runs on **days 2 to 7** (`0 4 1-7 * *`). Those catch-up runs ask only for the services whose citations month
+  that just ended is not done yet (a lookup failed, or the run of the 1st did not happen), and do nothing while the
+  citations KPI is off. A month already written is never written again. `biblio_kpi_month` records per service and month
+  what happened: `written`, `not-in-set`, `incomplete`, `not-countable` or `failed`.
+- A publication OpenAlex **does not know** (answered "not found", and never counted before) is left out of the total
+  instead of blocking the service. A DOI OpenAlex knew before and no longer finds blocks the month like a failure. With no
+  publication found at all nothing is written (`citationsSkippedNotCountable`).
+- A citations month that is still empty after its catch-up (from the **8th** of the next month) is **open to the
+  provider**: the Data Submission form lets them enter that month by hand, and the next automatic month counts it. Every
+  other month, and the publications indicator, stay locked.
 
 **Changeover from the weekly run (December 2026).** Until 30 November 2026 the job ran every Monday and wrote the month it
 ran in. Its last run, on Monday 1 December 2026, wrote a partial December; the run of 1 January 2027 overwrites December

@@ -222,17 +222,43 @@ describe('the citations KPI', () => {
     expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-02': 40, '2026-06': 10 });
   });
 
-  it('skips and counts a service with one publication the source does not know, and never writes a partial total', async () => {
+  it('leaves out a publication the source has never known, but skips a service whose lookup failed and never writes a partial total', async () => {
     const w = await kpiWorld();
     await w.save({ citationsIndicatorId: w.ind.citations.id });
     await w.add(w.svc.id, 300);
+    // Not in OpenAlex at all: left out of the total (never a 0), the service is still counted.
     await w.add(w.svc.id, undefined);
-    const report = await w.refresh([w.svc.id]);
-    expect(report).toMatchObject({ citationsWritten: 0, citationsSkippedIncomplete: 1 });
+    expect(await w.refresh([w.svc.id])).toMatchObject({
+      citationsWritten: 1,
+      citationsSkippedIncomplete: 0,
+    });
+    expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-06': 300 });
+
+    // A failed lookup (a timeout) makes the total partial: nothing is written.
+    const other = await kpiWorld();
+    await other.save({ citationsIndicatorId: other.ind.citations.id });
+    await other.add(other.svc.id, 300);
+    other.fail(await other.add(other.svc.id, 5));
+    expect(await other.refresh([other.svc.id])).toMatchObject({
+      citationsWritten: 0,
+      citationsSkippedIncomplete: 1,
+    });
+    expect(await other.stored(other.svc.id, other.ind.citations.id)).toEqual([]);
+  });
+
+  it('writes nothing for a service none of whose publications the source knows: unknown is not zero', async () => {
+    const w = await kpiWorld();
+    await w.save({ citationsIndicatorId: w.ind.citations.id });
+    await w.add(w.svc.id, undefined);
+    await w.add(w.svc.id, undefined);
+    expect(await w.refresh([w.svc.id])).toMatchObject({
+      citationsWritten: 0,
+      citationsSkippedNotCountable: 1,
+    });
     expect(await w.stored(w.svc.id, w.ind.citations.id)).toEqual([]);
   });
 
-  it('counts only this refresh: an old count of a DOI not found now does not complete the total', async () => {
+  it('counts only this refresh: a DOI the source knew before and does not find now blocks the month, like a failed lookup', async () => {
     let now = new Date('2026-06-01T04:00:00Z');
     const w = await kpiWorld({ clock: () => now });
     await w.save({ citationsIndicatorId: w.ind.citations.id });

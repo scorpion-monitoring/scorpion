@@ -10,10 +10,11 @@ import { Invalid, NotFound, type Actor } from '@scorpion/contracts';
 import type { AuthzService } from '@scorpion/core-authz/public';
 import type { Db, ModuleContext } from '@scorpion/kernel';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
-import { eq, sql } from 'drizzle-orm';
-import { serviceRetrieval } from '../db/schema.ts';
+import { and, eq, inArray, lt, lte, sql } from 'drizzle-orm';
+import { kpiMonth, serviceRetrieval } from '../db/schema.ts';
 import { PERMISSION_READ, PERMISSION_RETRIEVAL, RESOURCE_SERVICE } from './permissions.ts';
 import type { BibliometricsSettings } from '../settings-schema.ts';
+import { kpiPeriodOf } from './kpi-write.ts';
 import { auditActor } from './publications.ts';
 
 export const RETRIEVAL_OPTED_IN_AUDIT = 'bibliometrics.retrieval.opted-in';
@@ -132,23 +133,55 @@ export function createRetrievalService(
   };
 }
 
+/** The day of the month from which a month the catch-up runs (days 1 to 7) could not fill opens for a person. */
+export const OPEN_FROM_DAY = 8;
+/** The outcomes of a citations month that leave it without a value the refresh took. */
+const MISSED_OUTCOMES = ['incomplete', 'not-countable', 'failed'] as const;
+
 /**
- * The contribution to kpi.ingestion's registry `kpi.indicatorLock` (ADR-0056, "Amended: locked against manual submissions"): for a
- * service whose provider opted in, while lookups are on, the indicators of the two Bibliographic KPI settings are filled in by the
- * refresh, so no person may enter them by hand (the form shows them read-only, a file or API value for them is a 422). Opted out,
- * or with lookups off, they are open again.
+ * The contribution to kpi.ingestion's registry `kpi.indicatorLock` (ADR-0056, "Amended: locked against manual submissions" and
+ * "Amended: when the lookup fails"): for a service whose provider opted in, while lookups are on, the indicators of the two
+ * Bibliographic KPI settings are filled in by the refresh, so no person may enter them by hand (the form shows them read-only, a file
+ * or API value for them is a 422). One exception: a citations month the refresh tried and could not fill (a failed lookup, nothing
+ * countable, a refused write) opens to a person once its catch-up is over, from the 8th of the next month; the next month's value
+ * then counts what they enter. The publications indicator has no such month: its provider fixes it by giving dates. Opted out, or
+ * with lookups off, both are open again.
  */
 export function kpiLock(deps: {
+  db: Db;
   retrieval: Pick<RetrievalService, 'isOptedInAsSystem'>;
   settings: () => Promise<Pick<BibliometricsSettings, 'enabled' | 'kpi'>>;
+  clock: () => Date;
 }) {
-  return async (serviceId: string): Promise<string[]> => {
+  return async (
+    serviceId: string,
+  ): Promise<{ indicatorId: string; open?: readonly string[] }[]> => {
     const settings = await deps.settings();
-    const ids = [settings.kpi.citationsIndicatorId, settings.kpi.publicationsIndicatorId].filter(
-      (id): id is string => id !== undefined,
-    );
-    if (!settings.enabled || ids.length === 0) return [];
+    const { citationsIndicatorId, publicationsIndicatorId } = settings.kpi;
+    if (!settings.enabled || (!citationsIndicatorId && !publicationsIndicatorId)) return [];
     if (!uuidPattern.test(serviceId)) return [];
-    return (await deps.retrieval.isOptedInAsSystem(serviceId)) ? ids : [];
+    const service = serviceId.toLowerCase();
+    if (!(await deps.retrieval.isOptedInAsSystem(service))) return [];
+    const locks: { indicatorId: string; open?: readonly string[] }[] = [];
+    if (citationsIndicatorId) {
+      const now = deps.clock();
+      // The month that just ended is still being caught up until the 8th; every month before it is past its catch-up.
+      const lastClosed = kpiPeriodOf(now);
+      const rows = await deps.db
+        .select({ period: kpiMonth.period })
+        .from(kpiMonth)
+        .where(
+          and(
+            eq(kpiMonth.serviceId, service),
+            inArray(kpiMonth.outcome, [...MISSED_OUTCOMES]),
+            now.getUTCDate() >= OPEN_FROM_DAY
+              ? lte(kpiMonth.period, lastClosed)
+              : lt(kpiMonth.period, lastClosed),
+          ),
+        );
+      locks.push({ indicatorId: citationsIndicatorId, open: rows.map((row) => row.period) });
+    }
+    if (publicationsIndicatorId) locks.push({ indicatorId: publicationsIndicatorId });
+    return locks;
   };
 }

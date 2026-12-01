@@ -38,8 +38,23 @@ export async function kpiWorld(
   options: { clock?: () => Date } = {},
 ) {
   const counts: Record<string, number> = {};
+  /** DOIs whose lookup fails (a timeout), as OpenAlex down for them would. */
+  const failing = new Set<string>();
   const s = await h.start({
-    openAlex: () => createStubOpenAlex({ ...counts }),
+    openAlex: () => {
+      const stub = createStubOpenAlex({ ...counts });
+      return {
+        async citedByCount(dois: readonly string[]) {
+          const answer = await stub.citedByCount(dois);
+          const failed = answer.notFound.filter((doi) => failing.has(doi));
+          return {
+            ...answer,
+            notFound: answer.notFound.filter((doi) => !failing.has(doi)),
+            failed: failed.length > 0 ? [{ reason: 'timeout', dois: failed }] : [],
+          };
+        },
+      };
+    },
     resolver: okResolver,
     clock: options.clock ?? (() => KPI_NOW),
   });
@@ -90,6 +105,13 @@ export async function kpiWorld(
     if (count !== undefined) counts[doi] = count;
     return doi;
   };
+  /** Makes the lookup of a DOI fail (or work again). */
+  const fail = (doi: string, failed = true) => {
+    if (failed) {
+      failing.add(doi);
+      delete counts[doi];
+    } else failing.delete(doi);
+  };
   /** The scheduled refresh (of these services only, when given), which writes the month before it began. */
   const refresh = (serviceIds?: string[], since?: Date) =>
     w.biblio.citations.refresh('schedule', { serviceIds, since });
@@ -99,6 +121,7 @@ export async function kpiWorld(
   return {
     ...w,
     counts,
+    fail,
     set,
     ind: { citations, publications, usage, note },
     save,

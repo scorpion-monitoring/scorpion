@@ -243,8 +243,10 @@ The content decides the adapter, not the extension: a workbook saved as `.csv` i
 ## Locked indicators (`kpi.indicatorLock`)
 
 Another module may fill in some indicators of a service itself, so a person must not enter them by hand. It contributes an
-entry `{ module, locked(serviceId) }` to `kpi.indicatorLock`; `locked` answers the ids of the indicators it locks for the
-service **now** (the lock is the union of every entry, asked at every write, never cached). kpi.ingestion never names a
+entry `{ module, locked(serviceId) }` to `kpi.indicatorLock`; `locked` answers the indicators it locks for the service
+**now**, each as `{ indicatorId, open? }`, where `open` lists the months (`YYYY-MM`) a person may still enter (the lock is the
+union of every entry, asked at every write, never cached; an indicator two entries lock is open only where both open it).
+Everything below applies per indicator **and month**. kpi.ingestion never names a
 contributor. Today `bibliometrics` locks its two Bibliographic KPIs for a service whose provider opted in to citation
 retrieval, while lookups are on (ADR-0056, "Amended: locked against manual submissions").
 

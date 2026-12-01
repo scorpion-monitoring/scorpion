@@ -1,4 +1,5 @@
-// The job `bibliometrics.citations.refresh`: monthly (the 1st, 04:00 UTC) for every service, and queued by "check now" for one.
+// The job `bibliometrics.citations.refresh`: monthly (the 1st, 04:00 UTC) for every opted-in service, with catch-up runs on days 2
+// to 7 for the services whose month is not done (ADR-0056 "Amended: when the lookup fails"), and queued by "check now" for one.
 // One run handles one slice of at most 2,000 DOIs and queues the next with the same `since`, so every slice of a scheduled refresh
 // writes the KPIs of the same month (the one before `since`). It is safe to run twice: a second run adds a second snapshot per
 // DOI, the history keeps the latest of each month, and the KPI month is written again with the same rule.
@@ -60,6 +61,7 @@ export async function runRefreshJob(
     citationsWritten: report.citationsWritten,
     citationsSkippedNotInSet: report.citationsSkippedNotInSet,
     citationsSkippedIncomplete: report.citationsSkippedIncomplete,
+    citationsSkippedNotCountable: report.citationsSkippedNotCountable,
     publicationsKpi: report.publicationsKpi,
     publicationsWritten: report.publicationsWritten,
     publicationsSkippedNotInSet: report.publicationsSkippedNotInSet,

@@ -14,7 +14,7 @@ import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { and, asc, count, eq, gte, inArray, lte, notInArray, sql, type SQL } from 'drizzle-orm';
 import { measurement } from '../db/schema.ts';
-import { noLocks, type LockedIndicators } from './locks.ts';
+import { isLocked, noLocks, type LockedIndicators } from './locks.ts';
 import { resolveIndicatorRef, type IndicatorChoice } from './names.ts';
 import { MANDATORY_NECESSITY } from './necessity.ts';
 import { daysInMonth, normalisePeriodBound } from './period.ts';
@@ -447,7 +447,8 @@ export function createReadsService(ctx: ModuleContext, deps: ReadsDeps): ReadsSe
                 ),
               );
       const byIndicator = new Map(stored.map((row) => [row.indicatorId, row]));
-      const locked = await (deps.locked ?? noLocks)(serviceId);
+      const locks = await (deps.locked ?? noLocks)(serviceId);
+      const locked = [...locks.keys()].filter((id) => isLocked(locks, id, month.value));
       const [all] = await db
         .select({ n: count() })
         .from(measurement)
@@ -455,7 +456,7 @@ export function createReadsService(ctx: ModuleContext, deps: ReadsDeps): ReadsSe
           and(
             eq(measurement.serviceId, serviceId),
             eq(measurement.period, month.value),
-            locked.size > 0 ? notInArray(measurement.indicatorId, [...locked]) : undefined,
+            locked.length > 0 ? notInArray(measurement.indicatorId, locked) : undefined,
           ),
         );
       const canDeleteMonth =
@@ -480,7 +481,7 @@ export function createReadsService(ctx: ModuleContext, deps: ReadsDeps): ReadsSe
             min: row.min,
             max: row.max,
             measurement: value ? { id: value.id, ...present(row.valueType, value) } : null,
-            locked: locked.has(row.indicatorId),
+            locked: isLocked(locks, row.indicatorId, month.value),
           };
         }),
       };

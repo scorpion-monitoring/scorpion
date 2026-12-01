@@ -7,7 +7,11 @@
 // - **Citations** (`kpi.citationsIndicatorId`): the month's new citations, the service's total now minus the sum of the values the
 //   indicator has in the months before it (`reads.totalsAsSystem`). With none, the whole total goes in as its start. A removed publication or
 //   a lowered count gives a negative month, so the months always add up to the total. The total is taken only when it is whole: every
-//   publication has a count of the primary source taken by **this** refresh (`since`); otherwise the service is skipped and counted.
+//   publication has a count of the primary source taken by **this** refresh (`since`), or the source answered in this refresh that it
+//   does not know the DOI (ADR-0056 "Amended: when the lookup fails": such a publication is left out of the total, never a 0). A failed
+//   lookup skips the service (`incomplete`); with no publication found at all nothing is written (`not-countable`). What happened is
+//   recorded per service and month (`biblio_kpi_month`): the catch-up runs of days 2 to 7 retry what is not done, and the lock of
+//   kpi.ingestion opens a month that stayed without a value once the catch-up is over.
 // - **Publications** (`kpi.publicationsIndicatorId`): for every month from the first to the written one, how many of the service's
 //   publications were issued in it (0 for a month with none). The month is the one a provider member gave, else the agency's date
 //   at month or day precision. A service with a publication of no such month is skipped and counted: the page asks the provider for
@@ -22,7 +26,13 @@ import {
   type KpiIngestionPublic,
 } from '@scorpion/kpi-ingestion/public';
 import { sql } from 'drizzle-orm';
-import { citationSnapshot, doiMetadata, publication } from '../db/schema.ts';
+import {
+  citationNotFound,
+  citationSnapshot,
+  doiMetadata,
+  kpiMonth,
+  publication,
+} from '../db/schema.ts';
 import type { BibliometricsSettings } from '../settings-schema.ts';
 
 /** The `source` the values carry in the measurements of kpi.ingestion, which tells them from form, file and API submissions. */
@@ -40,6 +50,11 @@ export interface KpiWriteDeps {
   reads: Pick<KpiIngestionPublic['reads'], 'totalsAsSystem'>;
 }
 
+/** What became of a service's citations month (`biblio_kpi_month.outcome`). `written` and `not-in-set` are done. */
+export type KpiOutcome = 'written' | 'not-in-set' | 'incomplete' | 'not-countable' | 'failed';
+/** The outcomes a catch-up run does not retry. */
+export const DONE_OUTCOMES: readonly KpiOutcome[] = ['written', 'not-in-set'];
+
 /** `off`: the setting is empty. `unusable`: the indicator is gone, not numeric or not Bibliographic now (nothing written). */
 export type KpiState = 'off' | 'on' | 'unusable';
 
@@ -48,8 +63,10 @@ export interface KpiReport {
   citationsKpi: KpiState;
   citationsWritten: number;
   citationsSkippedNotInSet: number;
-  /** A publication has no count from this refresh: a partial total is not written. */
+  /** A lookup of a publication failed in this refresh: a partial total is not written. */
   citationsSkippedIncomplete: number;
+  /** No publication of the service is in the source (each answered "not found"): nothing to count, nothing written. */
+  citationsSkippedNotCountable: number;
   publicationsKpi: KpiState;
   publicationsWritten: number;
   publicationsSkippedNotInSet: number;
@@ -64,6 +81,7 @@ export const kpiOff = (): KpiReport => ({
   citationsWritten: 0,
   citationsSkippedNotInSet: 0,
   citationsSkippedIncomplete: 0,
+  citationsSkippedNotCountable: 0,
   publicationsKpi: 'off',
   publicationsWritten: 0,
   publicationsSkippedNotInSet: 0,
@@ -199,14 +217,19 @@ export async function writeKpi(db: Db, deps: KpiWriteDeps, input: Run): Promise<
   // Compared in the database, in the collation the slice was cut in.
   const finished = input.lastDoi === undefined ? sql`true` : sql`max(p.doi) <= ${input.lastDoi}`;
   // Per service: whether this slice holds its last DOI, how many publications, how many have a count of this run, and their sum.
+  // `not_found`: no count of this refresh, but the source answered in it that it does not know the DOI, and it never had a count of
+  // it. A DOI the source knew before and now says it does not know is more likely a gap in its index: it blocks like a failed lookup
+  // (the catch-up runs retry it), so the months never drop and rise again by it.
   const { rows } = await db.execute<{
     service_id: string;
     finished: boolean;
     of: number;
     found: number;
+    not_found: number;
     total: string | null;
   }>(sql`
     select p.service_id, ${finished} as finished, count(*)::int as of, count(latest.count)::int as found,
+           count(*) filter (where latest.count is null and miss.known)::int as not_found,
            sum(latest.count)::text as total
       from ${publication} p
       left join lateral (
@@ -216,11 +239,29 @@ export async function writeKpi(db: Db, deps: KpiWriteDeps, input: Run): Promise<
          order by s.taken_at desc
          limit 1
       ) latest on true
+      left join lateral (
+        select true as known
+          from ${citationNotFound} m
+         where m.doi = p.doi and m.source = ${input.source ?? ''} and m.taken_at >= ${input.since.toISOString()}::timestamptz
+           and not exists (
+             select 1 from ${citationSnapshot} ever where ever.doi = p.doi and ever.source = ${input.source ?? ''}
+           )
+         limit 1
+      ) miss on true
      where p.service_id in (${ids})
      group by p.service_id
      order by p.service_id`);
 
   const period = input.period;
+  /** What happened to the service's citations month, for the catch-up runs and the lock (`biblio_kpi_month`). */
+  const record = (serviceId: string, outcome: KpiOutcome) =>
+    db
+      .insert(kpiMonth)
+      .values({ serviceId, period, outcome })
+      .onConflictDoUpdate({
+        target: [kpiMonth.serviceId, kpiMonth.period],
+        set: { outcome, recordedAt: sql`now()` },
+      });
   const write = async (
     serviceId: string,
     rows: { indicator: string; period: string; value: number }[],
@@ -254,15 +295,26 @@ export async function writeKpi(db: Db, deps: KpiWriteDeps, input: Run): Promise<
     );
 
     if (report.citationsKpi === 'on' && citationsId) {
-      if (Number(row.found) < Number(row.of) || !input.source) report.citationsSkippedIncomplete++;
-      else if (!effective.has(citationsId)) report.citationsSkippedNotInSet++;
-      else {
+      if (Number(row.found) + Number(row.not_found) < Number(row.of) || !input.source) {
+        report.citationsSkippedIncomplete++;
+        await record(row.service_id, 'incomplete');
+      } else if (!effective.has(citationsId)) {
+        report.citationsSkippedNotInSet++;
+        await record(row.service_id, 'not-in-set');
+      } else if (Number(row.found) === 0) {
+        // Unknown is not zero: with nothing found there is no total to take.
+        report.citationsSkippedNotCountable++;
+        await record(row.service_id, 'not-countable');
+      } else {
         const [earlier] = await deps.reads.totalsAsSystem(row.service_id, [citationsId], period);
         const value = Number(row.total ?? 0) - (earlier?.sum ?? 0);
-        if (
-          await write(row.service_id, [{ indicator: citationsId, period, value }], 'new citations')
-        )
-          report.citationsWritten++;
+        const written = await write(
+          row.service_id,
+          [{ indicator: citationsId, period, value }],
+          'new citations',
+        );
+        if (written) report.citationsWritten++;
+        await record(row.service_id, written ? 'written' : 'failed');
       }
     }
 
