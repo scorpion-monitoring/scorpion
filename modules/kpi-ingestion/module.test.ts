@@ -235,13 +235,15 @@ describe('in a profile', () => {
     await expect(s.kernel.migrate()).resolves.toBeDefined();
   });
 
-  it('is in the full profile and in no other', () => {
+  it('is in the profiles full, denbi and nfdi (ADR-0058) and in no other', () => {
     const profiles = join(root, 'profiles');
     for (const file of readdirSync(profiles).filter(
       (name) => name.endsWith('.ts') && !name.endsWith('.test.ts'),
     )) {
       const text = readFileSync(join(profiles, file), 'utf8');
-      expect(text.includes("'kpi.ingestion'"), file).toBe(file === 'full.ts');
+      expect(text.includes("'kpi.ingestion'"), file).toBe(
+        ['full.ts', 'denbi.ts', 'nfdi.ts'].includes(file),
+      );
     }
   });
 

@@ -321,14 +321,15 @@ describe('the surface', () => {
 });
 
 describe('the profiles', () => {
-  it('has kpi.impact in the profile full and in no other', async () => {
+  it('has kpi.impact in the profiles full, denbi and nfdi (ADR-0058), and not in core-only or registry', async () => {
     const modules = async (name: string) =>
       (
         (await import(new URL(`../../../profiles/${name}.ts`, import.meta.url).href)) as {
           default: { modules: string[] };
         }
       ).default.modules;
-    expect(await modules('full')).toContain('kpi.impact');
+    for (const name of ['full', 'denbi', 'nfdi'])
+      expect(await modules(name), name).toContain('kpi.impact');
     expect(await modules('core-only')).not.toContain('kpi.impact');
     expect(await modules('registry')).not.toContain('kpi.impact');
   });
