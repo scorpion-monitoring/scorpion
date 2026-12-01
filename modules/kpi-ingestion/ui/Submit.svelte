@@ -3,6 +3,7 @@
   // service and the month (`?service=<id>&period=YYYY-MM`), so a link opens the same view. Everything the page shows is read by its loader on the
   // server; the browser sends a request itself only when a person saves, previews or checks.
   import { Alert, Breadcrumb, getShell, Tabs, type TabItem } from '@scorpion/ui-kit';
+  import DeleteMonth from './DeleteMonth.svelte';
   import History from './History.svelte';
   import type { SubmitData } from './loaders.ts';
   import ReportFile from './ReportFile.svelte';
@@ -16,6 +17,8 @@
   // What was typed in the form of each service and month, so that a visit to the File or History tab does not lose it.
   const drafts: Record<string, { values?: Record<string, string> }> = {};
   const draftFor = (key: string) => (drafts[key] ??= {});
+  // Counts the deletes of a month: part of the key below, so the tabs start again from the emptied month and nothing typed before is kept.
+  let deletions = $state(0);
   const tabs = $derived<TabItem[]>([
     { id: 'form', label: t('submit.tabs.form') },
     { id: 'file', label: t('submit.tabs.file') },
@@ -57,9 +60,16 @@
           {t('submit.service.link')}
         </a>
       </div>
+      <DeleteMonth
+        {selected}
+        ondeleted={() => {
+          delete drafts[`${selected.service.id}:${selected.period}`];
+          deletions += 1;
+        }}
+      />
       <Tabs {tabs} bind:selected={tab} label={t('submit.tabs.label')}>
         {#snippet children(id: string)}
-          {#key `${selected.service.id}:${selected.period}`}
+          {#key `${selected.service.id}:${selected.period}:${deletions}`}
             {#if id === 'form'}
               <ReportForm
                 {selected}

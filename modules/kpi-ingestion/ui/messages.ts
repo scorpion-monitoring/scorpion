@@ -39,6 +39,16 @@ export const messages: UiMessages = {
     'submit.month.show': 'Show month',
     'submit.month.help': 'Only the current and past months can be reported.',
 
+    'submit.delete.button': 'Delete this month',
+    'submit.delete.help':
+      'Removes every value of the month, for example values that were entered for the wrong month.',
+    'submit.delete.title': 'Delete {month}?',
+    'submit.delete.message':
+      'Delete every value of {service} for {month}? Values to delete: {count}. This cannot be undone.',
+    'submit.delete.confirm': 'Delete the month',
+    'submit.delete.done': 'Values deleted for {month}: {count}.',
+    'submit.delete.forbidden': 'You may not delete the values of this month.',
+
     'submit.form.intro':
       'Enter the value of each indicator for the month. Values already stored are filled in; save again to correct them.',
     'submit.form.noKpis':
@@ -237,6 +247,16 @@ export const messages: UiMessages = {
     'submit.month.label': 'Monat',
     'submit.month.show': 'Monat anzeigen',
     'submit.month.help': 'Gemeldet werden können nur der aktuelle und vergangene Monate.',
+
+    'submit.delete.button': 'Diesen Monat löschen',
+    'submit.delete.help':
+      'Entfernt alle Werte des Monats, etwa Werte, die für den falschen Monat eingegeben wurden.',
+    'submit.delete.title': '{month} löschen?',
+    'submit.delete.message':
+      'Alle Werte von {service} für {month} löschen? Zu löschende Werte: {count}. Das kann nicht rückgängig gemacht werden.',
+    'submit.delete.confirm': 'Monat löschen',
+    'submit.delete.done': 'Gelöschte Werte für {month}: {count}.',
+    'submit.delete.forbidden': 'Sie dürfen die Werte dieses Monats nicht löschen.',
 
     'submit.form.intro':
       'Geben Sie für den Monat den Wert jedes Indikators ein. Bereits gespeicherte Werte sind eingetragen; speichern Sie erneut, um sie zu korrigieren.',

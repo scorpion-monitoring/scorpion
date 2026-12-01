@@ -56,15 +56,13 @@ export async function loadSubmit({ api, url, remember }: UiLoadContext) {
   ]);
   const months = offeredMonths(coverage.result);
   const period = chooseMonth(query.period, months);
-  const grid = period
-    ? (
-        await unwrap(
-          api.GET('/kpi/measurements', {
-            params: { query: { service, period, page: '0', pageSize: '500' } },
-          }),
-        )
-      ).result
-    : [];
+  const month = period
+    ? await unwrap(
+        api.GET('/kpi/measurements', {
+          params: { query: { service, period, page: '0', pageSize: '500' } },
+        }),
+      )
+    : undefined;
   const recent: CoverageMonth[] = coverage.result.slice(-COVERAGE_SHOWN);
   return {
     query,
@@ -73,7 +71,12 @@ export async function loadSubmit({ api, url, remember }: UiLoadContext) {
       service: { id: record.id, slug: record.slug, name: record.name },
       months,
       period: period ?? '',
-      grid,
+      grid: month?.result ?? [],
+      // Whether the person may delete the month and how many values that deletes: the server's answer, never a rule of this page.
+      deletion: {
+        allowed: month?.canDeleteMonth ?? false,
+        storedCount: month?.storedCount ?? 0,
+      },
       coverage: recent,
       runs: runs.result,
       adapters: referenceData.adapters,
