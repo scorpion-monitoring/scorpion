@@ -25,6 +25,7 @@ import {
 import { escapeCell } from './escape.ts';
 import type { MeasurementsService, Verdict } from './measurements.ts';
 import { PERMISSION_MEASUREMENT_READ, PERMISSION_SUBMIT, RESOURCE_SERVICE } from './permissions.ts';
+import { noLocks, type LockedIndicators } from './locks.ts';
 import { MANDATORY_NECESSITY } from './reads.ts';
 import {
   PROBLEM_MESSAGES,
@@ -173,6 +174,8 @@ export interface IngestionDeps {
   measurements: Pick<MeasurementsService, 'upsertBatch'>;
   adapters: ReadonlyMap<string, AdapterEntry>;
   clock: () => Date;
+  /** The indicators another module fills in for a service (the registry `kpi.indicatorLock`); none when absent. */
+  locked?: LockedIndicators;
 }
 
 const invalid = (path: string, message: string, where = 'body') =>
@@ -246,12 +249,15 @@ export function createIngestionService(ctx: ModuleContext, deps: IngestionDeps):
         'serviceId',
         'has no KPI set: choose KPIs for the service before reporting values',
       );
+    // An indicator another module fills in (`kpi.indicatorLock`) is never required of a person; `upsertBatch` refuses it if given.
+    const locked = await (deps.locked ?? noLocks)(serviceId);
     const indicators: TargetIndicator[] = rows.map((row) => ({
       indicatorId: row.indicatorId,
       name: row.name,
-      mandatory: row.necessity === MANDATORY_NECESSITY,
+      mandatory: row.necessity === MANDATORY_NECESSITY && !locked.has(row.indicatorId),
       valueType: row.valueType,
       unit: row.unit,
+      locked: locked.has(row.indicatorId),
     }));
     return { indicators, clock: deps.clock };
   }
@@ -572,18 +578,18 @@ export function createIngestionService(ctx: ModuleContext, deps: IngestionDeps):
       month.setUTCDate(1);
       month.setUTCMonth(month.getUTCMonth() - 1);
       const example = month.toISOString().slice(0, 7);
+      // A locked indicator is filled in by another module: the template has no column for it.
+      const columns = context.indicators.filter((indicator) => !indicator.locked);
       const header = [
         'Period',
-        ...context.indicators.map(
+        ...columns.map(
           (indicator) =>
             `${indicator.name}${indicator.unit ? ` (${indicator.unit})` : ''}${indicator.mandatory ? ' *' : ''}`,
         ),
       ];
       // Every cell is escaped: names are administrators' text, and a cell that starts with `=`, `+`, `-`, `@`, a tab or a CR is a formula
       // to a spreadsheet. The example row holds the period and no values, so it re-uploads as "nothing to record".
-      const rows = [header, [example, ...context.indicators.map(() => '')]].map((row) =>
-        row.map(escapeCell),
-      );
+      const rows = [header, [example, ...columns.map(() => '')]].map((row) => row.map(escapeCell));
       const stem =
         (service?.slug ?? 'service')
           .toLowerCase()

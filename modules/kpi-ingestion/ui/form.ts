@@ -31,8 +31,11 @@ export function groupRows(rows: readonly GridRow[], order: readonly string[]): G
   return [...known, ...rest].map((necessity) => ({ necessity, rows: byKey.get(necessity)! }));
 }
 
-export const isMandatory = (row: Pick<GridRow, 'necessity'>): boolean =>
-  row.necessity === MANDATORY_NECESSITY;
+export const isMandatory = (row: Pick<GridRow, 'necessity'> & { locked?: boolean }): boolean =>
+  row.necessity === MANDATORY_NECESSITY && row.locked !== true;
+
+/** Rows a person may fill in: not those another module fills in for the service (`locked`, `kpi.indicatorLock`). */
+const open = (rows: readonly GridRow[]) => rows.filter((row) => !row.locked);
 
 /** How the input of one indicator looks and what it checks. */
 export interface InputSpec {
@@ -133,7 +136,10 @@ export function checkValue(
 
 /** The text of every field for a month: the stored value, or blank. The grid carries the canonical text (a duration as `HH-MM-SS`). */
 export function initialValues(rows: readonly GridRow[]): Record<string, string> {
-  return Object.fromEntries(rows.map((row) => [row.indicatorId, row.measurement?.value ?? '']));
+  // A locked row is shown, not edited: its value is never part of what the form sends.
+  return Object.fromEntries(
+    open(rows).map((row) => [row.indicatorId, row.measurement?.value ?? '']),
+  );
 }
 
 const blank = (text: string | undefined) => (text ?? '').trim() === '';
@@ -143,17 +149,25 @@ export function missingMandatory(
   rows: readonly GridRow[],
   values: Readonly<Record<string, string>>,
 ): GridRow[] {
-  return rows.filter((row) => isMandatory(row) && blank(values[row.indicatorId]));
+  return open(rows).filter((row) => isMandatory(row) && blank(values[row.indicatorId]));
 }
 
 /** Whether anything is filled in. */
 export const hasAnyValue = (values: Readonly<Record<string, string>>): boolean =>
   Object.values(values).some((text) => !blank(text));
 
-/** What is sent: the filled-in values by indicator id, trimmed; a blank field is left out (it is "no value", never a value). */
-export function valuesPayload(values: Readonly<Record<string, string>>): Record<string, string> {
+/**
+ * What is sent: the filled-in values by indicator id, trimmed; a blank field is left out (it is "no value", never a value), and so is
+ * a locked row of `rows` (a draft kept from before the lock may still hold one).
+ */
+export function valuesPayload(
+  values: Readonly<Record<string, string>>,
+  rows: readonly GridRow[] = [],
+): Record<string, string> {
+  const locked = new Set(rows.filter((row) => row.locked).map((row) => row.indicatorId));
   const out: Record<string, string> = {};
-  for (const [id, text] of Object.entries(values)) if (!blank(text)) out[id] = text.trim();
+  for (const [id, text] of Object.entries(values))
+    if (!blank(text) && !locked.has(id)) out[id] = text.trim();
   return out;
 }
 
@@ -163,7 +177,7 @@ export function isDirty(
   values: Readonly<Record<string, string>>,
 ): boolean {
   const stored = initialValues(rows);
-  return rows.some(
+  return open(rows).some(
     (row) => (values[row.indicatorId] ?? '').trim() !== (stored[row.indicatorId] ?? '').trim(),
   );
 }

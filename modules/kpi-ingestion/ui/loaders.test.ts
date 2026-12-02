@@ -39,6 +39,7 @@ function stub(failFirstReference = false) {
         case '/kpi/measurements/coverage':
           return ok({ result: [{ period: '2026-09-30', mandatory: 1, present: 1 }] });
         case '/kpi/measurements':
+          return ok({ result: [], storedCount: 3, canDeleteMonth: true });
         case '/kpi/ingestion/runs':
         case '/kpi/ingestion/adapters':
         case '/kpi/value-types':
@@ -121,6 +122,14 @@ describe('the data-submission loader', () => {
       };
     expect(reference(second)).toEqual(reference(first));
     expect(reference(first)).not.toBeUndefined();
+  });
+
+  it('passes on what the server says about deleting the month, and says no while no month is open', async () => {
+    const { api } = stub();
+    const open = await loadSubmit(context(api, visit()));
+    expect(open.selected?.deletion).toEqual({ allowed: true, storedCount: 3 });
+    const none = await loadSubmit(context(api, visit(), ''));
+    expect(none.selected).toBeUndefined();
   });
 
   it('reads the reference data again for another visitor, and throws when it cannot read it', async () => {

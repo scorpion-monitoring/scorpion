@@ -78,7 +78,12 @@ describe('GET /kpi/measurements', () => {
     );
     expect(reply.status).toBe(200);
     const body = reply.body as Grid;
-    expect(Object.keys(body).sort()).toEqual(['metadata', 'result']);
+    expect(Object.keys(body).sort()).toEqual([
+      'canDeleteMonth',
+      'metadata',
+      'result',
+      'storedCount',
+    ]);
     expect(body.metadata).toEqual({ currentPage: 0, pageSize: 200, totalCount: 3, totalPages: 1 });
     expect(
       body.result.map((row) => [row.name, row.necessity, row.measurement?.value ?? null]),

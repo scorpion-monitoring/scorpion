@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from '@scorpion/contracts';
 import { describe, expect, it } from 'vitest';
-import { measurementRecordedSchema } from '../module.ts';
+import { measurementDeletedSchema, measurementRecordedSchema } from '../module.ts';
 import { useKpi } from '../test/harness.ts';
 import { ingestionWorld, payloads } from '../test/world.ts';
 
@@ -107,5 +107,65 @@ describe('the payloads of real batches', () => {
       updated: 1,
       actorId: w.people.manager.userId,
     });
+  });
+});
+
+// measurement.deleted@1 (ADR-0041 "Amended: deleting a month"): the same rule. The deleted values are in the audit trail, never in the event.
+describe('the schema of measurement.deleted@1', () => {
+  const json = z.toJSONSchema(measurementDeletedSchema) as {
+    additionalProperties?: boolean;
+    required: string[];
+    properties: Record<string, Record<string, unknown>>;
+  };
+
+  it('has exactly the fields serviceId, period, count and actorId, every one an id, a date, a count or null', () => {
+    expect(Object.keys(json.properties).sort()).toEqual([
+      'actorId',
+      'count',
+      'period',
+      'serviceId',
+    ]);
+    expect(json.additionalProperties).toBe(false);
+    expect([...json.required].sort()).toEqual(Object.keys(json.properties).sort());
+    expect(json.properties.serviceId).toMatchObject({ type: 'string', format: 'uuid' });
+    expect(json.properties.count).toMatchObject({ type: 'integer', minimum: 1 });
+    const pattern = new RegExp(json.properties.period!.pattern as string);
+    expect(pattern.test('2026-04-30')).toBe(true);
+    expect(pattern.test('Downloads')).toBe(false);
+  });
+
+  it('refuses a payload with an extra field, a value, a bad month or a count below 1', () => {
+    const good = { serviceId: randomUUID(), period: '2026-04-30', count: 3, actorId: null };
+    expect(measurementDeletedSchema.safeParse(good).success).toBe(true);
+    for (const bad of [
+      { ...good, value: 5 },
+      { ...good, values: [5] },
+      { ...good, period: 'April' },
+      { ...good, count: 0 },
+      { ...good, count: 1.5 },
+      { ...good, serviceId: 'x' },
+      { ...good, actorId: 'x' },
+    ])
+      expect(measurementDeletedSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+  });
+
+  it('is what a real delete emits, with no value, name or text of the month', async () => {
+    const w = await ingestionWorld(await h.start());
+    await w.submit([
+      w.row(w.ind.downloads, '2026-01', 987_654),
+      w.row(w.ind.note, '2026-01', 'a private remark about the service'),
+    ]);
+    await w.ingestion.measurements.deleteMonth(w.people.manager, {
+      serviceId: w.svc.id,
+      period: '2026-01',
+    });
+    const events = await payloads(w.pool, 'measurement.deleted@1');
+    expect(events).toEqual([
+      { serviceId: w.svc.id, period: '2026-01-31', count: 2, actorId: w.people.manager.userId },
+    ]);
+    expect(measurementDeletedSchema.safeParse(events[0]).success).toBe(true);
+    const text = JSON.stringify(events);
+    for (const secret of ['987654', 'private remark', w.ind.note.name])
+      expect(text, secret).not.toContain(secret);
   });
 });

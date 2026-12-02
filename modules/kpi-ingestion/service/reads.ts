@@ -12,12 +12,19 @@ import type { AuthzService } from '@scorpion/core-authz/public';
 import type { Db, ModuleContext } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
-import { and, asc, count, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, gte, inArray, lte, notInArray, sql, type SQL } from 'drizzle-orm';
 import { measurement } from '../db/schema.ts';
+import { isLocked, noLocks, type LockedIndicators } from './locks.ts';
 import { resolveIndicatorRef, type IndicatorChoice } from './names.ts';
 import { MANDATORY_NECESSITY } from './necessity.ts';
 import { daysInMonth, normalisePeriodBound } from './period.ts';
-import { PERMISSION_MEASUREMENT_READ, PERMISSION_V1_READ } from './permissions.ts';
+import {
+  PERMISSION_DELETE_MONTH,
+  PERMISSION_MEASUREMENT_READ,
+  PERMISSION_V1_READ,
+  RESOURCE_SERVICE,
+  viaToken,
+} from './permissions.ts';
 import { resolveServiceRef, type ServiceLookup } from './service-ref.ts';
 import { fromColumns } from './values.ts';
 
@@ -80,6 +87,18 @@ export interface StoredValue extends SeriesPoint {
   source: string;
 }
 
+/** What `totalsAsSystem` says of one indicator: the sum of its numeric values, how many there are, and its first and last month. */
+export interface IndicatorTotal {
+  indicatorId: string;
+  /** The sum of the numbers (a duration in seconds); text values are not counted. */
+  sum: number;
+  /** How many numeric values went into `sum`. */
+  count: number;
+  /** The last day of the first and of the last month with a numeric value, `YYYY-MM-DD`. */
+  firstPeriod: string;
+  lastPeriod: string;
+}
+
 /** The most values one call of `storedValuesAsSystem` returns: 120 months of 200 indicators. */
 export const MAX_STORED_VALUES = MAX_SERIES_MONTHS * MAX_SERIES_INDICATORS;
 
@@ -95,6 +114,8 @@ export interface GridRow {
   max: number | null;
   /** The stored value, or `null` while the month has none. `value` is the canonical text, `valueNumber` the number or `null`. */
   measurement: { id: string; value: string; valueNumber: number | null } | null;
+  /** Another module fills it in for this service (`kpi.indicatorLock`): the form shows it read-only, and a submission is refused. */
+  locked: boolean;
 }
 
 export interface MonthGrid {
@@ -102,6 +123,13 @@ export interface MonthGrid {
   /** The last day of the month. */
   period: string;
   rows: GridRow[];
+  /**
+   * How many values the service has stored for the month, of every indicator but a locked one: those of `rows` and those of an
+   * indicator it has since dropped. It is what a delete of the month would delete.
+   */
+  storedCount: number;
+  /** The caller may delete the month (`kpi.ingestion.measurement.delete-month` on the service, not with a token). */
+  canDeleteMonth: boolean;
 }
 
 /** One month of the coverage of a service: how many of the effective indicators, and of the mandatory ones, have a value. */
@@ -177,16 +205,30 @@ export interface ReadsService {
     fromPeriod: string,
     toPeriod: string,
   ): Promise<StoredValue[]>;
+  /**
+   * The sum, the count and the first and last month of the numeric values of some indicators of one service, over **every** month
+   * before `beforePeriod` (`YYYY-MM` or `YYYY-MM-DD`; that month itself is left out), whatever wrote them. An indicator with no value
+   * there is left out. It is how `bibliometrics` writes a month's new citations so that the months add up to the total (M16 sprint 3):
+   * one aggregate instead of a walk through the series 120 months at a time. A trusted read like `seriesAsSystem`: no permission, no
+   * route; a bad period, an id that is not an id or more than `MAX_SERIES_INDICATORS` ids is an `Invalid` naming the parameter.
+   */
+  totalsAsSystem(
+    serviceId: string,
+    indicatorIds: readonly string[],
+    beforePeriod: string,
+  ): Promise<IndicatorTotal[]>;
 }
 
 export interface ReadsDeps {
-  authz: Pick<AuthzService, 'require'>;
+  authz: Pick<AuthzService, 'require' | 'can'>;
   services: Pick<ServicesPublic, 'existsAsSystem'> & ServiceLookup;
   kpi: Pick<
     KpiFrameworkPublic,
     'effectiveIndicatorsAsSystem' | 'indicatorsByIdAsSystem' | 'findValueType'
   >;
   clock: () => Date;
+  /** The indicators another module fills in for a service (the registry `kpi.indicatorLock`); none when absent. */
+  locked?: LockedIndicators;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -405,9 +447,29 @@ export function createReadsService(ctx: ModuleContext, deps: ReadsDeps): ReadsSe
                 ),
               );
       const byIndicator = new Map(stored.map((row) => [row.indicatorId, row]));
+      const locks = await (deps.locked ?? noLocks)(serviceId);
+      const locked = [...locks.keys()].filter((id) => isLocked(locks, id, month.value));
+      const [all] = await db
+        .select({ n: count() })
+        .from(measurement)
+        .where(
+          and(
+            eq(measurement.serviceId, serviceId),
+            eq(measurement.period, month.value),
+            locked.length > 0 ? notInArray(measurement.indicatorId, locked) : undefined,
+          ),
+        );
+      const canDeleteMonth =
+        !viaToken(actor) &&
+        (await deps.authz.can(actor, PERMISSION_DELETE_MONTH, {
+          type: RESOURCE_SERVICE,
+          id: serviceId,
+        }));
       return {
         serviceId,
         period: month.value,
+        storedCount: all?.n ?? 0,
+        canDeleteMonth,
         rows: effective.map((row) => {
           const value = byIndicator.get(row.indicatorId);
           return {
@@ -419,6 +481,7 @@ export function createReadsService(ctx: ModuleContext, deps: ReadsDeps): ReadsSe
             min: row.min,
             max: row.max,
             measurement: value ? { id: value.id, ...present(row.valueType, value) } : null,
+            locked: isLocked(locks, row.indicatorId, month.value),
           };
         }),
       };
@@ -513,6 +576,43 @@ export function createReadsService(ctx: ModuleContext, deps: ReadsDeps): ReadsSe
         period: row.period,
         ...present(types.get(row.indicatorId), row),
         source: row.source,
+      }));
+    },
+
+    async totalsAsSystem(serviceId, indicatorIds, beforePeriod) {
+      // The checks of the series, with the month before as its whole range (one month is always within the bound).
+      const { to: before, wanted } = checkSeriesQuery(
+        serviceId,
+        indicatorIds,
+        beforePeriod,
+        beforePeriod,
+      );
+      if (wanted.length === 0) return [];
+      const rows = await db
+        .select({
+          indicatorId: measurement.indicatorId,
+          sum: sql<string>`sum(${measurement.valueNumeric})::text`,
+          count: sql<number>`count(${measurement.valueNumeric})::int`,
+          firstPeriod: sql<string>`to_char(min(${measurement.period}), 'YYYY-MM-DD')`,
+          lastPeriod: sql<string>`to_char(max(${measurement.period}), 'YYYY-MM-DD')`,
+        })
+        .from(measurement)
+        .where(
+          and(
+            eq(measurement.serviceId, serviceId),
+            inArray(measurement.indicatorId, wanted),
+            sql`${measurement.period} < ${before}`,
+            sql`${measurement.valueNumeric} is not null`,
+          ),
+        )
+        .groupBy(measurement.indicatorId)
+        .orderBy(asc(measurement.indicatorId));
+      return rows.map((row) => ({
+        indicatorId: row.indicatorId,
+        sum: Number(row.sum),
+        count: Number(row.count),
+        firstPeriod: row.firstPeriod,
+        lastPeriod: row.lastPeriod,
       }));
     },
 

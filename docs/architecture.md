@@ -276,22 +276,22 @@ Security is enforced by the kernel's request pipeline, so no module can opt out 
 
 ## Deployment profiles and operations
 
-A deployment profile is a small file (`profiles/<name>.ts`) that lists the modules to include. The build bundles only those modules, and the startup refuses to run if a dependency is missing. The repository has three profiles, `full`, `core-only` and `registry` ([ADR-0030](adr/0030-core-only-profile.md), [ADR-0032](adr/0032-registry-profile.md)). The `registry` column is the profile as it grows (M6 adds the organisations, M7 the services, M8 the public API; no KPI modules). The columns for the other example deployments from FEATURES.md are kept as the plan for profiles that return when their milestones need them (● = included, ○ = optional):
+A deployment profile is a small file (`profiles/<name>.ts`) that lists the modules to include. The build bundles only those modules, and the startup refuses to run if a dependency is missing. The repository has five profiles, `full`, `core-only`, `registry`, `denbi` and `nfdi` ([ADR-0030](adr/0030-core-only-profile.md), [ADR-0032](adr/0032-registry-profile.md), [ADR-0058](adr/0058-denbi-and-nfdi-profiles.md)); CI builds and publishes the images of `full`, `core-only`, `denbi` and `nfdi`. `denbi` and `nfdi` are the deployments of de.NBI and NFDI: every module of `full` but `bibliometrics`, the same list for now. The `registry` column is the profile as it grows (M6 adds the organisations, M7 the services, M8 the public API; no KPI modules). The columns for the other example deployments from FEATURES.md are kept as the plan for profiles that return when their milestones need them (● = included, ○ = optional):
 
-| Module | `full` | `registry` | `nfdi-onboarding` | `kpi-tracker` |
-| --- | --- | --- | --- | --- |
-| Core (all seven) | ● | ● | ● | ● |
-| registry.organisations | ● | ● | ● | ● |
-| registry.services | ● | ● | ● | ● |
-| kpi.framework, kpi.ingestion, kpi.analytics | ● |  | ○ | ● |
-| kpi.impact | ● |  |  | ○ |
-| maturity, onboarding | ● |  | ● |  |
-| bibliometrics | ● |  |  | ○ |
-| network-graph | ● |  |  |  |
-| announcements | ● | ○ | ○ | ○ |
-| backup | ● | ● | ● | ● |
-| public-api | ● | ● | ○ | ● |
-| matomo | ● (off until turned on) |  |  |  |
+| Module | `full` | `registry` | `denbi` | `nfdi` | `nfdi-onboarding` | `kpi-tracker` |
+| --- | --- | --- | --- | --- | --- | --- |
+| Core (all seven) | ● | ● | ● | ● | ● | ● |
+| registry.organisations | ● | ● | ● | ● | ● | ● |
+| registry.services | ● | ● | ● | ● | ● | ● |
+| kpi.framework, kpi.ingestion, kpi.analytics | ● |  | ● | ● | ○ | ● |
+| kpi.impact | ● |  | ● | ● |  | ○ |
+| maturity, onboarding | ● |  |  |  | ● |  |
+| bibliometrics | ● |  |  |  |  | ○ |
+| network-graph | ● |  |  |  |  |  |
+| announcements | ● | ○ |  |  | ○ | ○ |
+| backup | ● | ● |  |  | ● | ● |
+| public-api | ● | ● | ● | ● | ○ | ● |
+| matomo | ● (off until turned on) |  | ● (off until turned on) | ● (off until turned on) |  |  |
 
 A KPI-only profile needs `registry.services` because KPIs attach to services. It can hide the catalogue UI through a setting.
 

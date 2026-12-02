@@ -12,6 +12,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@hono/zod-openapi": "^1.6.3",
+    "@scorpion/bibliometrics": "workspace:*",
     "@scorpion/contracts": "workspace:*",
     "@scorpion/core-audit": "workspace:*",
     "@scorpion/core-authz": "workspace:*",
@@ -30,7 +31,7 @@
     "@scorpion/public-api": "workspace:*",
     "@scorpion/registry-organisations": "workspace:*",
     "@scorpion/registry-services": "workspace:*",
-    "hono": "^4.13.19",
+    "hono": "^4.13.23",
     "prom-client": "^15.1.3",
     "zod": "^4.6.7"
   },

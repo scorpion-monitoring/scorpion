@@ -9,6 +9,7 @@ export {
   PERIOD_FORMS,
 } from './service/period.ts';
 export {
+  PERMISSION_DELETE_MONTH,
   PERMISSION_INGEST,
   PERMISSION_MEASUREMENT_READ,
   PERMISSION_SUBMIT,
@@ -31,6 +32,7 @@ export {
   MAX_STORED_VALUES,
   type CoverageMonth,
   type GridRow,
+  type IndicatorTotal,
   type MeasurementRead,
   type MonthGrid,
   type ReadsService,
@@ -45,7 +47,7 @@ export {
   MAX_API_ITEMS,
   writeMeasurementsV1Route,
 } from './routes-v1.ts';
-export { getCoverageRoute, getGridRoute } from './routes.ts';
+export { deleteMonthRoute, getCoverageRoute, getGridRoute } from './routes.ts';
 export {
   getRunRoute,
   listAdaptersRoute,
@@ -65,6 +67,14 @@ export {
   type AdapterOutput,
 } from './service/adapters.ts';
 export { escapeCell, unescapeCell } from './service/escape.ts';
+// Indicators another module fills in for a service, which no person may enter by hand (ADR-0056, "Amended: locked against manual
+// submissions"); `bibliometrics` contributes.
+export {
+  INDICATOR_LOCK_REGISTRY,
+  indicatorLockEntrySchema,
+  LOCKED_PROBLEM,
+  type IndicatorLockEntry,
+} from './service/locks.ts';
 export { parseCsv, writeCsv, type CsvResult } from './service/csv.ts';
 export { guardXlsx, MAX_INFLATED_BYTES, type GuardResult } from './service/xlsx-guard.ts';
 export {
@@ -87,10 +97,16 @@ export {
   type ProblemCode,
   type TableProblem,
 } from './service/table.ts';
+// `MeasurementsService.upsertBatchAsSystem` is for TRUSTED MODULE CODE ONLY (ADR-0056 decision 7): `upsertBatch` without the scoped
+// permission check, for a job with no person behind it (the citation refresh of bibliometrics). Never call it with input from a request,
+// and never give it a route; like `SettingsService.getSecret`, it trusts its caller.
 export {
+  AUDIT_MONTH_DELETED,
   MAX_BATCH_MONTHS,
   MAX_BATCH_ROWS,
   MAX_PROBLEMS,
+  type DeleteMonthInput,
+  type DeleteMonthResult,
   type MeasurementInput,
   type MeasurementsService,
   type RowResult,

@@ -28,6 +28,8 @@ under `BASE_PATH=/` and `BASE_PATH=/a/b`, with the policy below exactly as writt
 - No console message about the policy, and one `securitypolicyviolation` event on load: the bundle's copy of Zod tests whether it may compile
   validators with `try { Function('') } catch {}`. The policy has no `'unsafe-eval'`, so the test fails, Zod takes its interpreted path, and
   nothing is lost. The policy is **not** widened for it; the end-to-end test names this one report and fails on any other.
+  _Update 2026-12-01:_ `@scalar/api-reference` 1.85.0 no longer makes this report; the list of known reports is empty, and the
+  end-to-end test fails on any report.
 - axe (WCAG 2.1 A and AA) is clean in the light and the dark theme, with one change of ours: the dark theme takes its accent for code keywords,
   because the light theme's deep blue measured 1.32:1 on the dark background.
 - The bundle is a single file (4.5 MB, no lazy chunks, no `eval` of its own). With a `nonce` the wrapper uses it; the ESM build with its 224

@@ -1,19 +1,36 @@
 // The measurements of a service and the one way to write them (ADR-0041 Decision 1, defect 6). `upsertBatch` is called by
-// the form, the CSV and XLSX adapters, the internal routes, `POST /api/v1/measurements` and the migration tool; nothing
-// else writes `kpii_measurement` (a walker in `measurement-writers.test.ts` checks it). A batch is all or nothing: one bad
+// the form, the CSV and XLSX adapters, the internal routes, `POST /api/v1/measurements` and the migration tool; its trusted
+// sibling `upsertBatchAsSystem` (ADR-0056 decision 7) by the citation refresh of `bibliometrics` only; nothing
+// else writes `kpii_measurement` (a walker in `module.test.ts` checks it). The one delete is `deleteMonth` (ADR-0041 "Amended:
+// deleting a month"): every value of one service in one month, by an Admin or a manager of the provider. A batch is all or nothing: one bad
 // row refuses the whole batch with one 422 that names every bad path, and a good batch is one statement per chunk
 // (`insert … on conflict (service, indicator, period) do update … where the value differs`), so the same month twice is an
 // update and never a second row.
-import { Conflict, Invalid, NotFound, type Actor, type FieldProblem } from '@scorpion/contracts';
+import {
+  Conflict,
+  Forbidden,
+  Invalid,
+  NotFound,
+  type Actor,
+  type FieldProblem,
+} from '@scorpion/contracts';
 import type { AuthzService } from '@scorpion/core-authz/public';
-import { ids, type Db, type ModuleContext } from '@scorpion/kernel';
+import { ids, type AuditActor, type Db, type ModuleContext } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
-import { and, inArray, eq, sql } from 'drizzle-orm';
+import { and, inArray, eq, notInArray, sql } from 'drizzle-orm';
 import { measurement } from '../db/schema.ts';
+import { auditParts } from './audit-parts.ts';
+import { isLocked, LOCKED_PROBLEM, noLocks, type LockedIndicators, type Locks } from './locks.ts';
 import { resolveIndicatorRef, type IndicatorChoice, type IndicatorRefResult } from './names.ts';
 import { normalisePeriod } from './period.ts';
-import { PERMISSION_SUBMIT, PERMISSION_V1_WRITE, RESOURCE_SERVICE } from './permissions.ts';
+import {
+  PERMISSION_DELETE_MONTH,
+  PERMISSION_SUBMIT,
+  PERMISSION_V1_WRITE,
+  RESOURCE_SERVICE,
+  viaToken,
+} from './permissions.ts';
 import { resolveServiceRef, type ServiceLookup } from './service-ref.ts';
 import { sameColumns, toColumns, type ValueColumns } from './values.ts';
 
@@ -66,6 +83,24 @@ export interface UpsertResult {
   rows: RowResult[];
 }
 
+/** What `deleteMonth` deletes: every value of one service in one month. */
+export interface DeleteMonthInput {
+  /** The id of the service. */
+  serviceId: string;
+  /** `YYYY-MM` (or `YYYY-MM-DD`, any day of the month); the month is stored as its last day. */
+  period: string;
+}
+
+export interface DeleteMonthResult {
+  /** The month that was asked for, as stored: its last day, `YYYY-MM-DD`. */
+  period: string;
+  /** How many values were deleted; 0 for a month that had none. */
+  deleted: number;
+}
+
+/** The action of the audit entries of a deleted month. */
+export const AUDIT_MONTH_DELETED = 'kpi.ingestion.measurement.month-deleted';
+
 export interface MeasurementsService {
   /**
    * Records the values for one service in one transaction. Needs `kpi.ingestion.measurement.submit` on the service
@@ -82,6 +117,19 @@ export interface MeasurementsService {
   ): Promise<UpsertResult>;
 
   /**
+   * **Trusted module code only** (ADR-0056 decision 7): `upsertBatch` without the scoped permission check, for a job of another
+   * module that has no person behind it (the weekly citation refresh of `bibliometrics`). Everything else is `upsertBatch`'s: the
+   * service must exist (404), every row is checked against the service's effective KPI set now, its value type and bounds, and the
+   * calendar (422 naming the path); the write is the same `on conflict (service, indicator, period)` upsert (defect 6); and the
+   * same `measurement.recorded@1` is emitted, with `actorId: null`. No route calls it; never expose it to a request.
+   */
+  upsertBatchAsSystem(
+    serviceId: string,
+    rows: readonly MeasurementInput[],
+    options: Pick<UpsertOptions, 'source'>,
+  ): Promise<UpsertResult>;
+
+  /**
    * `POST /api/v1/measurements` as a service call (M10 sprint 2): the same batch as `upsertBatch` in the legacy shape. `service`
    * is the id or the abbreviation of a service; each item is `{ kpi, value, date }` with `kpi` the indicator's **name without
    * case** or its id (`resolveIndicatorRef`). It needs the plain `kpi.ingestion.v1.write` (the order of the answers is 401, 403
@@ -94,6 +142,19 @@ export interface MeasurementsService {
     service: string,
     items: readonly unknown[],
   ): Promise<Omit<UpsertResult, 'rows'>>;
+
+  /**
+   * Deletes every value of one service in one month, of every indicator (a dropped one included): the way to undo values entered for
+   * A locked indicator's values (`kpi.indicatorLock`, filled in by another module) are kept.
+   * the wrong month (ADR-0041 "Amended: deleting a month"). Needs the scoped `kpi.ingestion.measurement.delete-month` on the service
+   * (Admin, or an approved **manager** of its provider) and a signed-in person: a token is 403 whatever it names. The order of the answers
+   * is 401, 403, 422 (an id that is no id), 404 (no such service), 422 (a bad or future month). A month with no value deletes nothing
+   * and answers `deleted: 0`, not 404. In one transaction: the delete, scoped to the service and the month; the event
+   * `measurement.deleted@1` (ids, the month and the count, never a value); and the audit entries that hold every deleted value
+   * (`AUDIT_MONTH_DELETED`, as many as the trail's size limit needs), so the month can be rebuilt. A failure of either undoes the delete.
+   * `kpii_reminder_sent` is left alone: a month that was mailed is not mailed again.
+   */
+  deleteMonth(actor: Actor, input: DeleteMonthInput): Promise<DeleteMonthResult>;
 }
 
 export interface MeasurementsDeps {
@@ -102,6 +163,8 @@ export interface MeasurementsDeps {
   kpi: Pick<KpiFrameworkPublic, 'effectiveIndicatorsAsSystem' | 'findValueType'>;
   /** "Now", for the current month. Injected so tests do not depend on the date they run on. */
   clock: () => Date;
+  /** The indicators another module fills in for a service (the registry `kpi.indicatorLock`); none when absent. */
+  locked?: LockedIndicators;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -147,6 +210,15 @@ const LEGACY: Naming = {
 };
 
 const problem = (path: string, message: string): FieldProblem => ({ in: 'body', path, message });
+const pathProblem = (path: string, message: string): FieldProblem => ({
+  in: 'path',
+  path,
+  message,
+});
+
+/** Who did it, for the trail. `deleteMonth` has refused an anonymous caller and a token by then, so it is a signed-in person. */
+const auditActor = (actor: Actor): AuditActor =>
+  actor.kind === 'user' ? { kind: 'user', userId: actor.userId } : { kind: 'anonymous' };
 const fail = (problems: readonly FieldProblem[], total = problems.length) =>
   new Invalid(
     total > MAX_PROBLEMS
@@ -180,10 +252,13 @@ export function createMeasurementsService(
   deps: MeasurementsDeps,
 ): MeasurementsService {
   const db: Db = ctx.db;
-  const actorId = (actor: Actor): string | null => (actor.kind === 'user' ? actor.userId : null);
+  /** Who wrote: the person, or `null` for an anonymous actor and for trusted module code (`upsertBatchAsSystem`). */
+  const actorId = (actor: Actor | null): string | null =>
+    actor?.kind === 'user' ? actor.userId : null;
+  const locks = deps.locked ?? noLocks;
 
   /** Every row of the batch against the KPIs of the service, its value types and the calendar. */
-  async function check(serviceId: string, rows: readonly unknown[], naming: Naming) {
+  async function check(serviceId: string, rows: readonly unknown[], naming: Naming, locked: Locks) {
     // The trusted read: the scoped permission was checked above, so the actor needs no plain read permission of kpi.framework
     // (a token would otherwise need its scopes too; ADR-0041 "Amended in sprint 2"). The bounds come with the rows.
     const allowed = new Map(
@@ -223,6 +298,12 @@ export function createMeasurementsService(
         // The period.
         const period = normalisePeriod(row[naming.period], now);
         if (!period.ok) here.push(problem(at(naming.period), period.problem));
+
+        // Another module fills it in for this service in this month (`kpi.indicatorLock`): not by hand.
+        if (indicatorId !== undefined && period.ok && isLocked(locked, indicatorId, period.value)) {
+          here.push(problem(at(naming.indicator), LOCKED_PROBLEM));
+          indicatorId = undefined;
+        }
 
         // The value, by the type and the bounds of its indicator.
         let columns: ValueColumns | undefined;
@@ -339,7 +420,7 @@ export function createMeasurementsService(
 
   /** The batch itself, after `guard`: its shape, every row, then the write (or the verdicts of a dry run). */
   async function run(
-    actor: Actor,
+    actor: Actor | null,
     serviceId: string,
     rows: readonly unknown[],
     options: UpsertOptions,
@@ -363,7 +444,9 @@ export function createMeasurementsService(
       parameter.push(problem(naming.whole, `must hold at most ${MAX_BATCH_ROWS} measurements`));
     if (parameter.length > 0) throw fail(parameter);
 
-    const { problems, results, good, months } = await check(serviceId, rows, naming);
+    // A person's batch may not name a locked indicator; trusted module code (`actor` null) is not locked.
+    const locked: Locks = actor === null ? new Map() : await locks(serviceId);
+    const { problems, results, good, months } = await check(serviceId, rows, naming, locked);
     if (months.size > MAX_BATCH_MONTHS)
       throw fail([
         problem(naming.whole, `must cover at most ${MAX_BATCH_MONTHS} months; split the batch`),
@@ -467,6 +550,18 @@ export function createMeasurementsService(
       return run(actor, serviceId, rows, options, BY_ID);
     },
 
+    async upsertBatchAsSystem(serviceId, rows, options) {
+      // The checks of `guard` without the permission: the caller is trusted module code, not a request.
+      if (typeof serviceId !== 'string' || !uuidPattern.test(serviceId))
+        throw new Invalid('The request is not valid.', [
+          problem('service', 'must be the id of a service'),
+        ]);
+      if (!(await deps.services.existsAsSystem(serviceId)))
+        throw new NotFound('There is no such service.');
+      // Only `source` is taken: a trusted write has no run and is never a dry run.
+      return run(null, serviceId, rows, { source: options?.source }, BY_ID);
+    },
+
     async upsertByName(actor, service, items) {
       // The plain scope of the route first, then the service: an abbreviation cannot be authorised before it is a service. A
       // service is readable by every signed-in person (ADR-0036), so naming an unknown one discloses nothing.
@@ -492,6 +587,75 @@ export function createMeasurementsService(
         LEGACY,
       );
       return { inserted, updated, unchanged, rejected };
+    },
+
+    async deleteMonth(actor, input) {
+      const given = typeof input?.serviceId === 'string' ? input.serviceId : '';
+      // The scoped permission first, as in `guard`: a stranger is 403 whether or not the service exists. Then the person: a delete
+      // cannot be undone, so it is a signed-in person's act on the page and never a script's, whatever scopes a token names.
+      await deps.authz.require(actor, PERMISSION_DELETE_MONTH, {
+        type: RESOURCE_SERVICE,
+        id: given,
+      });
+      if (viaToken(actor))
+        throw new Forbidden('A month is deleted by a signed-in person, not with an access token.');
+      if (!uuidPattern.test(given))
+        throw new Invalid('The request is not valid.', [
+          pathProblem('serviceId', 'must be the id of a service'),
+        ]);
+      const serviceId = given.toLowerCase();
+      if (!(await deps.services.existsAsSystem(serviceId)))
+        throw new NotFound('There is no such service.');
+      const month = normalisePeriod(input.period, deps.clock());
+      if (!month.ok)
+        throw new Invalid('The request is not valid.', [pathProblem('period', month.problem)]);
+      const period = month.value;
+      const by = actorId(actor);
+      // The values of an indicator locked in this month stay: another module fills them in, and a person may not change them.
+      const all = await locks(serviceId);
+      const locked = [...all.keys()].filter((id) => isLocked(all, id, period));
+
+      return db.tx(async (tx) => {
+        // Scoped to the service and the month (defect 7's rule: never an unscoped delete); the values come back for the trail.
+        const removed = await tx
+          .delete(measurement)
+          .where(
+            and(
+              eq(measurement.serviceId, serviceId),
+              eq(measurement.period, period),
+              locked.length > 0 ? notInArray(measurement.indicatorId, locked) : undefined,
+            ),
+          )
+          .returning({
+            indicatorId: measurement.indicatorId,
+            numeric: measurement.valueNumeric,
+            text: measurement.valueText,
+          });
+        if (removed.length === 0) return { period, deleted: 0 };
+        await ctx.events.emit('measurement.deleted@1', {
+          serviceId,
+          period,
+          count: removed.length,
+          actorId: by,
+        });
+        const parts = auditParts(removed);
+        for (const [index, values] of parts.entries())
+          await ctx.audit({
+            action: AUDIT_MONTH_DELETED,
+            outcome: 'ok',
+            actor: auditActor(actor),
+            subject: { type: RESOURCE_SERVICE, id: serviceId },
+            payload: {
+              serviceId,
+              period,
+              count: removed.length,
+              part: index + 1,
+              parts: parts.length,
+              values,
+            },
+          });
+        return { period, deleted: removed.length };
+      });
     },
   };
 }

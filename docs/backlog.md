@@ -2,6 +2,8 @@
 
 ## Kernel follow-ups
 
+- **pg-boss is pinned to 12.38.2; find out why 12.40.0 breaks the cron schedule.** Dependabot's grouped update (#200) moved pg-boss from 12.38.2 to 12.40.0, and from that merge on `dev`'s CI failed `packages/kernel/src/jobs.test.ts` "runs on its cron schedule and leaves a history entry" (no succeeded run within 20 s). Measured on 2026-12-01: 3 of 3 passes at `f8c44ac` (12.38.2), 2 of 3 failures at `78163e2` (12.40.0), 5 of 5 passes with the pin (cron-parser stays at 5.10.6). `packages/kernel/package.json` names the exact version and `.github/dependabot.yml` ignores newer ones. To lift the pin: read the pg-boss changes between 12.38.2 and 12.40.0 for the scheduler (its cron check interval or the first check after start), adapt the kernel or the test if the new behaviour is intended, then remove the ignore and the pin together.
+
 - ~~Outbox retention~~ Done in M4 sprint 4: `deleteDeliveredEvents` in the kernel, the job `core.audit.system.outbox-retention` (setting
   `outboxRetentionDays`, default 14) deletes events whose deliveries are all `delivered` and events with no subscribers; an event with a
   `pending` or `dead` delivery stays. Requeue of a `dead` mail delivery is done (M4 sprint 3), requeue of a `dead` outbox delivery too
@@ -530,9 +532,9 @@ Found while using the instance; not yet investigated.
   that Vite bundles (ADR-0038, decision 2). Method: `docker image inspect` on `docker build --build-arg PROFILE=registry` of each tree on the same machine.
 - **The reference is English.** `@scalar/api-reference` 1.74.0 has no `locale` option (its bundle holds German and other texts, but `<html lang>` does not
   select them; tried with `de`). When it gets one, the route can pass the browser's language; the landing page and the link back are en and de already.
-- **One policy report on load.** The bundle's Zod tests `Function('')` inside a `try`; the reference's policy has no `'unsafe-eval'`, so the browser reports a
-  `script-src` violation of `eval`, and Zod falls back. No console message. `e2e/support/reference.ts` (`KNOWN_REPORTS`) names it and fails on any other; if a
-  Scalar upgrade removes it the test says so (the list is then emptied), if it adds one the upgrade is read first (ADR-0038).
+- **~~One policy report on load.~~ Gone with `@scalar/api-reference` 1.85.0.** Up to 1.82.1 the bundle's Zod tested `Function('')` inside a `try` and the
+  browser reported a `script-src` violation of `eval`. The Dependabot bump to 1.85.0 (PR #200) removed it; `KNOWN_REPORTS` in `e2e/support/reference.ts` is
+  now empty, so any report after a Scalar upgrade fails the test and is read first (ADR-0038).
 - **"Powered by Scalar" is a link to the vendor** in the sidebar of the reference. It is followed only by a click and nothing is fetched. Hiding it would be a
   custom CSS rule; not done, as the licence (MIT) does not ask for it and the maintainer did not ask to.
 - **`/docs/reference` is reachable on a fresh install** (before the first administrator exists), unlike the shell's pages, which show the first-administrator form.
@@ -652,7 +654,8 @@ Measurements (a development machine, Postgres in a container; the method is in t
 - **The coverage and the grid use the KPI set as it is now,** not as it was in the month (`kpisInPeriod` could say); a month view that must show the KPIs of the month will want the history (M11's dashboard does not: it reads the values that exist). The reminder of sprint 5 uses the set now by design (a dropped KPI is not asked for; its values stay).
 - **A cookie write is refused by the CSRF check in the authenticator, and the test is tagged `[ASVS-7.2.1]`** as the plan asked. ASVS V3 (web frontend security, which carries the CSRF requirements) is not assessed; if it is added, the tag moves.
 - **The preflight for a path that no route has** lists the methods of the whole v1 surface, as before; answering with `GET` only (or refusing) is a one-line change in `preflight.ts` if wanted.
-- **No delete or correction of a measurement other than an upsert, and no `DELETE /api/v1/measurements`.** Out of scope for M10 (plan §12); a wrong value is replaced, never removed.
+- ~~**No delete or correction of a measurement other than an upsert.**~~ Done: the managers of a service's provider and Admin delete one month of a service on the Data Submission page (`deleteMonth`, `kpi.ingestion.measurement.delete-month`, [ADR-0041, "Amended: deleting a month"](adr/0041-measurement-model.md#amended-deleting-a-month)). (was: Out of scope for M10 (plan §12); a wrong value is replaced, never removed.)
+- **No `DELETE /api/v1/measurements`, and no delete of a single value.** The delete of a month is internal and refuses a token (ADR-0041, "Amended: deleting a month", decision 4). A public delete needs a token scope that is safe to hand out and an ADR; a single value is still corrected by submitting it again.
 
 ## Measurement follow-ups (M10 sprint 3)
 
@@ -720,7 +723,7 @@ Postgres unless a row says "through the pipeline". Medians of 5 runs (3 for 24 0
   template's link, and the parse limit is a decision of the plan's §2 that a trailing run of blank rows, which a spreadsheet can export, would make hit a file that is fine). The fix is two small changes with tests: `requestProblemOf` reads a `rows` message that names months or measurements
   into `tooManyMonths` and `tooManyValues`, with a sentence in en and de that names 120 and 25 000 (a shared constant, checked against the server's in `ui.test.ts`); and, once blank trailing rows are shown not to count, `MAX_DATA_ROWS` becomes 120 and its sentence follows. The time to a clear message is the preview, 22 ms (CSV).
 - **The reminder cannot be run on demand.** The plan and the sprint's brief rely on a "run now" button on the M4 job page; the page lists job runs only (`GET /system/job-runs`) and requeues dead event deliveries. A platform feature, `POST /system/jobs/{name}/run` with the permission of the job page and a button, would give every
-  job a manual trigger, and the sent table already makes the reminder safe to run twice. Until then an operator cannot send the reminder for a month the job missed (see the next entry).
+  job a manual trigger, and the sent table already makes the reminder safe to run twice. Until then an operator cannot send the reminder for a month the job missed (see the next entry). The monthly citation refresh of `bibliometrics` (M16 sprint 2, `bibliometrics.citations.refresh`, monthly since 2026-12) has the same gap: its runs show on the job page, but an operator cannot start one there (a member's "check now" covers one service).
   would also remind a provider on the 20th for a value that became missing later, and it would mail a member who joined late; it is a behaviour for the maintainer to choose, not a silent change.
 - **`listProviderIdsAsSystem` is a third additive read** beyond the two of the plan's §13 (nothing enumerated the providers), and `kpi.ingestion` now depends on `core.identity`, `core.settings`, `core.notifications` and `registry.organisations`. If the maintainer prefers one read that answers the reminder's whole question (`{ provider, service,
 name }` triples), it replaces `listProviderIdsAsSystem` and the per-provider `listByOrganisationAsSystem` calls.
@@ -1199,3 +1202,181 @@ What the credential work left for later ([ADR-0026](adr/0026-credential-rules-th
 - **An administrator's default dashboard.** Today the default comes from the widgets' `grid.default`; an administrator may want to set one for the instance.
 - **Service ids between instances.** An imported tile keeps the service id of the file; on another instance it shows "settings are no longer valid". Mapping by slug on import would make files portable.
 - **Adding a file's tiles** to the current dashboard instead of replacing it (decision 1 said replace; adding needs new instance ids and runs into singletons and the 20-tile cap).
+
+## M16 sprint 1 follow-ups
+
+- **`matomo`'s route is in neither repo-wide route guard.** `GET /api/internal/matomo/tracker` (M13b) is not loaded by the walker of `defect-01.privilege-escalation.test.ts` nor by `authorization-doc.test.ts`, so `docs/security/authorization.md` does not list it although the page claims every route of the live registry (ASVS 8.1.1). Load `matomo: true` in both and regenerate the table (a `docs/security/**` change: V8 note, the other chapters `asvs-no-impact`). `bibliometrics` is in both since M16 sprint 1.
+- **A `not-found` DOI is asked again only when it is added anew.** The weekly job of sprint 2 retries `failed` metadata only; a DOI registered after it was first added stays `not-found` until someone adds it again (removing and adding the publication). If that turns out to happen, the job could retry `not-found` rows older than some months.
+
+## M16 sprint 2 follow-ups
+
+- **A DOI with `|` or `,` in it is never asked of OpenAlex.** OpenAlex splits the values of an OR filter on `|` and filters on `,` after
+  decoding, so such a DOI cannot share a batch; the adapter reports it as failed (`unsupported-doi`), so it stays unknown, never zero.
+  OpenAlex's single-work lookup (`/works/doi:<doi>`, free of budget) could ask for these one at a time.
+- **Retracted and withdrawn works are "not found".** OpenAlex leaves pulled works out of every list query unless `include_pulled=true` is
+  sent. Whether a publication that was retracted should keep showing a count is a decision for the maintainer.
+- **The monthly run does not count toward the 10-minute rule.** "Check now" is refused for ten minutes after the last _manual_ refresh of
+  the service only; counting a scheduled run too needs the services of a run, which the run row does not hold.
+- **A "check now" that the worker never runs stays waiting.** Its run rows keep `finished_at` empty; nothing shows or cleans them. The page
+  of sprint 3 could say "queued", and a clean-up could close runs older than a day.
+- **No retention of snapshots.** One row per DOI and source a month since the monthly refresh (about 12 a year, plus "check now"; the
+  weekly run before 2026-12 stored about 52 a year). The history read shows the latest per month, the last 120 months; older and
+  collapsed snapshots are kept. A retention rule (or thinning to one per month) can follow when an instance needs it.
+- **The demo seed's two citation counts are a week apart** (`service/demo-seed.ts`). Since the history is month-wise (ADR-0056,
+  amended 2026-12-01) they collapse to one point when both fall in the same month, so the demo chart may show a single point. Moving
+  the older one back by a month (and its comment and the README's "Demo data") restores a two-point chart.
+
+## M16 out of scope (plan §10)
+
+- **More citation sources: Crossref, Europe PMC, Dimensions** (FEATURES §6). One `biblio.citationSource` entry each, contributed by
+  another module; nothing in `bibliometrics` changes. Crossref's CSL record already carries `is-referenced-by-count`.
+- **A public v1 route `GET /api/v1/publications?service=`.** Additive, when a client asks for it (decision 8). It needs the public
+  catalogue decision below first.
+- **Backfilling earlier months of the citations KPI** from OpenAlex `counts_by_year`. The counts are yearly, so it needs a rule for
+  spreading a year over months; until then the first month written holds the whole total (the publications KPI is written for every
+  month already, from the publication dates).
+- **Importing publications in bulk:** a list of DOIs, a BibTeX file or an ORCID import (each through `PublicationsService.add`).
+- **Publications on the public catalogue page** (decision 3), and with them the Schema.org `citation` of the public profile through
+  `service.profileContributor` (decision 7). The profile is public and must not show what the page hides.
+- **Which papers cite a publication** (OpenAlex `cites:` queries).
+- **A per-instance citation summary page:** all services ranked by citations.
+
+## M16 sprint 3 follow-ups
+
+- **No journey spec for "add a publication".** The journey ids J13 to J18 and their step titles belong to the knowledge-base catalogue,
+  which is not in this repository; the section is covered by `apps/web/e2e/bibliometrics.spec.ts`. When the catalogue names the journey,
+  add `apps/web/e2e/journeys/jNN-add-a-publication.spec.ts` with `test.step` and `docShot()`, and its line in `journeys.test.ts`.
+- **"Check now" says "queued" and nothing more.** The page does not poll the run; a person reloads to see the counts. A read of the
+  service's waiting runs (or a notification when the run finishes) could replace the reload. Runs the worker never ran still stay open
+  (sprint 2 entry above).
+- **A service whose last publication is removed keeps its KPI values.** It is in no slice of the refresh, so neither its new citations
+  (a negative month) nor its publication counts (zeros) are written. A refresh could also visit the services that have values of the
+  indicators and no publications.
+- **Dates "in press".** A publication the agency dates after the current month counts in the current month of the publications KPI and is
+  not moved when that month comes; a member can give its month once it is out.
+- **The source of the KPI total is the first citation source that is on.** With a second source contributed, an administrator may want
+  to choose it, or the larger of the two; a setting `kpi.source` can follow then.
+- **A `settings.check` runs inside the save's transaction** and reads the other module on its own connection (ADR-0057). Fine for
+  administrator saves; a module that would check on every request must not use it.
+
+## Push agent and connectors (brainstorm, 2026-11-24)
+
+The pull adapters (Matomo, Plausible, GitHub) are planned as `ingestion.adapter` contributions of `kpi.ingestion` and are not scheduled yet
+([implementation.md §10](implementation.md#10-after-g4-backlog-not-planned); [FEATURES §6](FEATURES.md#6-appendix-pluggability-matrix)). This entry adds a self-hosted **push** path next to them: a provider
+runs `scorpion-agent` in its own network and sends measurements through `POST /api/v1/measurements`. Providers choose push when they will
+not hand a source's credentials to a central instance, or when institutional policy forbids it. Pushing is the provider's responsibility:
+the agent exits non-zero on failure, and Scorpion shows no agent health. Nothing here belongs to a milestone yet; it needs a plan and the
+ADRs below first.
+
+**Shape agreed in the brainstorm**
+
+- **One engine, two hosts.** Connectors and a binding engine are one shared package. The pull host is a thin `ingestion.adapter` (pg-boss,
+  the `secrets` store, `upsertBatch()`); the push host is a one-shot `scorpion-agent run` scheduled by cron or a systemd timer, no daemon.
+  The typed client is an internal detail of the agent, not a product of its own. No transpiled multi-language client: other languages use
+  an `exec` source (any program that prints measurements as JSON lines to stdout).
+- **Connector tiers.** Bundled (pull and push, maintained here, reviewed and tested to the repository's rules); community (push only,
+  published as packages against a versioned `connector-sdk` with a test kit that replays recorded responses); `exec` (push only, any
+  language). A community connector can be promoted to bundled; demand for a push → pull switch is the signal.
+- **Agent configuration** is one local YAML file per provider with `sources` (connector, connection, credentials) and `indicators` (one
+  binding per indicator of a service). Credentials only as `${env:…}` or `${file:…}`; a literal value in a field the schema marks secret is
+  refused. `scorpion-agent check` validates the file, the source credentials, the token (scope, expiry warning at 30 days) and that every
+  bound indicator is in the service's effective set; `run --dry-run` prints what would be sent. `scorpion-agent init --service <slug>`
+  writes a skeleton from the effective indicator set and the administrator's suggestions.
+- **One config schema per connector** (Zod), used by the agent's YAML loader and by the pull form (SchemaForm). Switching is push → pull
+  only: Scorpion imports an agent job and asks for the credential again. Bundled connectors only. Pull → push export is not built.
+- **Bindings per (service, indicator).** The administrator's suggestion lives on the indicator (a short list across connectors, next to
+  RIMO `kpi.measured-by`) and `init` copies it once; the provider adapts it to how the source is set up. A binding may combine sources with
+  `sum`, `min` or `max` (no `avg`, no expressions: use `exec`). All or nothing per binding and period: if one part fails, that indicator is
+  skipped for that period and the run exits non-zero. An indicator marked `additive: false` (unique users) warns when summed. This is not
+  the `aggregate` vocabulary of ADR-0043, which aggregates over time.
+- **A bound indicator is owned by the agent.** `check` warns when existing values of a bound indicator came from another `source`.
+- **Catch-up, no backfill.** Each run fills the missing values of the last _N_ complete periods (default 3, at most 12) and leaves filled
+  periods alone. History comes in once through the CSV/XLSX adapters.
+- **Cumulative metrics** (GitHub release-asset downloads, container pulls) are stored as counter readings in Scorpion and the monthly value
+  is the difference of consecutive readings, so the agent stays stateless and the pull host behaves the same. A difference that spans a gap
+  is not attributed: the months of the gap stay empty.
+
+**ADR stubs** (numbers assigned when written)
+
+- **ADR: connector contract and binding engine.** Decide the contract `{ configSchema, fetch, describe, metric kinds }`: `fetch(config,
+credentials, period)` returns values or an error per metric (an error is not a zero); `describe(selector)` returns human-readable text
+  without URLs or secrets; each metric is `periodic` or `cumulative`. Decide where the engine package lives (this repository or a separate
+  `scorpion-connectors` repository), how `connector-sdk` is versioned (its own semver, independent of the product version, major bumps rare),
+  the tiers and the promotion rule, the `exec` line format, and the YAML schema of the agent. Options to record: per-language generated
+  clients, a transpiled client (Fable-style), a CLI with a shared engine (chosen).
+- **ADR: service accounts.** A non-human actor owned by a provider, managed by its provider managers. It holds PATs with the existing
+  mechanics (prefix, hash, scopes) and a required expiry (at most 12 months; mails to the provider managers 30 and 7 days before, to the
+  instance administrators when the provider has no active manager). It has an editable service list; adding a service is an audited action
+  and only services of the owning provider are allowed; a deleted service or one moved to another provider drops off automatically. No
+  roles: a fixed allow-list of scopes (measurement read and write, the reads `check` needs); never an identity or authz scope; no web
+  sign-in. `ctx.authz.require` intersects the account's service list with the resource. A write for a service outside the list answers 403
+  with its own problem type. Personal PATs stay as they are. ASVS scope: V6, V7, V8 (`core.identity`, `core.authz`). Prerequisite for
+  shipping the agent, so that providers are not taught to put personal tokens on servers.
+- **ADR: notes and recipes on measurements.** Notes: written by a person about one value (service, indicator, period), plain text with a
+  length limit, in their own table so that an upsert never removes them; editable and deletable by the author and the provider managers,
+  each change in `core.audit`; visibility `internal` (default: the provider's members and managers, and holders of a permission such as
+  `kpi.ingestion.note.read-internal`) or `shared` (every signed-in user and v1), with a confirmation when made shared. v1 carries shared
+  notes only, as an additive change. Recipes: generated by the engine from the binding and `describe()` (connector and agent versions
+  included), linked to the run, so a series' method history is derived from `run_id` and needs no "valid from" date. Every write path gets
+  one: form and file submissions record "entered manually" or "imported from file", and a provider may write one by hand for a manual
+  indicator. Recipes are visible wherever the values are. Decide whether `runId` becomes required in `upsertBatch()` or a row without a
+  run means "entered manually".
+- **ADR: counter readings.** Storage of raw cumulative readings per (service, source metric, time), the derivation of monthly values from
+  consecutive readings, the gap rule above, how a counter reset (a deleted release, a recreated repository) is detected and reported, and
+  how a binding that sums a periodic and a cumulative source behaves.
+
+**Next step:** a throwaway spike before the ADRs. Implement the contract and the engine with the two hardest cases, two Matomo instances
+summed (Scorpion's own visits) and GitHub release-asset downloads as counter readings, and run them in a minimal agent and a minimal pull
+wrapper. If the contract holds, write the ADRs and a plan.
+
+**Parked**
+
+- A small Python helper for `exec` sources (a measurement type and `emit()`), if contributors turn out to be mostly Python users.
+- Recipe and note markers on the analytics trend graph.
+- Re-submitting the last filled period to pick up late corrections at the source.
+- Notes on a series (from a period on) written by people, beyond the generated recipes.
+- Generated API clients for other languages from the v1 OpenAPI document (nearly free; a recipe in the docs would do).
+- A template repository or `npm create scorpion-connector` for contributors.
+
+## KPI breakdowns: downloads per channel and version (brainstorm, 2026-11-27)
+
+A service provider asked for "subservices" to report downloads per version and see how fast a new version is taken up, with the
+service's total as the sum. The brainstorm reframed this as a **breakdown of one measurement**, not a subservice: a version needs a label
+and a release date, not a description, members or a KPI set of its own. Downloads come from several channels (GitHub releases, PyPI,
+Docker, Bioconda, …), so a row is per channel **and** version. Not in a milestone; it needs an ADR (a new module and a new registry of
+`kpi.ingestion`) and a plan first. A GitHub Discussion asks the community for feedback.
+
+**Shape agreed in the brainstorm**
+
+- **A new optional module** (working name `kpi-breakdown`), like `bibliometrics` and `matomo`: it owns its tables (versions, breakdown
+  rows) and writes the service total through `upsertBatchAsSystem` with its own `source`. `kpii_measurement` and its
+  `(service, indicator, period)` key (defect 6), the v1 measurements, analytics and reports stay unchanged.
+- **Rows are `(service, indicator, period, channel, version)`**; `version` null means "version unknown" (a channel that reports no
+  versions, such as Docker Hub pulls per repository, still to be checked). `channel` is a `core.settings` vocabulary (rule 8).
+- **The total is derived, never entered twice.** Total = sum of the rows. Only additive indicators can have a breakdown (the
+  `additive: false` flag of the push-agent entry above).
+- **`kpi.ingestion` gains one registry**: a module claims a `(service, indicator)` from a start month. For a claimed pair a direct total
+  (form, file, `POST /api/v1/measurements`) is a 409 that points to the breakdown, and the Data Submission page shows the module's
+  breakdown editor in place of the number field, so providers keep one page and one reminder. Months before the start month keep their
+  reported totals. Turning it on breaks a provider's scripts that post that total: the switch must warn.
+- **One owner per channel.** The GitHub sync owns the `github` rows (release-asset downloads as counter readings, see "ADR: counter
+  readings" above; a gap stays unattributed); providers own the other channels. The API refuses rows of a channel an adapter owns. Whether
+  the GitHub source is this module's own job or a connector of the push-agent engine that returns values per version is open.
+- **Versions belong to the service**, with an optional release date: created by the sync, by a submission (label normalised, `v2.1.0` =
+  `2.1.0`, listed as created) or by hand; mergeable and archivable on the page.
+- **API** (additive to v1): `POST /api/v1/breakdowns?service=…` with items `{ kpi, date, channel, version, value }`, all or nothing, 422s
+  naming the path, the scoped submit check and a scope of its own. **Upsert per row** by default; `?replace=channel` makes the batch the
+  whole picture of each `(indicator, month, channel)` it names; `DELETE /api/v1/breakdowns/{id}` scoped to the service. The answer
+  returns the derived totals. `GET /api/v1/breakdowns` (envelope, sorted by month, indicator, channel, version, id) and
+  `GET`/`POST /api/v1/versions?service=…`.
+- **Uptake chart**: share per version over time (100 % stacked), grouped by major or minor version (each release for labels that are not
+  semver), and a view aligned on the release date; it names the channels it covers.
+
+**Riskiest assumption:** that the channels report per version. If Docker Hub and PyPI do not (without BigQuery), most rows are "version
+unknown" and the uptake chart shows GitHub alone.
+
+**Next step:** one month of the requesting provider's real numbers per channel, and a check of what the GitHub, PyPI, Docker Hub and
+Anaconda APIs return per version; then the ADR.
+
+**Parked:** real subservices (components with their own description and KPI set); other dimensions (country, institution, platform);
+breakdowns of non-additive indicators; merging versions through the API.

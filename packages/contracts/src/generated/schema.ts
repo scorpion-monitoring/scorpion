@@ -13061,7 +13061,13 @@ export interface paths {
                                     value: string;
                                     valueNumber: number | null;
                                 } | null;
+                                /** @description Another module fills this indicator in for the service (such as the Bibliographic KPIs of a service opted in to citation retrieval): a submission of it is refused with a 422, and deleting the month keeps its value. */
+                                locked: boolean;
                             }[];
+                            /** @description How many values the service has for the month, of every indicator (a dropped one included): what a delete of the month deletes. */
+                            storedCount: number;
+                            /** @description The caller may delete the month (`kpi.ingestion.measurement.delete-month` on the service, signed in and not with a token). */
+                            canDeleteMonth: boolean;
                         };
                     };
                 };
@@ -13113,6 +13119,98 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/kpi/ingestion/services/{serviceId}/months/{period}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete every value of one month of a service
+         * @description Deletes the values of every indicator of the service for the month (`YYYY-MM`), those of an indicator the service has since dropped included, and answers how many. Needs `kpi.ingestion.measurement.delete-month` on the service (Admin, or an approved manager of its provider) and a signed-in person; a request with an access token is 403. A month with no value answers `deleted: 0`. 404 for a service that does not exist, 422 for a bad or future month. The deleted values are kept in the audit trail. Cannot be undone.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                    /** @description The month: `YYYY-MM`. */
+                    period: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The month is deleted. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The month that was deleted: its last day, `YYYY-MM-DD`. */
+                            period: string;
+                            /** @description How many values were deleted, of every indicator; 0 for a month that had none. */
+                            deleted: number;
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -14783,6 +14881,811 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bibliometrics/services/{serviceId}/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The publications of a service
+         * @description The publications of a service with their metadata and citation counts, and the citation total of the service, newest first (by the date they were issued; unknown dates last), then by id. 5 per page by default, at most 50; pages count from 0.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page number, counted from 0. */
+                    page?: string;
+                    /** @description Items per page, 1 to 50. */
+                    pageSize?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of publications. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            metadata: {
+                                currentPage: number;
+                                pageSize: number;
+                                totalCount: number;
+                                totalPages: number;
+                            };
+                            result: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                serviceId: string;
+                                /** @description Normalised: lower case, without a `https://doi.org/` or `doi:` prefix. */
+                                doi: string;
+                                /** Format: uuid */
+                                addedBy: string | null;
+                                /** Format: date-time */
+                                addedAt: string;
+                                /** @description `null` until the DOI is looked up (lookups are turned off). */
+                                metadata: {
+                                    /**
+                                     * @description `ok`: the registration agency answered. `not-found`: doi.org does not know the DOI. `failed`: the lookup did not work and is tried again later.
+                                     * @enum {string}
+                                     */
+                                    status: "ok" | "not-found" | "failed";
+                                    /** @description At most 1000 characters; set when `status` is `ok`. */
+                                    title: string | null;
+                                    /** @description Display names, at most 100. */
+                                    authors: string[];
+                                    /** @description `2020`, `2020-09` or `2020-09-16`: as precise as the agency knows it. */
+                                    issued: string | null;
+                                    /** @description The journal, or the repository (such as Zenodo). */
+                                    container: string | null;
+                                    /** @description The CSL type: `journal-article`, `software`, `dataset`, ... */
+                                    type: string | null;
+                                    /** Format: date-time */
+                                    resolvedAt: string;
+                                } | null;
+                                /** @description The latest citation count of the citation source. `null` while it is unknown: not asked yet, not found by the source, or the request failed. Never a 0 that was not counted. */
+                                citedByCount: number | null;
+                                /**
+                                 * Format: date-time
+                                 * @description When `citedByCount` was taken; `null` with it.
+                                 */
+                                citationsAsOf: string | null;
+                                /** @description The month (`2020-09`) or day (`2020-09-16`) a member of the provider gave; it wins over `metadata.issued`. `null` until one is given. */
+                                issued: string | null;
+                                /** @description Whether the date that counts (`issued`, else `metadata.issued`) names a month. The Publications KPI needs one for every publication. */
+                                monthKnown: boolean;
+                            }[];
+                            /** @description The citations of the whole service (all pages): "312 citations, 4 of 5 found". */
+                            citations: {
+                                /** @description The id of the citation source the counts come from (`openalex`). */
+                                source: string | null;
+                                /** @description The name of that source (`OpenAlex`), for "not found in OpenAlex". */
+                                sourceLabel: string | null;
+                                /** @description The sum of the known counts of the service; `null` when no publication has one. */
+                                total: number | null;
+                                /** @description How many publications have a count. */
+                                found: number;
+                                /** @description How many publications the service lists. */
+                                of: number;
+                            };
+                            /** @description How many publications of the service (all pages) have no date precise to the month; a member of the provider is asked to give it. */
+                            undated: number;
+                            /** @description Whether the caller may add and remove publications of this service and check its citations now (`bibliometrics.publication.write` on the service). */
+                            canEdit: boolean;
+                            /** @description The provider's opt-in to citation retrieval for this service. */
+                            retrieval: {
+                                /** @description Whether the provider allows citation retrieval for this service: only then does the monthly refresh (and "check now") ask a citation source for its DOIs and write its Bibliographic KPIs. `false` until a manager of the provider opts in. */
+                                optedIn: boolean;
+                                /**
+                                 * Format: date-time
+                                 * @description When it was last changed; `null` while nobody has changed it.
+                                 */
+                                changedAt: string | null;
+                                /** @description Whether the caller may opt the service in or out (`bibliometrics.retrieval.manage` on the service: Admin, or a manager of its provider). */
+                                canChange: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Add a publication to a service
+         * @description Adds a publication by DOI (`10.1234/abc`, also with a `https://doi.org/` or `doi:` prefix) and looks up its title, authors and date before answering. A failed lookup keeps the publication with `failed` metadata. Needs `bibliometrics.publication.write` on the service: Admin, or a member of its provider.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The DOI, with or without a `https://doi.org/` or `doi:` prefix. */
+                        doi: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The publication. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            serviceId: string;
+                            /** @description Normalised: lower case, without a `https://doi.org/` or `doi:` prefix. */
+                            doi: string;
+                            /** Format: uuid */
+                            addedBy: string | null;
+                            /** Format: date-time */
+                            addedAt: string;
+                            /** @description `null` until the DOI is looked up (lookups are turned off). */
+                            metadata: {
+                                /**
+                                 * @description `ok`: the registration agency answered. `not-found`: doi.org does not know the DOI. `failed`: the lookup did not work and is tried again later.
+                                 * @enum {string}
+                                 */
+                                status: "ok" | "not-found" | "failed";
+                                /** @description At most 1000 characters; set when `status` is `ok`. */
+                                title: string | null;
+                                /** @description Display names, at most 100. */
+                                authors: string[];
+                                /** @description `2020`, `2020-09` or `2020-09-16`: as precise as the agency knows it. */
+                                issued: string | null;
+                                /** @description The journal, or the repository (such as Zenodo). */
+                                container: string | null;
+                                /** @description The CSL type: `journal-article`, `software`, `dataset`, ... */
+                                type: string | null;
+                                /** Format: date-time */
+                                resolvedAt: string;
+                            } | null;
+                            /** @description The latest citation count of the citation source. `null` while it is unknown: not asked yet, not found by the source, or the request failed. Never a 0 that was not counted. */
+                            citedByCount: number | null;
+                            /**
+                             * Format: date-time
+                             * @description When `citedByCount` was taken; `null` with it.
+                             */
+                            citationsAsOf: string | null;
+                            /** @description The month (`2020-09`) or day (`2020-09-16`) a member of the provider gave; it wins over `metadata.issued`. `null` until one is given. */
+                            issued: string | null;
+                            /** @description Whether the date that counts (`issued`, else `metadata.issued`) names a month. The Publications KPI needs one for every publication. */
+                            monthKnown: boolean;
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The service lists this DOI already. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bibliometrics/services/{serviceId}/publications/{publicationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a publication of a service
+         * @description Removes a publication of this service by its id. A publication of another service is a 404 and is not touched. Needs `bibliometrics.publication.write` on the service.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                    /** @description The id of the publication. */
+                    publicationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The publication is removed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service, or the service has no such publication. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Give the date a publication was issued
+         * @description Sets the month (`2020-09`) or day (`2020-09-16`) a publication of this service was issued, which then wins over the date of the registration agency, or takes it back with `null`. Not before 1900 and not after the current month. Needs `bibliometrics.publication.write` on the service: Admin, or a member of its provider.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                    /** @description The id of the publication. */
+                    publicationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description `2020-09`, `2020-09-16`, or `null` to use the agency date again. */
+                        issued: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description The publication. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            serviceId: string;
+                            /** @description Normalised: lower case, without a `https://doi.org/` or `doi:` prefix. */
+                            doi: string;
+                            /** Format: uuid */
+                            addedBy: string | null;
+                            /** Format: date-time */
+                            addedAt: string;
+                            /** @description `null` until the DOI is looked up (lookups are turned off). */
+                            metadata: {
+                                /**
+                                 * @description `ok`: the registration agency answered. `not-found`: doi.org does not know the DOI. `failed`: the lookup did not work and is tried again later.
+                                 * @enum {string}
+                                 */
+                                status: "ok" | "not-found" | "failed";
+                                /** @description At most 1000 characters; set when `status` is `ok`. */
+                                title: string | null;
+                                /** @description Display names, at most 100. */
+                                authors: string[];
+                                /** @description `2020`, `2020-09` or `2020-09-16`: as precise as the agency knows it. */
+                                issued: string | null;
+                                /** @description The journal, or the repository (such as Zenodo). */
+                                container: string | null;
+                                /** @description The CSL type: `journal-article`, `software`, `dataset`, ... */
+                                type: string | null;
+                                /** Format: date-time */
+                                resolvedAt: string;
+                            } | null;
+                            /** @description The latest citation count of the citation source. `null` while it is unknown: not asked yet, not found by the source, or the request failed. Never a 0 that was not counted. */
+                            citedByCount: number | null;
+                            /**
+                             * Format: date-time
+                             * @description When `citedByCount` was taken; `null` with it.
+                             */
+                            citationsAsOf: string | null;
+                            /** @description The month (`2020-09`) or day (`2020-09-16`) a member of the provider gave; it wins over `metadata.issued`. `null` until one is given. */
+                            issued: string | null;
+                            /** @description Whether the date that counts (`issued`, else `metadata.issued`) names a month. The Publications KPI needs one for every publication. */
+                            monthKnown: boolean;
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service, or the service has no such publication. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/bibliometrics/services/{serviceId}/publications/{publicationId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The citation history of a publication
+         * @description The citation counts of a publication of this service over time: at most one point per source and month (the latest count of that month), the last 120, oldest first. A publication of another service is a 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                    /** @description The id of the publication. */
+                    publicationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The history. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            publicationId: string;
+                            doi: string;
+                            /** @description Oldest first; at most one point per source and month (the latest count of that month), the last 120. A month with no count (not found, failed) has no point. */
+                            points: {
+                                /** @description The id of the citation source. */
+                                source: string;
+                                /**
+                                 * Format: date
+                                 * @description The UTC day of the count: the latest count of its month.
+                                 */
+                                day: string;
+                                citedByCount: number;
+                                /** Format: date-time */
+                                takenAt: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service, or the service has no such publication. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bibliometrics/services/{serviceId}/retrieval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Allow or stop citation retrieval for a service
+         * @description Opts the service in (`true`) or out (`false`) of citation retrieval. Only an opted-in service's DOIs are sent to a citation source, by the monthly refresh and by "check now", and only for it are the Bibliographic KPIs written; the publications and the counts already stored stay either way. Setting the state the service has already changes nothing. Needs `bibliometrics.retrieval.manage` on the service: Admin, or a manager of its provider.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description `true` to allow citation retrieval, `false` to stop it. */
+                        optedIn: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The state now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Whether the provider allows citation retrieval for this service: only then does the monthly refresh (and "check now") ask a citation source for its DOIs and write its Bibliographic KPIs. `false` until a manager of the provider opts in. */
+                            optedIn: boolean;
+                            /**
+                             * Format: date-time
+                             * @description When it was last changed; `null` while nobody has changed it.
+                             */
+                            changedAt: string | null;
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bibliometrics/services/{serviceId}/citations/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the citations of a service now
+         * @description Queues a citation refresh of this service's publications and answers at once with the runs. Refused for 10 minutes after the last one of the service (429 with `Retry-After`), so the instance's daily budget at the citation source is not spent by hand. Only for a service whose provider has opted in (409 otherwise). Needs `bibliometrics.publication.write` on the service: Admin, or a member of its provider.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The refresh is queued. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description One run per citation source that is on (usually one, OpenAlex). The counts arrive when the job has run. */
+                            runIds: string[];
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Citation lookups are turned off on this instance, or the provider has not opted this service in. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The citations of this service were checked less than ten minutes ago. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

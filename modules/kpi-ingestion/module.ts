@@ -23,8 +23,15 @@ import {
 } from './service/adapters.ts';
 import { createDemoSeed, type IngestionDemoDeps } from './service/demo-seed.ts';
 import { createIngestionService, type IngestionService } from './service/ingestion.ts';
+import {
+  INDICATOR_LOCK_REGISTRY,
+  indicatorLockEntrySchema,
+  lockedIndicators,
+  type IndicatorLockEntry,
+} from './service/locks.ts';
 import { createMeasurementsService, type MeasurementsService } from './service/measurements.ts';
 import {
+  PERMISSION_DELETE_MONTH,
   PERMISSION_INGEST,
   PERMISSION_MEASUREMENT_READ,
   PERMISSION_SUBMIT,
@@ -36,7 +43,7 @@ import { createReadsService, type ReadsService } from './service/reads.ts';
 import { createReminderService, REMINDER_JOB, type ReminderService } from './service/reminder.ts';
 import { settingsSchema } from './settings-schema.ts';
 import { TEMPLATES } from './templates/reporting-reminder.ts';
-import { submitPolicy } from './service/policy.ts';
+import { servicePolicy } from './service/policy.ts';
 import { INGESTION_NAV, INGESTION_ROUTES } from './ui/routes.ts';
 
 export { settingsSchema, type IngestionSettings } from './settings-schema.ts';
@@ -50,6 +57,8 @@ export type {
   SeriesQuery,
 } from './service/reads.ts';
 export type {
+  DeleteMonthInput,
+  DeleteMonthResult,
   MeasurementInput,
   MeasurementsService,
   RowResult,
@@ -60,7 +69,7 @@ export type {
 
 /** What the module registers as its service. */
 export interface KpiIngestionService {
-  /** The measurements of a service: the one write path, `upsertBatch`. */
+  /** The measurements of a service: the one write path, `upsertBatch`, and the one delete, `deleteMonth`. */
   measurements: MeasurementsService;
   /** Preview, dry run and commit of a file or a form, the runs and the import templates (sprint 3). */
   ingestion: IngestionService;
@@ -99,6 +108,18 @@ export const measurementRecordedSchema = z.strictObject({
   actorId: z.uuid().nullable(),
 });
 
+/**
+ * The event of a deleted month (ADR-0041 "Amended: deleting a month"): the service, the month (its last day), how many values went and
+ * who deleted them. Ids, a month and a count, never a value and never a name (a test walks this schema); the values are in the audit
+ * trail. Emitted only when something was deleted.
+ */
+export const measurementDeletedSchema = z.strictObject({
+  serviceId: z.uuid(),
+  period: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  count: z.number().int().min(1),
+  actorId: z.uuid().nullable(),
+});
+
 /** Builds the manifest. The default export is the one a profile uses. */
 export function createKpiIngestionModule(options: KpiIngestionOptions = {}) {
   // The policy and the usage count are contributions made before the module starts; they reach the registry of
@@ -107,6 +128,7 @@ export function createKpiIngestionModule(options: KpiIngestionOptions = {}) {
   // What the demo seed calls, set when the services are built.
   let demoParts: IngestionDemoDeps | undefined;
   let isProviderMember: ServicesPublic['isProviderMemberAsSystem'] | undefined;
+  let isProviderManager: ServicesPublic['isProviderManagerAsSystem'] | undefined;
   let reminder: ReminderService | undefined;
   const need = <T>(value: T | undefined): T => {
     if (value === undefined) throw new Error('kpi.ingestion: asked before start');
@@ -146,9 +168,14 @@ export function createKpiIngestionModule(options: KpiIngestionOptions = {}) {
         description:
           'Record measurements (`POST /api/v1/measurements`) through the public API, with a token that holds this scope; its owner must also be allowed to submit for the service (`kpi.ingestion.measurement.submit`, which this scope implies for the write)',
       },
+      [PERMISSION_DELETE_MONTH]: {
+        scope: RESOURCE_SERVICE,
+        description:
+          'Delete every measurement of one service in one month on the Data Submission page (Admin, and the approved managers of the service provider through the policy of this module); never through the public API or with an access token',
+      },
       [PERMISSION_INGEST]: {
         description:
-          'Preview and record a file or a form on the signed-in pages (the Data Submission page); the service also checks `kpi.ingestion.measurement.submit` on the service',
+          'Preview and record a file or a form, and delete a month, on the signed-in pages (the Data Submission page); the service also checks `kpi.ingestion.measurement.submit`, or for a delete `kpi.ingestion.measurement.delete-month`, on the service',
       },
       [PERMISSION_MEASUREMENT_READ]: {
         description:
@@ -162,10 +189,18 @@ export function createKpiIngestionModule(options: KpiIngestionOptions = {}) {
     migrations: new URL('./migrations', import.meta.url),
 
     // Another module adds a way to give values (a REST pull, Matomo) by contributing an entry; nothing here branches on an id.
-    registries: { [ADAPTER_REGISTRY]: adapterEntrySchema },
+    registries: {
+      [ADAPTER_REGISTRY]: adapterEntrySchema,
+      // Indicators another module fills in for a service (`bibliometrics`: the Bibliographic KPIs of an opted-in service), which
+      // no person may enter by hand. The writes, the month grid, the template and the delete of a month ask it.
+      [INDICATOR_LOCK_REGISTRY]: indicatorLockEntrySchema,
+    },
 
     events: {
-      emits: { 'measurement.recorded@1': measurementRecordedSchema },
+      emits: {
+        'measurement.recorded@1': measurementRecordedSchema,
+        'measurement.deleted@1': measurementDeletedSchema,
+      },
     },
 
     jobs: [
@@ -203,10 +238,13 @@ export function createKpiIngestionModule(options: KpiIngestionOptions = {}) {
           ],
         },
       ],
-      // Approved members of the service's provider may submit for it; the question is asked of registry.services at every call.
+      // Approved members of the service's provider may submit for it, and its approved managers may delete a month; each question is
+      // asked of registry.services at every call.
       'authz.resourcePolicy': [
-        submitPolicy({
+        servicePolicy({
           isProviderMember: () => (userId, serviceId) => need(isProviderMember)(userId, serviceId),
+          isProviderManager: () => (userId, serviceId) =>
+            need(isProviderManager)(userId, serviceId),
         }),
       ],
       // The Data Submission page and its link; entries for registries of core.ui-shell, an optional peer.
@@ -242,11 +280,15 @@ export function createKpiIngestionModule(options: KpiIngestionOptions = {}) {
     services: (ctx) => {
       database = ctx.db;
       isProviderMember = ctx.deps['registry.services'].isProviderMemberAsSystem;
+      isProviderManager = ctx.deps['registry.services'].isProviderManagerAsSystem;
       const common = {
         authz: ctx.deps['core.authz'],
         services: ctx.deps['registry.services'],
         kpi: ctx.deps['kpi.framework'],
         clock: options.clock ?? (() => new Date()),
+        locked: lockedIndicators(
+          () => ctx.registry(INDICATOR_LOCK_REGISTRY) as IndicatorLockEntry[],
+        ),
       };
       const measurements = createMeasurementsService(ctx, common);
       // Two entries with one id stop the start, here and not at the first upload.
@@ -276,7 +318,7 @@ export function createKpiIngestionModule(options: KpiIngestionOptions = {}) {
     routes: (r) => {
       const service = r.service<KpiIngestionService>();
       registerV1Routes(r, service.reads, service.measurements);
-      registerRoutes(r, service.reads);
+      registerRoutes(r, service.reads, service.measurements);
       registerIngestionRoutes(r, service.ingestion);
     },
   });

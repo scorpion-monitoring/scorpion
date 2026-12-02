@@ -22,6 +22,7 @@ const row = (id: string, necessity: string, extra: Partial<GridRow> = {}): GridR
   min: null,
   max: null,
   measurement: null,
+  locked: false,
   ...extra,
 });
 const stored = (value: string): GridRow['measurement'] => ({ id: 'm', value, valueNumber: null });
@@ -264,6 +265,20 @@ describe('the state of the form', () => {
     ['only padding differs', { a: ' 5 ', b: ' ', c: '01-30-00' }, false],
   ])('is dirty when the form differs from what is stored: %s', (_, values, dirty) => {
     expect(isDirty(rows, values)).toBe(dirty);
+  });
+});
+
+describe('a locked row (filled in by another module)', () => {
+  const rows = [
+    row('a', 'mandatory', { locked: true, measurement: stored('12') }),
+    row('b', 'mandatory'),
+  ];
+  it('is never required, edited or sent, even from a draft kept from before the lock', () => {
+    expect(initialValues(rows)).toEqual({ b: '' });
+    expect(missingMandatory(rows, { b: '' }).map((r) => r.indicatorId)).toEqual(['b']);
+    expect(missingMandatory(rows, { b: '3' })).toEqual([]);
+    expect(isDirty(rows, { a: '99', b: '' })).toBe(false);
+    expect(valuesPayload({ a: '99', b: '3' }, rows)).toEqual({ b: '3' });
   });
 });
 

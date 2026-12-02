@@ -6,8 +6,8 @@ const files = readdirSync(import.meta.dirname).filter(
 );
 
 describe('profiles', () => {
-  it('has the profiles from the architecture (ADR-0030, ADR-0032)', () => {
-    expect(files.sort()).toEqual(['core-only.ts', 'full.ts', 'registry.ts']);
+  it('has the profiles from the architecture (ADR-0030, ADR-0032, ADR-0058)', () => {
+    expect(files.sort()).toEqual(['core-only.ts', 'denbi.ts', 'full.ts', 'nfdi.ts', 'registry.ts']);
   });
 
   it.each(files)('%s exports a profile named after its file', async (file) => {
@@ -48,4 +48,18 @@ describe('kpi.analytics', () => {
     expect(await modulesOf('registry')).not.toContain('kpi.analytics');
     expect(await modulesOf('core-only')).not.toContain('kpi.analytics');
   });
+});
+
+describe('the denbi and nfdi profiles (ADR-0058)', () => {
+  const modulesOf = async (name: string) =>
+    ((await import(`./${name}.ts`)) as { default: { modules: string[] } }).default.modules;
+
+  it.each(['denbi', 'nfdi'])(
+    '%s is every module of full but bibliometrics, in the same order',
+    async (name) => {
+      const full = await modulesOf('full');
+      expect(full).toContain('bibliometrics');
+      expect(await modulesOf(name)).toEqual(full.filter((id) => id !== 'bibliometrics'));
+    },
+  );
 });

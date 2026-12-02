@@ -1,5 +1,77 @@
 # Changelog
 
+## 0.19.0
+
+### Minor Changes
+
+- c506f49: Two new deployment profiles, `denbi` and `nfdi`: every module of `full` except `bibliometrics` (publications and citations). CI now builds and publishes the images of `full`, `core-only`, `denbi` and `nfdi` (`dev-<profile>`, `<x.y.z>-<profile>`); the `registry` image is no longer published, but `pnpm build --profile registry` still builds it.
+- 65b978e: Managers of a service provider can now delete one month of a service's KPI values on the Data Submission page (profile `full`), for
+  example values that were entered for the wrong month. **Delete this month** appears only for administrators and the approved managers
+  of the service's provider, and only when the month has values; a dialog names the service, the month and the number of values before
+  anything is deleted, and the delete cannot be undone. Plain members of the provider can still report but not delete.
+
+  Every value of the deleted month is kept in the audit log (action `kpi.ingestion.measurement.month-deleted`, one or more entries per
+  delete), so an operator can restore a month by hand. A deleted month is not mailed again by the reporting reminder.
+
+  For API users: the new internal route `DELETE /api/internal/kpi/ingestion/services/{serviceId}/months/{period}` needs the new permission
+  `kpi.ingestion.measurement.delete-month` on the service and a signed-in session; access tokens are refused. The internal grid read
+  `GET /kpi/measurements` adds `storedCount` and `canDeleteMonth`. The public API v1 is unchanged: there is no `DELETE /api/v1/measurements`.
+
+- cfb6247: `bibliometrics` now fetches citation counts and keeps their history. Every Monday at 04:00 UTC the job `bibliometrics.citations.refresh` asks OpenAlex for the number of citations of every DOI the instance lists. Each DOI is asked once, however many services list it. The job also looks up the titles again where the lookup at doi.org had failed. A member of a service's provider or Admin can ask for one service at once ("check now", `POST /api/internal/bibliometrics/services/{serviceId}/citations/refresh`). It is queued for the worker and refused for ten minutes after the last time. The list of publications now gives each publication's `citedByCount` and `citationsAsOf`, and the service's total with how many publications it covers ("312 citations, 4 of 5 found"). The new `GET …/publications/{publicationId}/history` gives a publication's counts over time. The web app does not show any of this yet, and public API v1 is unchanged.
+
+  **"Not found" is not zero.** `citedByCount` is `null` in any of these cases:
+
+  - OpenAlex does not know a DOI;
+  - the request for its batch failed;
+  - lookups are turned off.
+
+  A total counts only the known values. OpenAlex knows most journal articles, and Zenodo software and datasets too: the refresh asks OpenAlex's full corpus.
+
+  Operators:
+
+  - **Outbound requests.** The worker now makes weekly HTTPS requests to `api.openalex.org`: one request per 100 DOIs, so a few requests a week for most instances. It sends no mail address and no other data than the DOIs. Turning the setting `enabled` of `bibliometrics` off stops them, as it stops the lookups at doi.org.
+  - **The OpenAlex key is optional.** Without a key the instance shares OpenAlex's small free daily budget with everything else on its IP address (about 1,000 requests a day). A free key from openalex.org raises it tenfold. Store it with `pnpm scorpion set-secret bibliometrics.openalex-api-key`. It is sent only in the `Authorization` header and never logged. A key that OpenAlex refuses makes the run record `key-refused` instead of counts.
+  - **The setting `openalex.mailto` is removed.** It was added in the previous change and was never used; OpenAlex no longer asks for an address.
+  - **Database and demo data.** The migration adds the tables `biblio_citation_run` and `biblio_citation_snapshot`. `pnpm scorpion seed --demo` adds two fictional citation counts to each demo publication.
+
+- 4eb438b: Citations are now collected on the 1st of each month and written as the KPI value of the month that just ended. 'Check citations now' no longer writes KPI values. The citation history of a publication shows one point per month.
+
+  The job `bibliometrics.citations.refresh` now runs at 04:00 UTC on the 1st (`0 4 1 * *`) instead of every Monday. It writes the Bibliographic KPIs for the previous month, so the run on 1 January writes December. The run on 1 January 2027 replaces the partial December value that the last weekly run (1 December 2026) wrote, so no migration is needed. `GET …/publications/{publicationId}/history` returns the latest count per source and month, at most 120 points; the response shape is unchanged and stored snapshots are kept. Public API v1 is unchanged.
+
+  **Citation lookups now need the provider's opt-in, per service.** After an administrator turns lookups on, a manager of a service's provider (or an administrator) must also allow them on the service page ("Citation lookups"). Every service starts opted out, including services that already list publications, so after this update no citations are collected until a provider opts in; counts already stored stay visible. Without the opt-in a service's DOIs are not sent to OpenAlex, "Check citations now" is refused (409), and no Bibliographic KPI is written for it. New: the permission `bibliometrics.retrieval.manage` (scoped to the service; managers of the provider hold it), `PUT /api/internal/bibliometrics/services/{serviceId}/retrieval`, a `retrieval` field in the publication list, and the audit entries `bibliometrics.retrieval.opted-in` and `bibliometrics.retrieval.opted-out`.
+
+  **The Bibliographic KPIs of an opted-in service are locked against manual submissions.** While a service is opted in and lookups are on, its citations and publications indicators are filled in only by the monthly refresh: the Data Submission form shows them read-only, a CSV/XLSX file, an internal call or `POST /api/v1/measurements` that gives one is refused with a 422 naming the row, the import template has no column for them, and deleting a month keeps their values. The month grid (`GET /api/internal/kpi/measurements`) has a new field `locked`. Other modules can lock indicators the same way through the new registry `kpi.indicatorLock` of `kpi.ingestion`.
+
+  **Failed citation lookups are caught up.** The job now also runs on days 2 to 7 of the month (`0 4 1-7 * *`); those runs only retry the services whose citations value for the month that just ended could not be taken. A publication OpenAlex does not know no longer stops the citations KPI of its service: it is left out of the total. If a month still has no value after the 7th, a member of the provider can enter that month by hand on the Data Submission page; the following months take it into account. The job report has a new count, `citationsSkippedNotCountable`.
+
+- 080d8e4: The service page has a section **Publications** (profile `full`). Signed-in people see the publications of a service with title,
+  authors, date, journal or repository, the citation count from OpenAlex with its date (or "not found in OpenAlex"), the total
+  ("312 citations, 4 of 5 publications found") and a small citation history per publication. Administrators and the approved members of
+  the service's provider can add a publication by DOI, remove one, and check its citations now (once every ten minutes per service).
+
+  The weekly citation refresh can now fill two **Bibliographic KPIs**, both off by default and written so that the Trend widget, which adds
+  the months up, shows totals: **new citations per month** (the service's citation total minus what earlier months hold; the whole total
+  the first time; negative when the total fell) and **publications per month** (how many were issued in each month, from the first
+  publication to now). To turn them on, create numeric indicators in the thematic category Bibliographic (the citations one without a
+  minimum of 0), add them to the KPI sets of the services that should report them, and choose them under Administration → Settings →
+  Publications and citations → Citations KPI and Publications KPI. A service is skipped, and counted in the job's report, when one of its
+  publications has no count from that refresh (citations), when one has no known month of publication (publications), or when its KPIs do
+  not include the indicator. Members of the provider give a missing month with "Set the month" on the service page, and may correct any
+  date there. A save that names an indicator that is not numeric or not in Bibliographic, or the same indicator for both, is refused with
+  a 422.
+
+  The internal list of publications (`GET /api/internal/bibliometrics/services/{serviceId}/publications`) also answers `canEdit`, `undated`,
+  `citations.sourceLabel` and per row `issued` and `monthKnown`; `PATCH .../publications/{publicationId}` gives the date of a publication. Public API v1 is unchanged.
+
+- 68ad56c: New module `bibliometrics` in the `full` profile: the publications of a service, by DOI. A signed-in person can list the publications of any service; Admin and the approved members of the service's provider can add and remove them (the new scoped permission `bibliometrics.publication.write`). Adding a publication looks up its title, authors, date and journal or repository at doi.org (Crossref and DataCite, Zenodo DOIs included); if the lookup fails, the publication is kept and its title shows as not yet known. The internal API is `GET`, `POST /api/internal/bibliometrics/services/{serviceId}/publications` and `DELETE …/publications/{publicationId}`; the web app does not show publications yet, and public API v1 is unchanged.
+
+  Operators: the instance now makes outbound HTTPS requests to doi.org and the registration agency it redirects to (api.crossref.org, data.crosscite.org) when a publication is added. Turn the setting `enabled` of `bibliometrics` off at `/admin/settings/bibliometrics` to stop them. The module's migration adds two tables, `biblio_publication` and `biblio_doi_metadata`; `pnpm scorpion seed --demo` adds three fictional publications.
+
+### Patch Changes
+
+- 1aec842: On the service page's **Publications** section, a publication's citation count no longer wraps or squeezes the title on narrow
+  screens: on a phone it sits below the publication's details, and from tablet width up it stays on the right.
+
 ## 0.18.0
 
 ### Minor Changes

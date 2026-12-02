@@ -677,14 +677,18 @@ const MEASUREMENT_ANSWERS: Record<string, readonly string[]> = {
   'GET /measurements': MEASUREMENT_ROW,
 };
 const SUBMITTED = ['inserted', 'unchanged', 'updated'];
+// `storedCount` and `canDeleteMonth` sit next to the envelope: a count and a yes or no for the caller (ADR-0041 "Amended: deleting a month").
 const GRID_ROW = [
+  'canDeleteMonth',
   'id',
   'indicatorId',
+  'locked',
   'max',
   'measurement',
   'min',
   'name',
   'necessity',
+  'storedCount',
   'unit',
   'value',
   'valueNumber',

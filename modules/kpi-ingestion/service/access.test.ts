@@ -8,8 +8,8 @@ import { makeMembership, makeService } from '@scorpion/testing';
 import { describe, expect, it } from 'vitest';
 import { useKpi } from '../test/harness.ts';
 import { count, ingestionWorld, payloads, rejection, stored } from '../test/world.ts';
-import { PERMISSION_SUBMIT } from './permissions.ts';
-import { submitPolicy } from './policy.ts';
+import { PERMISSION_DELETE_MONTH, PERMISSION_SUBMIT } from './permissions.ts';
+import { servicePolicy } from './policy.ts';
 
 const h = useKpi();
 const world = async () => ingestionWorld(await h.start());
@@ -204,8 +204,10 @@ describe('the policy reads the provider’s membership at every call [ASVS-8.2.1
   });
 });
 
-describe('the policy of the scoped permission, on its own', () => {
-  const policy = submitPolicy({ isProviderMember: () => () => Promise.resolve(true) });
+describe('the policy of the scoped permissions, on its own', () => {
+  const yes = () => () => Promise.resolve(true);
+  const no = () => () => Promise.resolve(false);
+  const policy = servicePolicy({ isProviderMember: yes, isProviderManager: yes });
   const request = (permission: string, resource: { type: string; id?: string }) => ({
     actor: { userId: randomUUID() },
     permission,
@@ -216,11 +218,15 @@ describe('the policy of the scoped permission, on its own', () => {
     expect(policy.resourceType).toBe('service');
     const id = randomUUID();
     expect(await policy.allows(request(PERMISSION_SUBMIT, { type: 'service', id }))).toBe(true);
+    expect(await policy.allows(request(PERMISSION_DELETE_MONTH, { type: 'service', id }))).toBe(
+      true,
+    );
     for (const other of [
       'kpi.framework.service.kpis.edit',
       'registry.services.service.edit',
       'registry.services.service.edit-identity',
       'kpi.ingestion.measurement.read',
+      'kpi.ingestion.measurement.ingest',
       'kpi.ingestion.v1.write',
       '',
     ])
@@ -229,26 +235,35 @@ describe('the policy of the scoped permission, on its own', () => {
 
   it('grants nothing without a resource id, with a bad id, and asks the read only for a real id', async () => {
     const asked: string[] = [];
-    const checked = submitPolicy({
-      isProviderMember: () => (_user, service) => {
-        asked.push(service);
-        return Promise.resolve(true);
-      },
-    });
-    for (const resource of [
-      { type: 'service' },
-      { type: 'service', id: '' },
-      { type: 'service', id: 'x' },
-    ])
-      expect(await checked.allows(request(PERMISSION_SUBMIT, resource))).toBe(false);
+    const record = () => (_user: string, service: string) => {
+      asked.push(service);
+      return Promise.resolve(true);
+    };
+    const checked = servicePolicy({ isProviderMember: record, isProviderManager: record });
+    for (const permission of [PERMISSION_SUBMIT, PERMISSION_DELETE_MONTH])
+      for (const resource of [
+        { type: 'service' },
+        { type: 'service', id: '' },
+        { type: 'service', id: 'x' },
+      ])
+        expect(await checked.allows(request(permission, resource))).toBe(false);
     expect(asked).toEqual([]);
   });
 
-  it('passes the answer of the read through, yes and no', async () => {
-    const no = submitPolicy({ isProviderMember: () => () => Promise.resolve(false) });
-    expect(await no.allows(request(PERMISSION_SUBMIT, { type: 'service', id: randomUUID() }))).toBe(
+  it('asks the member question for submit and the manager question for delete-month, and passes each answer through', async () => {
+    const id = randomUUID();
+    const memberOnly = servicePolicy({ isProviderMember: yes, isProviderManager: no });
+    expect(await memberOnly.allows(request(PERMISSION_SUBMIT, { type: 'service', id }))).toBe(true);
+    expect(await memberOnly.allows(request(PERMISSION_DELETE_MONTH, { type: 'service', id }))).toBe(
       false,
     );
+    const managerOnly = servicePolicy({ isProviderMember: no, isProviderManager: yes });
+    expect(await managerOnly.allows(request(PERMISSION_SUBMIT, { type: 'service', id }))).toBe(
+      false,
+    );
+    expect(
+      await managerOnly.allows(request(PERMISSION_DELETE_MONTH, { type: 'service', id })),
+    ).toBe(true);
   });
 });
 
