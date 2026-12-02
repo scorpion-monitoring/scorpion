@@ -55,6 +55,7 @@ export const messages: UiMessages = {
       'This service has no KPIs yet, so there is nothing to report. Choose a KPI set on the service page first.',
     'submit.form.required': 'required',
     'submit.form.unit': 'Unit: {unit}',
+    'submit.form.locked': 'Filled in automatically for this service, so it cannot be entered here.',
     'submit.form.bounds.both': 'From {min} to {max}',
     'submit.form.bounds.min': 'At least {min}',
     'submit.form.bounds.max': 'At most {max}',
@@ -264,6 +265,8 @@ export const messages: UiMessages = {
       'Dieser Dienst hat noch keine KPIs, es gibt also nichts zu melden. Wählen Sie zuerst auf der Seite des Dienstes ein KPI-Set.',
     'submit.form.required': 'Pflicht',
     'submit.form.unit': 'Einheit: {unit}',
+    'submit.form.locked':
+      'Wird für diesen Dienst automatisch ausgefüllt und kann hier nicht eingegeben werden.',
     'submit.form.bounds.both': 'Von {min} bis {max}',
     'submit.form.bounds.min': 'Mindestens {min}',
     'submit.form.bounds.max': 'Höchstens {max}',

@@ -73,6 +73,20 @@ export const messages: UiMessages = {
     'biblio.check.wait.one': 'The citations were checked recently. Try again in {count} minute.',
     'biblio.check.wait.other': 'The citations were checked recently. Try again in {count} minutes.',
     'biblio.check.off': 'Citation lookups are turned off on this instance.',
+    'biblio.check.notOptedIn':
+      'Citations can be checked once the provider allows citation lookups.',
+
+    'biblio.retrieval.title': 'Citation lookups',
+    'biblio.retrieval.on':
+      'The provider allows citation lookups for this service. Its citations are collected on the 1st of each month and written to its Bibliographic KPIs.',
+    'biblio.retrieval.off':
+      'The provider has not allowed citation lookups for this service. Its citations are not collected, and no Bibliographic KPI is written for it.',
+    'biblio.retrieval.toggle': 'Allow citation lookups for this service',
+    'biblio.retrieval.hint':
+      'Only the DOIs of this service are sent to the citation source. Counts stored so far stay when you stop the lookups.',
+    'biblio.retrieval.allowed': 'Citation lookups are now allowed for this service.',
+    'biblio.retrieval.stopped': 'Citation lookups are now stopped for this service.',
+    'biblio.retrieval.forbidden': 'Only a manager of the provider can change this.',
 
     'biblio.picker.loading': 'Loading the indicators …',
     'biblio.picker.failed': 'The indicators could not be loaded.',
@@ -152,6 +166,21 @@ export const messages: UiMessages = {
     'biblio.check.wait.other':
       'Die Zitationen wurden gerade geprüft. Versuchen Sie es in {count} Minuten erneut.',
     'biblio.check.off': 'Die Abfrage von Zitationen ist auf dieser Instanz ausgeschaltet.',
+    'biblio.check.notOptedIn':
+      'Zitationen können geprüft werden, sobald der Anbieter die Abfrage von Zitationen erlaubt.',
+
+    'biblio.retrieval.title': 'Abfrage von Zitationen',
+    'biblio.retrieval.on':
+      'Der Anbieter erlaubt die Abfrage von Zitationen für diesen Dienst. Seine Zitationen werden am 1. jedes Monats abgefragt und in seine bibliographischen KPIs geschrieben.',
+    'biblio.retrieval.off':
+      'Der Anbieter hat die Abfrage von Zitationen für diesen Dienst nicht erlaubt. Seine Zitationen werden nicht abgefragt, und für ihn wird kein bibliographischer KPI geschrieben.',
+    'biblio.retrieval.toggle': 'Abfrage von Zitationen für diesen Dienst erlauben',
+    'biblio.retrieval.hint':
+      'Nur die DOIs dieses Dienstes werden an die Zitationsquelle gesendet. Bisher gespeicherte Zahlen bleiben erhalten, wenn Sie die Abfrage beenden.',
+    'biblio.retrieval.allowed': 'Die Abfrage von Zitationen ist für diesen Dienst jetzt erlaubt.',
+    'biblio.retrieval.stopped': 'Die Abfrage von Zitationen ist für diesen Dienst jetzt beendet.',
+    'biblio.retrieval.forbidden':
+      'Nur eine Managerin oder ein Manager des Anbieters kann das ändern.',
 
     'biblio.picker.loading': 'Indikatoren werden geladen …',
     'biblio.picker.failed': 'Die Indikatoren konnten nicht geladen werden.',

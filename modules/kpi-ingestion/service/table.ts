@@ -100,6 +100,8 @@ export interface Table {
 /** A KPI of the service's effective set, as the mapping needs it. */
 export interface TargetIndicator extends IndicatorChoice {
   mandatory: boolean;
+  /** Another module fills it in for this service (`kpi.indicatorLock`): never required, left out of the template, refused if given. */
+  locked?: boolean;
   valueType: string;
   unit: string | null;
 }

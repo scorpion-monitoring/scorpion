@@ -15,7 +15,8 @@ import {
 // M16 sprint 3: the section "Publications" of the service page and the two Bibliographic KPI settings, with the stub adapters of the
 // server (`NODE_ENV=test`: doi.org knows no DOI, OpenAlex knows none). A member adds a publication, meets the duplicate and the bad
 // DOI at the field, checks the citations now and is refused the second time, and removes one after a confirmation; a person of
-// another provider reads without a control that writes; the metadata, the counts and the history come from rows the test writes
+// another provider reads without a control that writes; a manager of the provider allows citation lookups for the service, which
+// a member may not (ADR-0056, "Amended: the provider opts in"); the metadata, the counts and the history come from rows the test writes
 // into the stack's database (the stubs know nothing). Every test makes its own provider, service and DOIs (specs share a
 // database), and runs under `/` and under the two-segment `/a/b` (defect 11). The calls the section makes are printed as
 // `[biblio-calls]` lines and written into the report.
@@ -47,7 +48,15 @@ async function world(
   await memberOf(api, playwright, baseURL, at, member, provider);
   const stranger = newPerson('bibout');
   await memberOf(api, playwright, baseURL, at, stranger, elsewhere);
-  return { api, tag, service, member, stranger };
+  return { api, tag, service, provider, member, stranger };
+}
+
+/** The provider's opt-in to citation retrieval, through the API as the administrator. */
+async function optIn(api: AdminApi, serviceId: string) {
+  const reply = await api.send('PUT', `/bibliometrics/services/${serviceId}/retrieval`, {
+    optedIn: true,
+  });
+  expect(reply.status, JSON.stringify(reply.body)).toBe(200);
 }
 
 /** A DOI no other test uses, under the Crossref test prefix. */
@@ -119,6 +128,7 @@ test.describe('the publications of a service', () => {
   }) => {
     test.slow();
     const w = await world(playwright, baseURL, at);
+    await optIn(w.api, w.service.id);
     const opened = await pageAs(browser, baseURL, at, w.member);
     const page = opened.page;
     await page.goto(at(`/services/${w.service.slug}`));
@@ -270,6 +280,68 @@ test.describe('the publications of a service', () => {
     await w.api.dispose();
   });
 
+  test('a manager of the provider allows citation lookups; a member sees the state but not the switch, and cannot check now before', async ({
+    browser,
+    playwright,
+    baseURL,
+    at,
+  }) => {
+    test.slow();
+    const w = await world(playwright, baseURL, at);
+    await addThroughApi(w.api, w.service.id, newDoi(w.tag));
+    const off = 'The provider has not allowed citation lookups for this service.';
+
+    // A member: the state, no switch, and "check now" waits for the opt-in.
+    const asMember = await pageAs(browser, baseURL, at, w.member);
+    await asMember.page.goto(at(`/services/${w.service.slug}`));
+    const memberView = section(asMember.page).getByTestId('publication-retrieval');
+    await expect(memberView.getByText(off, { exact: false })).toBeVisible();
+    await expect(memberView.getByRole('checkbox')).toHaveCount(0);
+    await expect(
+      section(asMember.page).getByRole('button', { name: 'Check citations now' }),
+    ).toBeDisabled();
+    await expect(
+      section(asMember.page).getByText('Citations can be checked once the provider allows'),
+    ).toBeVisible();
+
+    // A manager switches it on, and off again.
+    const manager = newPerson('bibman');
+    await memberOf(w.api, playwright, baseURL, at, manager, w.provider, 'manager');
+    const asManager = await pageAs(browser, baseURL, at, manager);
+    await asManager.page.goto(at(`/services/${w.service.slug}`));
+    const toggle = section(asManager.page).getByRole('checkbox', {
+      name: 'Allow citation lookups for this service',
+    });
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await expect(
+      toast(asManager.page).getByText('Citation lookups are now allowed for this service.'),
+    ).toBeVisible();
+    await expect(
+      section(asManager.page).getByText('The provider allows citation lookups for this service.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(
+      section(asManager.page).getByRole('button', { name: 'Check citations now' }),
+    ).toBeEnabled();
+
+    // The member now sees it allowed and may check now.
+    await asMember.page.reload();
+    await expect(
+      section(asMember.page).getByRole('button', { name: 'Check citations now' }),
+    ).toBeEnabled();
+
+    await toggle.uncheck();
+    await expect(
+      toast(asManager.page).getByText('Citation lookups are now stopped for this service.'),
+    ).toBeVisible();
+    await expect(memberView).toBeVisible();
+    await asMember.close();
+    await asManager.close();
+    await w.api.dispose();
+  });
+
   test('a person of another provider reads the publications without a control that writes', async ({
     browser,
     playwright,
@@ -288,6 +360,9 @@ test.describe('the publications of a service', () => {
     await expect(section(page).getByRole('button', { name: 'Check citations now' })).toHaveCount(0);
     await expect(section(page).getByRole('button', { name: `Remove ${doi}` })).toHaveCount(0);
     await expect(section(page).getByTestId('publication-controls')).toHaveCount(0);
+    await expect(
+      section(page).getByRole('checkbox', { name: 'Allow citation lookups for this service' }),
+    ).toHaveCount(0);
     await expect(section(page).getByRole('button', { name: /^Set the month / })).toHaveCount(0);
     await expect(section(page).getByTestId('publications-undated')).toHaveCount(0);
     // The server refuses what the page does not offer.

@@ -18,9 +18,10 @@ import type { AuthzService } from '@scorpion/core-authz/public';
 import { ids, type AuditActor, type Db, type ModuleContext } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
-import { and, inArray, eq, sql } from 'drizzle-orm';
+import { and, inArray, eq, notInArray, sql } from 'drizzle-orm';
 import { measurement } from '../db/schema.ts';
 import { auditParts } from './audit-parts.ts';
+import { isLocked, LOCKED_PROBLEM, noLocks, type LockedIndicators, type Locks } from './locks.ts';
 import { resolveIndicatorRef, type IndicatorChoice, type IndicatorRefResult } from './names.ts';
 import { normalisePeriod } from './period.ts';
 import {
@@ -144,6 +145,7 @@ export interface MeasurementsService {
 
   /**
    * Deletes every value of one service in one month, of every indicator (a dropped one included): the way to undo values entered for
+   * A locked indicator's values (`kpi.indicatorLock`, filled in by another module) are kept.
    * the wrong month (ADR-0041 "Amended: deleting a month"). Needs the scoped `kpi.ingestion.measurement.delete-month` on the service
    * (Admin, or an approved **manager** of its provider) and a signed-in person: a token is 403 whatever it names. The order of the answers
    * is 401, 403, 422 (an id that is no id), 404 (no such service), 422 (a bad or future month). A month with no value deletes nothing
@@ -161,6 +163,8 @@ export interface MeasurementsDeps {
   kpi: Pick<KpiFrameworkPublic, 'effectiveIndicatorsAsSystem' | 'findValueType'>;
   /** "Now", for the current month. Injected so tests do not depend on the date they run on. */
   clock: () => Date;
+  /** The indicators another module fills in for a service (the registry `kpi.indicatorLock`); none when absent. */
+  locked?: LockedIndicators;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -251,9 +255,10 @@ export function createMeasurementsService(
   /** Who wrote: the person, or `null` for an anonymous actor and for trusted module code (`upsertBatchAsSystem`). */
   const actorId = (actor: Actor | null): string | null =>
     actor?.kind === 'user' ? actor.userId : null;
+  const locks = deps.locked ?? noLocks;
 
   /** Every row of the batch against the KPIs of the service, its value types and the calendar. */
-  async function check(serviceId: string, rows: readonly unknown[], naming: Naming) {
+  async function check(serviceId: string, rows: readonly unknown[], naming: Naming, locked: Locks) {
     // The trusted read: the scoped permission was checked above, so the actor needs no plain read permission of kpi.framework
     // (a token would otherwise need its scopes too; ADR-0041 "Amended in sprint 2"). The bounds come with the rows.
     const allowed = new Map(
@@ -293,6 +298,12 @@ export function createMeasurementsService(
         // The period.
         const period = normalisePeriod(row[naming.period], now);
         if (!period.ok) here.push(problem(at(naming.period), period.problem));
+
+        // Another module fills it in for this service in this month (`kpi.indicatorLock`): not by hand.
+        if (indicatorId !== undefined && period.ok && isLocked(locked, indicatorId, period.value)) {
+          here.push(problem(at(naming.indicator), LOCKED_PROBLEM));
+          indicatorId = undefined;
+        }
 
         // The value, by the type and the bounds of its indicator.
         let columns: ValueColumns | undefined;
@@ -433,7 +444,9 @@ export function createMeasurementsService(
       parameter.push(problem(naming.whole, `must hold at most ${MAX_BATCH_ROWS} measurements`));
     if (parameter.length > 0) throw fail(parameter);
 
-    const { problems, results, good, months } = await check(serviceId, rows, naming);
+    // A person's batch may not name a locked indicator; trusted module code (`actor` null) is not locked.
+    const locked: Locks = actor === null ? new Map() : await locks(serviceId);
+    const { problems, results, good, months } = await check(serviceId, rows, naming, locked);
     if (months.size > MAX_BATCH_MONTHS)
       throw fail([
         problem(naming.whole, `must cover at most ${MAX_BATCH_MONTHS} months; split the batch`),
@@ -598,12 +611,21 @@ export function createMeasurementsService(
         throw new Invalid('The request is not valid.', [pathProblem('period', month.problem)]);
       const period = month.value;
       const by = actorId(actor);
+      // The values of an indicator locked in this month stay: another module fills them in, and a person may not change them.
+      const all = await locks(serviceId);
+      const locked = [...all.keys()].filter((id) => isLocked(all, id, period));
 
       return db.tx(async (tx) => {
         // Scoped to the service and the month (defect 7's rule: never an unscoped delete); the values come back for the trail.
         const removed = await tx
           .delete(measurement)
-          .where(and(eq(measurement.serviceId, serviceId), eq(measurement.period, period)))
+          .where(
+            and(
+              eq(measurement.serviceId, serviceId),
+              eq(measurement.period, period),
+              locked.length > 0 ? notInArray(measurement.indicatorId, locked) : undefined,
+            ),
+          )
           .returning({
             indicatorId: measurement.indicatorId,
             numeric: measurement.valueNumeric,

@@ -1720,6 +1720,14 @@ describe('defect 1: the publication routes', () => {
         path: `/bibliometrics/services/${service}/citations/refresh`,
       }),
     },
+    'PUT /bibliometrics/services/{serviceId}/retrieval': {
+      plainMay: false,
+      sample: (service) => ({
+        method: 'PUT',
+        path: `/bibliometrics/services/${service}/retrieval`,
+        body: { optedIn: true },
+      }),
+    },
   };
   const startBiblio = () => app.start({ tokenCacheTtlMs: 0, bibliometrics: true });
   const callRow = (
@@ -1759,7 +1767,7 @@ describe('defect 1: the publication routes', () => {
     }
   });
 
-  it('lets a plain User read the publications and their history on every service and answers 403 to their add, remove, dating and check now, changing nothing [ASVS-8.2.1] [ASVS-8.3.1]', async () => {
+  it('lets a plain User read the publications and their history on every service and answers 403 to their add, remove, dating, check now and opt-in, changing nothing [ASVS-8.2.1] [ASVS-8.3.1]', async () => {
     const s = await startBiblio();
     const plain = await s.signedIn('plain-biblio');
     const provider = await makeOrganisation(s.kernel.pool, { type: 'provider' });
@@ -1780,5 +1788,7 @@ describe('defect 1: the publication routes', () => {
     expect(rows).toEqual([{ id: kept.id, issued: null }]);
     // A refused "check now" queued nothing.
     expect((await s.kernel.pool.query('select 1 from biblio_citation_run')).rows).toEqual([]);
+    // A refused opt-in stored nothing.
+    expect((await s.kernel.pool.query('select 1 from biblio_service_retrieval')).rows).toEqual([]);
   });
 });

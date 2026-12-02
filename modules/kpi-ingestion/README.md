@@ -23,7 +23,7 @@ Sprint 5 adds the reporting reminder: a daily job, the table that makes it send 
 | jobs         | `kpi.ingestion.reporting-reminder`, daily at 06:00 UTC (see "The reporting reminder")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | templates    | `kpi.reporting-reminder` (en, de), category `reminders`: moved here from `core.notifications` with the same key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | events       | emits `measurement.recorded@1` and `measurement.deleted@1` (see "Events")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| registries   | declares `ingestion.adapter` (see "Adapters") and contributes its three entries; contributes an `authz.resourcePolicy` entry for the resource type `service` and an entry to `kpi.framework`'s registry `kpi.indicatorUsage`                                                                                                                                                                                                                                                                                                                                                                                   |
+| registries   | declares `ingestion.adapter` (see "Adapters") and contributes its three entries; declares `kpi.indicatorLock` (see "Locked indicators"); contributes an `authz.resourcePolicy` entry for the resource type `service` and an entry to `kpi.framework`'s registry `kpi.indicatorUsage`                                                                                                                                                                                                                                                                                                                           |
 | settings     | `reminders.enabled` and `reminders.dayOfMonth` (see "The reporting reminder")                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | permissions  | the service-scoped `kpi.ingestion.measurement.submit` and `kpi.ingestion.measurement.delete-month`, and the plain `kpi.ingestion.v1.read`, `kpi.ingestion.v1.write`, `kpi.ingestion.measurement.read` and `kpi.ingestion.measurement.ingest`; the role `user` holds the four plain ones (see "Permissions")                                                                                                                                                                                                                                                                                                    |
 
@@ -239,6 +239,28 @@ The reader is the `read-excel-file/node` entry (a worker thread, takes a Buffer;
 
 A file is parsed in memory and dropped. A run keeps counts, at most 100 problems and a **sanitised, bounded file name** (no path, no control or markup character, at most 120 characters).
 The content decides the adapter, not the extension: a workbook saved as `.csv` is read as a workbook, text named `.xlsx` as text, and a file that is neither is a `format` problem, not a 500.
+
+## Locked indicators (`kpi.indicatorLock`)
+
+Another module may fill in some indicators of a service itself, so a person must not enter them by hand. It contributes an
+entry `{ module, locked(serviceId) }` to `kpi.indicatorLock`; `locked` answers the indicators it locks for the service
+**now**, each as `{ indicatorId, open? }`, where `open` lists the months (`YYYY-MM`) a person may still enter (the lock is the
+union of every entry, asked at every write, never cached; an indicator two entries lock is open only where both open it).
+Everything below applies per indicator **and month**. kpi.ingestion never names a
+contributor. Today `bibliometrics` locks its two Bibliographic KPIs for a service whose provider opted in to citation
+retrieval, while lookups are on (ADR-0056, "Amended: locked against manual submissions").
+
+For a locked indicator:
+
+- `upsertBatch` refuses a row naming it, with a 422 at `rows[i].indicator` (`[i].kpi` in API v1): "is filled in
+  automatically for this service and cannot be entered by hand". That covers the form, the CSV and XLSX files, the internal
+  routes, `POST /api/v1/measurements` and the migration tool. The trusted `upsertBatchAsSystem`, which the contributor
+  writes through, is not locked.
+- the month grid (`GET /kpi/measurements`) answers `locked: true`; the form shows the stored value read-only, never
+  requires it (a mandatory locked indicator is not "missing"), and never sends it, not even from a draft kept from before
+  the lock.
+- the import template has no column for it.
+- deleting a month keeps its values, and `storedCount` does not count them.
 
 ## Preview, dry run and commit
 

@@ -12,8 +12,9 @@ import type { AuthzService } from '@scorpion/core-authz/public';
 import type { Db, ModuleContext } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
-import { and, asc, count, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, gte, inArray, lte, notInArray, sql, type SQL } from 'drizzle-orm';
 import { measurement } from '../db/schema.ts';
+import { isLocked, noLocks, type LockedIndicators } from './locks.ts';
 import { resolveIndicatorRef, type IndicatorChoice } from './names.ts';
 import { MANDATORY_NECESSITY } from './necessity.ts';
 import { daysInMonth, normalisePeriodBound } from './period.ts';
@@ -113,6 +114,8 @@ export interface GridRow {
   max: number | null;
   /** The stored value, or `null` while the month has none. `value` is the canonical text, `valueNumber` the number or `null`. */
   measurement: { id: string; value: string; valueNumber: number | null } | null;
+  /** Another module fills it in for this service (`kpi.indicatorLock`): the form shows it read-only, and a submission is refused. */
+  locked: boolean;
 }
 
 export interface MonthGrid {
@@ -121,8 +124,8 @@ export interface MonthGrid {
   period: string;
   rows: GridRow[];
   /**
-   * How many values the service has stored for the month, of every indicator: those of `rows` and those of an indicator it has since
-   * dropped. It is what a delete of the month would delete.
+   * How many values the service has stored for the month, of every indicator but a locked one: those of `rows` and those of an
+   * indicator it has since dropped. It is what a delete of the month would delete.
    */
   storedCount: number;
   /** The caller may delete the month (`kpi.ingestion.measurement.delete-month` on the service, not with a token). */
@@ -224,6 +227,8 @@ export interface ReadsDeps {
     'effectiveIndicatorsAsSystem' | 'indicatorsByIdAsSystem' | 'findValueType'
   >;
   clock: () => Date;
+  /** The indicators another module fills in for a service (the registry `kpi.indicatorLock`); none when absent. */
+  locked?: LockedIndicators;
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -442,10 +447,18 @@ export function createReadsService(ctx: ModuleContext, deps: ReadsDeps): ReadsSe
                 ),
               );
       const byIndicator = new Map(stored.map((row) => [row.indicatorId, row]));
+      const locks = await (deps.locked ?? noLocks)(serviceId);
+      const locked = [...locks.keys()].filter((id) => isLocked(locks, id, month.value));
       const [all] = await db
         .select({ n: count() })
         .from(measurement)
-        .where(and(eq(measurement.serviceId, serviceId), eq(measurement.period, month.value)));
+        .where(
+          and(
+            eq(measurement.serviceId, serviceId),
+            eq(measurement.period, month.value),
+            locked.length > 0 ? notInArray(measurement.indicatorId, locked) : undefined,
+          ),
+        );
       const canDeleteMonth =
         !viaToken(actor) &&
         (await deps.authz.can(actor, PERMISSION_DELETE_MONTH, {
@@ -468,6 +481,7 @@ export function createReadsService(ctx: ModuleContext, deps: ReadsDeps): ReadsSe
             min: row.min,
             max: row.max,
             measurement: value ? { id: value.id, ...present(row.valueType, value) } : null,
+            locked: isLocked(locks, row.indicatorId, month.value),
           };
         }),
       };

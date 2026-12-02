@@ -1,12 +1,18 @@
 // The citation refresh against real Postgres, the real authoriser and the real outbox: one snapshot per found DOI and per
 // source, a shared DOI asked once, a second source from another module, unknown is null and never zero, a failed batch,
-// the rollback of a batch's snapshots, "check now" (who may, the 10-minute rule), the job's slices and the history's one
-// point per day, the metadata retry, the event's payload, and the key that never reaches a log line. No test reaches the
+// the rollback of a batch's snapshots, "check now" (who may, the 10-minute rule, no KPI), the job's slices, the month the scheduled
+// refresh writes its KPIs for (the one before `since`, whatever the clock says by the later slice), the history's one point per
+// month, the metadata retry, the event's payload, and the key that never reaches a log line. No test reaches the
 // network: OpenAlex is a stub, or the real adapter over a fake `fetch`.
 import { Forbidden, Unauthorized, type Actor } from '@scorpion/contracts';
 import { createOpenAlex, createStubOpenAlex, type DoiResolver } from '@scorpion/integrations';
 import type { JobRun, ModuleContext } from '@scorpion/kernel';
-import { makeDoiMetadata, makePublication } from '@scorpion/testing';
+import {
+  makeCitationSnapshot,
+  makeDoiMetadata,
+  makePublication,
+  makeServiceKpis,
+} from '@scorpion/testing';
 import { describe, expect, it, vi } from 'vitest';
 import {
   countRows,
@@ -16,6 +22,7 @@ import {
   type BiblioStarted,
   type FixtureModule,
 } from '../test/harness.ts';
+import { kpiWorld } from '../test/kpi-world.ts';
 import {
   CITATIONS_UPDATED_EVENT,
   HISTORY_MAX_POINTS,
@@ -27,6 +34,25 @@ import {
 import { CITATION_SOURCE_REGISTRY, OPENALEX_KEY_SECRET, type SourceCounts } from './sources.ts';
 
 const h = useBibliometrics();
+
+/** The measurements of a service's indicator, read straight from kpi.ingestion's table (a test may; module code may not). */
+async function stored(w: { pool: BiblioStarted['pool'] }, serviceId: string, indicatorId: string) {
+  return (
+    await w.pool.query<{ period: string; value: string; source: string; updated_by: string }>(
+      `select to_char(period, 'YYYY-MM') as period, value_numeric::text as value, source, updated_by
+         from kpii_measurement where service_id = $1 and indicator_id = $2 order by period`,
+      [serviceId, indicatorId],
+    )
+  ).rows;
+}
+const measurementsOf = async (
+  w: { pool: BiblioStarted['pool'] },
+  serviceId: string,
+  indicatorId: string,
+) =>
+  Object.fromEntries(
+    (await stored(w, serviceId, indicatorId)).map((row) => [row.period, Number(row.value)]),
+  );
 const anonymous: Actor = { kind: 'anonymous' };
 
 /** Runs the job's handler as the worker would, with a fake `ctx.jobs` that records what it queues. */
@@ -469,7 +495,7 @@ describe('the job', () => {
     expect(stub.calls.flat()).toHaveLength(SLICE_SIZE + 1);
   });
 
-  it('can run twice on a day: the history shows one point per day, the latest', async () => {
+  it('can run twice in a month: the history shows one point per month, the latest', async () => {
     let count = 10;
     const doi = uniqueDoi('twice');
     const w = await world(
@@ -492,9 +518,9 @@ describe('the job', () => {
     const history = await w.biblio.citations.history(w.people.plain, w.svc.id, row.id);
     expect(history.points).toHaveLength(1);
     expect(history.points[0]).toMatchObject({ source: 'openalex', citedByCount: 11 });
-    // Earlier days stay, one point each, oldest first.
+    // Earlier months stay, one point each, oldest first.
     await w.pool.query(
-      `update biblio_citation_snapshot set taken_at = taken_at - interval '7 days' where doi = $1 and cited_by_count = 10`,
+      `update biblio_citation_snapshot set taken_at = taken_at - interval '1 month' where doi = $1 and cited_by_count = 10`,
       [doi],
     );
     const later = await w.biblio.citations.history(w.people.plain, w.svc.id, row.id);
@@ -508,7 +534,7 @@ describe('the job', () => {
 });
 
 describe('the history', () => {
-  it('is 404 for a publication of another service, and keeps at most 520 points [ASVS-8.2.2]', async () => {
+  it('is 404 for a publication of another service, and keeps at most 120 points [ASVS-8.2.2]', async () => {
     const w = await world(await h.start());
     const theirs = await makePublication(w.pool, { serviceId: w.elsewhereSvc.id });
     await expect(
@@ -520,21 +546,164 @@ describe('the history', () => {
       Unauthorized,
     );
     const mine = await makePublication(w.pool, { serviceId: w.svc.id });
-    // 600 weekly runs' worth of days, one run each (a run holds one snapshot per DOI).
-    await w.pool.query(
-      `with runs as (
-         insert into biblio_citation_run (id, trigger, source)
-         select gen_random_uuid(), 'schedule', 'openalex' from generate_series(1, 600)
-         returning id
-       ), numbered as (select id, row_number() over () as n from runs)
-       insert into biblio_citation_snapshot (run_id, doi, source, cited_by_count, taken_at)
-       select id, $1, 'openalex', n, now() - make_interval(days => (600 - n)::int) from numbered`,
-      [mine.doi],
-    );
+    // 130 months with a count each, the 15th of every month from January 2016.
+    for (let month = 0; month < 130; month++)
+      await makeCitationSnapshot(w.pool, {
+        doi: mine.doi,
+        citedByCount: month + 1,
+        takenAt: new Date(Date.UTC(2016, month, 15, 4)),
+      });
     const history = await w.biblio.citations.history(w.people.plain, w.svc.id, mine.id);
+    expect(HISTORY_MAX_POINTS).toBe(120);
     expect(history.points).toHaveLength(HISTORY_MAX_POINTS);
-    expect(history.points.at(-1)!.citedByCount).toBe(600);
-    expect(history.points[0]!.citedByCount).toBe(600 - HISTORY_MAX_POINTS + 1);
+    expect(history.points.at(-1)).toMatchObject({ citedByCount: 130, day: '2026-10-15' });
+    expect(history.points[0]).toMatchObject({
+      citedByCount: 130 - HISTORY_MAX_POINTS + 1,
+      day: '2016-11-15',
+    });
+  });
+
+  it('keeps the latest count of each source and UTC month, with the day of that count, oldest first', async () => {
+    const w = await world(await h.start());
+    const mine = await makePublication(w.pool, { serviceId: w.svc.id });
+    const snap = (at: string, citedByCount: number, source = 'openalex') =>
+      makeCitationSnapshot(w.pool, { doi: mine.doi, source, citedByCount, takenAt: new Date(at) });
+    // Four weekly counts in March, as the old weekly job stored them, and a check now in April.
+    await snap('2026-03-02T04:00:00Z', 3);
+    await snap('2026-03-09T04:00:00Z', 4);
+    await snap('2026-03-16T04:00:00Z', 5);
+    await snap('2026-03-30T04:00:00Z', 6);
+    await snap('2026-04-14T10:00:00Z', 8);
+    // The last minute of April in UTC is April; the first of May is May.
+    await snap('2026-04-30T23:59:00Z', 9);
+    await snap('2026-05-01T00:01:00Z', 10);
+    // Another source keeps its own points.
+    await snap('2026-03-10T04:00:00Z', 40, 'other');
+    await snap('2026-03-20T04:00:00Z', 41, 'other');
+    const history = await w.biblio.citations.history(w.people.plain, w.svc.id, mine.id);
+    expect(
+      history.points.map(({ source, day, citedByCount }) => ({ source, day, citedByCount })),
+    ).toEqual([
+      { source: 'other', day: '2026-03-20', citedByCount: 41 },
+      { source: 'openalex', day: '2026-03-30', citedByCount: 6 },
+      { source: 'openalex', day: '2026-04-30', citedByCount: 9 },
+      { source: 'openalex', day: '2026-05-01', citedByCount: 10 },
+    ]);
+    expect(history.points[2]!.takenAt).toEqual(new Date('2026-04-30T23:59:00Z'));
+    // The snapshots themselves stay.
+    expect(await countRows(w.pool, 'biblio_citation_snapshot', 'doi = $1', [mine.doi])).toBe(9);
+  });
+});
+
+describe('the month the KPIs are written for', () => {
+  it('is the month before the scheduled refresh began', async () => {
+    const w = await kpiWorld(h, { clock: () => new Date('2026-07-01T04:00:00Z') });
+    await w.save({
+      citationsIndicatorId: w.ind.citations.id,
+      publicationsIndicatorId: w.ind.publications.id,
+    });
+    await w.add(w.svc.id, 21, { given: '2026-05' });
+    const report = await w.biblio.citations.refresh('schedule');
+    expect(report).toMatchObject({ citationsWritten: 1, publicationsWritten: 1 });
+    expect(await measurementsOf(w, w.svc.id, w.ind.citations.id)).toEqual({ '2026-06': 21 });
+    expect(await measurementsOf(w, w.svc.id, w.ind.publications.id)).toEqual({
+      '2026-05': 1,
+      '2026-06': 0,
+    });
+  });
+
+  it('is none for a manual refresh ("check now"): it stores the snapshots and updates the counts, but writes no measurement', async () => {
+    const w = await kpiWorld(h, { clock: () => new Date('2026-07-14T10:00:00Z') });
+    await w.save({
+      citationsIndicatorId: w.ind.citations.id,
+      publicationsIndicatorId: w.ind.publications.id,
+    });
+    const doi = await w.add(w.svc.id, 17, { given: '2026-05' });
+    const report = await w.checkNow(w.svc.id);
+    expect(report).toMatchObject({
+      found: 1,
+      citationsKpi: 'off',
+      citationsWritten: 0,
+      publicationsKpi: 'off',
+      publicationsWritten: 0,
+    });
+    expect(await snapshotsOf(w, [doi])).toEqual([{ doi, source: 'openalex', cited_by_count: 17 }]);
+    expect(await w.biblio.citations.serviceTotal(w.svc.id)).toMatchObject({
+      total: 17,
+      found: 1,
+      of: 1,
+    });
+    expect(await countRows(w.pool, 'biblio_citation_run', "trigger = 'manual'")).toBe(1);
+    const measurements = await w.pool.query<{ n: number }>(
+      'select count(*)::int as n from kpii_measurement where service_id = $1',
+      [w.svc.id],
+    );
+    expect(measurements.rows[0]!.n).toBe(0);
+  });
+
+  it('stays the month before `since` in a later slice and its retry, even past midnight and into the next month', async () => {
+    let now = new Date('2026-07-01T04:00:00Z');
+    const w = await kpiWorld(h, { clock: () => now });
+    await w.save({ citationsIndicatorId: w.ind.citations.id });
+    await makeServiceKpis(w.pool, { serviceId: w.elsewhereSvc.id, setId: w.set.id, extras: [] });
+    // The first slice is exactly the 2,000 DOIs of one service; the other service's one DOI sorts after them.
+    for (let start = 0; start < SLICE_SIZE; start += 100)
+      await Promise.all(
+        Array.from({ length: 100 }, (_, i) =>
+          w.add(w.svc.id, 1, null, `10.5555/a-${String(start + i).padStart(5, '0')}`),
+        ),
+      );
+    await w.add(w.elsewhereSvc.id, 7, null, '10.5555/b-00000');
+    const first = await runJob(w);
+    expect(first.report).toMatchObject({ dois: SLICE_SIZE, citationsWritten: 1, nextSlice: true });
+    const queued = first.queued[0] as { since: string };
+    expect(queued.since).toBe('2026-07-01T04:00:00.000Z');
+    expect(await measurementsOf(w, w.svc.id, w.ind.citations.id)).toEqual({
+      '2026-06': SLICE_SIZE,
+    });
+
+    // The second slice runs after midnight on 1 August (a long queue, or retries): still June.
+    now = new Date('2026-08-01T00:30:00Z');
+    const second = await runJob(w, queued);
+    expect(second.report).toMatchObject({ dois: 1, citationsWritten: 1, nextSlice: false });
+    expect(await measurementsOf(w, w.elsewhereSvc.id, w.ind.citations.id)).toEqual({
+      '2026-06': 7,
+    });
+    // Its retry, with a changed count: June again, never July.
+    now = new Date('2026-08-01T00:45:00Z');
+    w.counts['10.5555/b-00000'] = 9;
+    await runJob(w, queued);
+    expect(await measurementsOf(w, w.elsewhereSvc.id, w.ind.citations.id)).toEqual({
+      '2026-06': 9,
+    });
+    expect(await measurementsOf(w, w.svc.id, w.ind.citations.id)).toEqual({
+      '2026-06': SLICE_SIZE,
+    });
+  });
+
+  it('is December of the year before for the refresh of 1 January', async () => {
+    let now = new Date('2026-12-01T04:00:00Z');
+    const w = await kpiWorld(h, { clock: () => now });
+    await w.save({
+      citationsIndicatorId: w.ind.citations.id,
+      publicationsIndicatorId: w.ind.publications.id,
+    });
+    const doi = await w.add(w.svc.id, 50, { given: '2026-11' });
+    await w.refresh();
+    now = new Date('2027-01-01T04:00:00Z');
+    w.counts[doi] = 58;
+    await w.add(w.svc.id, 2, { given: '2026-12' });
+    // Dated January: the run of 1 February counts it.
+    await w.add(w.svc.id, 0, { given: '2027-01' });
+    await w.refresh();
+    expect(await measurementsOf(w, w.svc.id, w.ind.citations.id)).toEqual({
+      '2026-11': 50,
+      '2026-12': 10,
+    });
+    expect(await measurementsOf(w, w.svc.id, w.ind.publications.id)).toEqual({
+      '2026-11': 1,
+      '2026-12': 1,
+    });
   });
 });
 

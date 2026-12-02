@@ -682,6 +682,7 @@ const GRID_ROW = [
   'canDeleteMonth',
   'id',
   'indicatorId',
+  'locked',
   'max',
   'measurement',
   'min',

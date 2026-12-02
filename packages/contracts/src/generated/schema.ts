@@ -13061,6 +13061,8 @@ export interface paths {
                                     value: string;
                                     valueNumber: number | null;
                                 } | null;
+                                /** @description Another module fills this indicator in for the service (such as the Bibliographic KPIs of a service opted in to citation retrieval): a submission of it is refused with a 422, and deleting the month keeps its value. */
+                                locked: boolean;
                             }[];
                             /** @description How many values the service has for the month, of every indicator (a dropped one included): what a delete of the month deletes. */
                             storedCount: number;
@@ -14986,6 +14988,18 @@ export interface paths {
                             undated: number;
                             /** @description Whether the caller may add and remove publications of this service and check its citations now (`bibliometrics.publication.write` on the service). */
                             canEdit: boolean;
+                            /** @description The provider's opt-in to citation retrieval for this service. */
+                            retrieval: {
+                                /** @description Whether the provider allows citation retrieval for this service: only then does the monthly refresh (and "check now") ask a citation source for its DOIs and write its Bibliographic KPIs. `false` until a manager of the provider opts in. */
+                                optedIn: boolean;
+                                /**
+                                 * Format: date-time
+                                 * @description When it was last changed; `null` while nobody has changed it.
+                                 */
+                                changedAt: string | null;
+                                /** @description Whether the caller may opt the service in or out (`bibliometrics.retrieval.manage` on the service: Admin, or a manager of its provider). */
+                                canChange: boolean;
+                            };
                         };
                     };
                 };
@@ -15381,7 +15395,7 @@ export interface paths {
         };
         /**
          * The citation history of a publication
-         * @description The citation counts of a publication of this service over time: at most one per source and day (the latest), the last 520, oldest first. A publication of another service is a 404.
+         * @description The citation counts of a publication of this service over time: at most one point per source and month (the latest count of that month), the last 120, oldest first. A publication of another service is a 404.
          */
         get: {
             parameters: {
@@ -15407,13 +15421,13 @@ export interface paths {
                             /** Format: uuid */
                             publicationId: string;
                             doi: string;
-                            /** @description Oldest first; at most one point per source and day (the latest count of that day), the last 520. A week with no count (not found, failed) has no point. */
+                            /** @description Oldest first; at most one point per source and month (the latest count of that month), the last 120. A month with no count (not found, failed) has no point. */
                             points: {
                                 /** @description The id of the citation source. */
                                 source: string;
                                 /**
                                  * Format: date
-                                 * @description The UTC day of the count.
+                                 * @description The UTC day of the count: the latest count of its month.
                                  */
                                 day: string;
                                 citedByCount: number;
@@ -15476,6 +15490,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bibliometrics/services/{serviceId}/retrieval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Allow or stop citation retrieval for a service
+         * @description Opts the service in (`true`) or out (`false`) of citation retrieval. Only an opted-in service's DOIs are sent to a citation source, by the monthly refresh and by "check now", and only for it are the Bibliographic KPIs written; the publications and the counts already stored stay either way. Setting the state the service has already changes nothing. Needs `bibliometrics.retrieval.manage` on the service: Admin, or a manager of its provider.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    serviceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description `true` to allow citation retrieval, `false` to stop it. */
+                        optedIn: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The state now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Whether the provider allows citation retrieval for this service: only then does the monthly refresh (and "check now") ask a citation source for its DOIs and write its Bibliographic KPIs. `false` until a manager of the provider opts in. */
+                            optedIn: boolean;
+                            /**
+                             * Format: date-time
+                             * @description When it was last changed; `null` while nobody has changed it.
+                             */
+                            changedAt: string | null;
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such service. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bibliometrics/services/{serviceId}/citations/refresh": {
         parameters: {
             query?: never;
@@ -15487,7 +15601,7 @@ export interface paths {
         put?: never;
         /**
          * Check the citations of a service now
-         * @description Queues a citation refresh of this service's publications and answers at once with the runs. Refused for 10 minutes after the last one of the service (429 with `Retry-After`), so the instance's daily budget at the citation source is not spent by hand. Needs `bibliometrics.publication.write` on the service: Admin, or a member of its provider.
+         * @description Queues a citation refresh of this service's publications and answers at once with the runs. Refused for 10 minutes after the last one of the service (429 with `Retry-After`), so the instance's daily budget at the citation source is not spent by hand. Only for a service whose provider has opted in (409 otherwise). Needs `bibliometrics.publication.write` on the service: Admin, or a member of its provider.
          */
         post: {
             parameters: {
@@ -15538,7 +15652,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Citation lookups are turned off on this instance. */
+                /** @description Citation lookups are turned off on this instance, or the provider has not opted this service in. */
                 409: {
                     headers: {
                         [name: string]: unknown;

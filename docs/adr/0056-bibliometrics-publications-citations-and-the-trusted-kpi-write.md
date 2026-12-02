@@ -82,6 +82,97 @@ earlier month written. The maintainer changed this before the release, because t
   publication of no known month is skipped until a member gives it on the page, through a new delegated route
   `PATCH …/publications/{publicationId}` with the scoped write (stored on `biblio_publication`, audited).
 
+## Amended: monthly refresh, the KPI written for the past month
+
+(2026-12-01, the maintainer.) The refresh ran every Monday at 04:00 UTC and wrote the citations KPI into the month the run
+happened in. A month's value was therefore final only after its last Monday: citations gained between that Monday and the
+end of the month were counted in the next month, so the split between months followed the weekday, not the calendar. And
+"check now" also wrote the KPI, so a manual check in the middle of a month overwrote the month with a partial value.
+
+1. **The refresh runs once a month, on the 1st at 04:00 UTC (`0 4 1 * *`), and writes the month that just ended.** There
+   is no weekly run any more. The job keeps its name, its slices of 2,000 DOIs, its retry and its timeout. A scheduled run
+   writes the month **before `since`**, the start of the refresh's first slice, which every later slice already carries in
+   its job data; it never reads the clock per slice, so a slice that runs late or a retry writes the same month, and the run
+   of 1 January writes December of the year before. Citations: the total now minus the sum of the months **before** the
+   written one. Publications: every month from the first publication to the written month; a publication dated after it is
+   left out, and the run of its own month counts it. The rest of the sprint 3 amendment stands (the whole total on the
+   first run, a negative month written as it is, a service skipped while incomplete or undated, the 1900 clamp).
+2. **"Check now" refreshes the counts but writes no KPI value.** `refresh` calls the KPI write only for `trigger ===
+'schedule'`; it stays the only caller of the trusted write.
+3. **The citation history of a publication is month-wise:** at most one point per source and month (the latest count of
+   that month), at most 120 (ten years of months). The answer keeps its shape, so `day` is the UTC day of the count shown.
+   Snapshots are not changed or deleted. A citation series of a whole service comes from the measurements, which the Trend
+   widget already reads; nothing new is needed for it.
+
+**Changeover (no migration).** The Monday run of 1 December 2026 wrote a partial December under the old logic. The run of
+1 January 2027 overwrites December with the full value (the total minus everything before December), so no data migration
+is needed. Citations gained from 24 to 30 November stay in December. A month in which a service was incomplete stays empty,
+and the next month's value includes those citations: the months always add up to the total.
+
+## Amended: the provider opts in
+
+(2026-12-01, the maintainer.) An administrator turning citation lookups on for the instance does not mean that every
+provider wants the citations of its services retrieved and turned into KPIs. So retrieval is **per service and opt-in**,
+decided by the service's provider:
+
+1. **What it decides.** Only the DOIs of services whose provider opted in are sent to a citation source, by the monthly
+   refresh and by "check now" (a 409 otherwise), and only for those services are the Bibliographic KPIs written. The
+   publications, the doi.org lookup of a publication's title when it is added, and the counts already stored stay as they
+   are. A DOI that an opted-in and an opted-out service both list is asked once, for the opted-in one; its count is the
+   DOI's and shows on both pages, as stored counts always do. The metadata retry of the job covers the DOIs of its slice,
+   so only of opted-in services.
+2. **Everyone starts opted out**, including services that listed publications before: no migration opts anyone in, since no
+   provider was asked. A service that opts in again gets in its next month the citations of the months it missed (the
+   months always add up to the total, as for an incomplete month).
+3. **Who decides.** A new permission `bibliometrics.retrieval.manage`, scoped to `service`, which Admin holds and the module's
+   resource policy grants to the approved **managers** of the service's provider (`registry.services.isProviderManagerAsSystem`,
+   asked at every call), not to every member: it is a decision of the provider, not upkeep of the list. No role holds it.
+4. **Where it lives.** A table `biblio_service_retrieval` (one row per service: `opted_in`, `changed_by`, `changed_at`; a plain
+   `service_id`, no foreign key), written only by `RetrievalService.set` with an audit entry
+   (`bibliometrics.retrieval.opted-in` / `opted-out`) in the same transaction. The delegated route
+   `PUT /bibliometrics/services/{serviceId}/retrieval` (internal) changes it; the publication list answers it as `retrieval`
+   with `canChange`. Public API v1 is unchanged.
+
+## Amended: locked against manual submissions
+
+(2026-12-01, the maintainer.) A value a person enters for a Bibliographic KPI of an opted-in service would compete with the
+refresh, which writes the month that just ended and subtracts every earlier month. So while a service is opted in and
+lookups are on, its two Bibliographic indicators are **locked**: no person may enter them, in any way.
+
+- **The mechanism is a registry of kpi.ingestion**, `kpi.indicatorLock` (rule 7 of CLAUDE.md: kpi.ingestion does not depend on
+  bibliometrics and never names it). An entry answers, for one service, the ids of the indicators its module fills in; the
+  lock is the union, asked at every write. `bibliometrics` contributes the two indicators of its settings for an opted-in
+  service.
+- **What it locks.** `upsertBatch` (the form, the files, the internal routes, API v1 and the migration tool) refuses a row of a
+  locked indicator with a 422 naming it; the trusted `upsertBatchAsSystem` is not locked. The month grid marks the row
+  `locked`, the form shows it read-only and never requires it, and the import template leaves it out.
+- **Deleting a month keeps the locked values** (decided here, not by the maintainer): the delete of a month undoes what people
+  entered; the refresh's values are not theirs to delete. A month's `storedCount` leaves them out.
+- **Values entered before the opt-in stay** and count in the sums, so the months still add up to the total. Opting out, or
+  turning lookups off, opens the indicators again.
+
+## Amended: when the lookup fails
+
+(2026-12-01, the maintainer.) With the monthly refresh and the lock, a failed lookup left a month without a citations value that
+nobody could fill: the job does not retry a source's failure, "check now" writes no KPI, and the provider may not enter it. And a
+single DOI that OpenAlex does not index made a service incomplete every month, so it never had a citations KPI. Three changes:
+
+1. **Catch-up runs.** The job runs on days 1 to 7 (`0 4 1-7 * *`). The run of the 1st is the full run. A scheduled run of every
+   service on days 2 to 7 (the day of `since`, so its slices and retries agree) takes only the opted-in services whose citations
+   month that just ended is not done, and skips altogether while the citations KPI is off or unusable. What became of each
+   service's month is recorded in `biblio_kpi_month` (`written`, `not-in-set`, `incomplete`, `not-countable`, `failed`); `written`
+   and `not-in-set` are done. A written month is never written again by a catch-up.
+2. **A publication the source does not know is left out, not a blocker.** The refresh stores the DOIs a source answered "not
+   found" (`biblio_citation_not_found`; never a count). Such a publication is left out of the total, as long as the source has
+   never had a count of it; a DOI the source knew before and now does not find blocks the month like a failed lookup (decided
+   here: a gap in the index should not make the months fall and rise again). With no publication found at all nothing is written
+   (`not-countable`): unknown is not zero.
+3. **A missed month opens to the provider.** From the 8th of the next month, once its catch-up is over, a citations month whose
+   outcome is `incomplete`, `not-countable` or `failed` is open to a person in kpi.ingestion: the lock registry's entries now
+   answer, per indicator, the months still open. The next automatic month subtracts what they enter, so the months still add up
+   to the total. A written month and the publications indicator never open (decided here: the provider fixes the publications by
+   giving dates).
+
 ## Consequences
 
 - A DOI resolved once serves every service that lists it, and its metadata outlives the publication rows. Adding a

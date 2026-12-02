@@ -23,6 +23,12 @@ import {
 } from './service/adapters.ts';
 import { createDemoSeed, type IngestionDemoDeps } from './service/demo-seed.ts';
 import { createIngestionService, type IngestionService } from './service/ingestion.ts';
+import {
+  INDICATOR_LOCK_REGISTRY,
+  indicatorLockEntrySchema,
+  lockedIndicators,
+  type IndicatorLockEntry,
+} from './service/locks.ts';
 import { createMeasurementsService, type MeasurementsService } from './service/measurements.ts';
 import {
   PERMISSION_DELETE_MONTH,
@@ -183,7 +189,12 @@ export function createKpiIngestionModule(options: KpiIngestionOptions = {}) {
     migrations: new URL('./migrations', import.meta.url),
 
     // Another module adds a way to give values (a REST pull, Matomo) by contributing an entry; nothing here branches on an id.
-    registries: { [ADAPTER_REGISTRY]: adapterEntrySchema },
+    registries: {
+      [ADAPTER_REGISTRY]: adapterEntrySchema,
+      // Indicators another module fills in for a service (`bibliometrics`: the Bibliographic KPIs of an opted-in service), which
+      // no person may enter by hand. The writes, the month grid, the template and the delete of a month ask it.
+      [INDICATOR_LOCK_REGISTRY]: indicatorLockEntrySchema,
+    },
 
     events: {
       emits: {
@@ -275,6 +286,9 @@ export function createKpiIngestionModule(options: KpiIngestionOptions = {}) {
         services: ctx.deps['registry.services'],
         kpi: ctx.deps['kpi.framework'],
         clock: options.clock ?? (() => new Date()),
+        locked: lockedIndicators(
+          () => ctx.registry(INDICATOR_LOCK_REGISTRY) as IndicatorLockEntry[],
+        ),
       };
       const measurements = createMeasurementsService(ctx, common);
       // Two entries with one id stop the start, here and not at the first upload.

@@ -32,7 +32,7 @@ packages/ui-kit    SchemaForm, DataTable, Wizard, Facets, chart adapter
 packages/integrations  SPDX, DOI, OpenAlex adapters (cache, timeout, stub)
 packages/testing   Testcontainers setup, factories, contract-test helpers
 modules/<id>/      one package per module (core-*, registry-*, kpi-*, maturity, ...)
-profiles/*.ts      full, core-only
+profiles/*.ts      full, core-only, registry, denbi, nfdi
 tools/migrate-legacy  one-time import from the old Scorpion database
 .changeset/        pending changesets; CHANGELOG.md is generated from them
 ```

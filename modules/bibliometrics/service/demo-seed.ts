@@ -13,6 +13,7 @@ import { DEMO_SERVICE_SLUGS, type ServicesPublic } from '@scorpion/registry-serv
 import type { CitationService } from './citations.ts';
 import type { PublicationsService } from './publications.ts';
 import type { CitationSourceEntry } from './sources.ts';
+import type { RetrievalService } from './retrieval.ts';
 
 /** The fictional publications: which demo service (by index into `DEMO_SERVICE_SLUGS`) lists which DOI. */
 export const DEMO_PUBLICATIONS: readonly {
@@ -64,6 +65,8 @@ export interface BibliometricsDemoDeps {
   /** A publications service whose resolver is the table above (`demoResolver`); never the real one. */
   publications: Pick<PublicationsService, 'add'>;
   services: Pick<ServicesPublic, 'findBySlugAsSystem'>;
+  /** The opt-in of the demo services to citation retrieval, given by the demo Admin (the refresh skips a service without it). */
+  retrieval: Pick<RetrievalService, 'set'>;
   /** A citation service whose only source is `source` and whose "now" is `now` (`demoCitationSource`); never the real one. */
   citations: (
     source: CitationSourceEntry,
@@ -98,7 +101,7 @@ export function createDemoSeed(deps: () => BibliometricsDemoDeps) {
     const admin = demo.actors.get('admin');
     if (!admin)
       throw new DemoSeedRefused('bibliometrics needs the demo accounts of core.identity.');
-    const { publications, services, citations } = deps();
+    const { publications, services, citations, retrieval } = deps();
     let created = 0;
     let unchanged = 0;
     const serviceIds = new Set<string>();
@@ -114,6 +117,7 @@ export function createDemoSeed(deps: () => BibliometricsDemoDeps) {
       found.push({ item, service });
     }
     for (const { item, service } of found) {
+      if (!serviceIds.has(service.id)) await retrieval.set(admin, service.id, true);
       serviceIds.add(service.id);
       try {
         await publications.add(admin, service.id, item.doi);

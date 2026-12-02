@@ -1,4 +1,4 @@
-// Factories for `biblio_publication` and `biblio_doi_metadata` (bibliometrics). They insert rows directly, so a test can set
+// Factories for `biblio_publication`, `biblio_doi_metadata` and `biblio_citation_snapshot` (bibliometrics). They insert rows directly, so a test can set
 // up data of any shape without the service layer or a DOI lookup. They know the column names: a change to the schema breaks
 // the integration tests, which is the point. They need the module's migrations to have run, do not check that the service
 // exists, and the tables' own rules still apply.
@@ -90,6 +90,37 @@ export async function makeDoiMetadata(db: Queryable, input: MakeDoiMetadata) {
       input.container ?? null,
       input.type ?? null,
     ],
+  );
+  return rows[0]!;
+}
+
+export interface MakeCitationSnapshot {
+  doi: string;
+  /** Default `openalex`. */
+  source?: string;
+  citedByCount: number;
+  takenAt: Date;
+  /** The trigger of the run the snapshot belongs to. Default `schedule`. */
+  trigger?: 'schedule' | 'manual';
+}
+
+/**
+ * One citation count of a DOI, as a refresh would have stored it: a finished run of one DOI with its one snapshot (a run holds at
+ * most one snapshot per DOI), both at `takenAt`.
+ */
+export async function makeCitationSnapshot(db: Queryable, input: MakeCitationSnapshot) {
+  const source = input.source ?? 'openalex';
+  const run = await db.query<{ id: string }>(
+    `insert into biblio_citation_run (id, trigger, source, started_at, finished_at, asked, found)
+     values ($1, $2, $3, $4, $4, 1, 1)
+     returning id`,
+    [randomUUID(), input.trigger ?? 'schedule', source, input.takenAt],
+  );
+  const { rows } = await db.query<{ run_id: string; doi: string }>(
+    `insert into biblio_citation_snapshot (run_id, doi, source, cited_by_count, taken_at)
+     values ($1, $2, $3, $4, $5)
+     returning run_id, doi`,
+    [run.rows[0]!.id, input.doi, source, input.citedByCount, input.takenAt],
   );
   return rows[0]!;
 }

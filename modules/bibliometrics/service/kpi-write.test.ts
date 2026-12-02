@@ -1,116 +1,46 @@
 // The two Bibliographic KPIs (M16 sprint 3, ADR-0056 decisions 5 and 7 as amended, ADR-0057) over real Postgres with the real
-// kpi.framework and kpi.ingestion. Citations: the month's new citations, the total minus what earlier months hold (the whole total the
-// first time), negative when the total fell, and only when every publication was found in this refresh. Publications: the count per
-// month from the first publication to now, by the provider's date or the agency's month, skipped while a month is unknown. Both only
-// for a service whose KPI set holds the indicator; the settings refuse an indicator that is not numeric or not Bibliographic, and the
-// same indicator for both, with a 422; and only the refresh calls the trusted write.
+// kpi.framework and kpi.ingestion. The scheduled refresh on the 1st writes the month that just ended (the month before `since`).
+// Citations: the month's new citations, the total minus what earlier months hold (the whole total the first time), negative when the
+// total fell, and only when every publication was found in this refresh. Publications: the count per month from the first
+// publication to the written month, by the provider's date or the agency's month, a later one left out, skipped while a month is
+// unknown. Both only for a service whose KPI set holds the indicator; the settings refuse an indicator that is not numeric or not
+// Bibliographic, and the same indicator for both, with a 422; and only the scheduled refresh calls the trusted write.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { DomainError, type UserActor } from '@scorpion/contracts';
-import { createStubOpenAlex, type DoiResolver } from '@scorpion/integrations';
-import { makeIndicator, makeKpiSet, makePublication, makeServiceKpis } from '@scorpion/testing';
+import { DomainError } from '@scorpion/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { uniqueDoi, useBibliometrics, world } from '../test/harness.ts';
-import { KPI_SOURCE, publicationMonths } from './kpi-write.ts';
+import { uniqueDoi, useBibliometrics, type BiblioStarted } from '../test/harness.ts';
+import { kpiWorld as startKpiWorld, type Kpi } from '../test/kpi-world.ts';
+import { KPI_SOURCE, kpiPeriodOf, publicationMonths } from './kpi-write.ts';
 
 const h = useBibliometrics();
-const NOW = new Date('2026-06-15T12:00:00Z');
-const okResolver: DoiResolver = {
-  resolve: () =>
-    Promise.resolve({
-      status: 'ok',
-      metadata: {
-        title: 'A paper',
-        authors: [],
-        issued: null,
-        container: null,
-        type: 'journal-article',
-      },
-    } as never),
-};
-
-let n = 0;
-const uniq = (label: string) => `${label} ${++n} ${Math.random().toString(36).slice(2, 7)}`;
-
-type Kpi = { citationsIndicatorId?: string; publicationsIndicatorId?: string };
-type Dated = { issued: string; precision: 'year' | 'month' | 'day' } | { given: string } | null;
-
-/**
- * A started module whose OpenAlex answers from `counts` (changed between runs), a service whose KPI set holds a citations and a
- * publications indicator, a service with no KPIs, and indicators the settings must refuse.
- */
-async function kpiWorld(options: { clock?: () => Date } = {}) {
-  const counts: Record<string, number> = {};
-  const s = await h.start({
-    openAlex: () => createStubOpenAlex({ ...counts }),
-    resolver: okResolver,
-    clock: options.clock ?? (() => NOW),
-  });
-  const w = await world(s);
-  const indicator = (name: string, valueType: string, thematic: string, qualitative = false) =>
-    makeIndicator(w.pool, { name: uniq(name), valueType, thematic, qualitative });
-  const citations = await indicator('Citations', 'integer', 'Bibliographic');
-  const publications = await indicator('Publications', 'integer', 'Bibliographic');
-  const usage = await indicator('Visits', 'integer', 'Usage');
-  const note = await indicator('Remark', 'text', 'Bibliographic', true);
-  const set = await makeKpiSet(w.pool, {
-    name: uniq('Set'),
-    indicators: [
-      { indicatorId: citations.id, necessity: 'optional' },
-      { indicatorId: publications.id, necessity: 'optional' },
-    ],
-  });
-  await makeServiceKpis(w.pool, { serviceId: w.svc.id, setId: set.id, extras: [] });
-  const settings = w.settingsAdmin();
-  const save = async (kpi: Kpi | undefined, who: UserActor = w.people.admin) => {
-    const current = await settings.get(w.people.admin, 'bibliometrics');
-    return settings.update(who, 'bibliometrics', {
-      version: current.version,
-      values: kpi ? { kpi } : {},
-    });
-  };
-  /** A publication with a count (or none), dated by the agency (`issued`), by a provider (`given`), or not at all. */
-  const add = async (serviceId: string, count: number | undefined, dated: Dated = null) => {
-    const doi = uniqueDoi('kpi');
-    await makePublication(w.pool, {
-      serviceId,
-      doi,
-      ...(dated && 'given' in dated
-        ? { issued: `${dated.given}-01`, issuedPrecision: 'month' as const }
-        : {}),
-      metadata:
-        dated && 'issued' in dated
-          ? { issued: dated.issued, issuedPrecision: dated.precision }
-          : { issued: null, issuedPrecision: null },
-    });
-    if (count !== undefined) counts[doi] = count;
-    return doi;
-  };
-  const stored = async (serviceId: string, indicatorId: string) =>
-    (
-      await w.pool.query<{ period: string; value: string; source: string; updated_by: string }>(
-        `select to_char(period, 'YYYY-MM') as period, value_numeric::text as value, source, updated_by
-           from kpii_measurement where service_id = $1 and indicator_id = $2 order by period`,
-        [serviceId, indicatorId],
-      )
-    ).rows;
-  const values = async (serviceId: string, indicatorId: string) =>
-    Object.fromEntries(
-      (await stored(serviceId, indicatorId)).map((row) => [row.period, Number(row.value)]),
-    );
-  const refresh = (serviceIds?: string[]) =>
-    w.biblio.citations.refresh(serviceIds ? 'manual' : 'schedule', { serviceIds });
+const kpiWorld = async (options: { clock?: () => Date } = {}) => {
+  const w = await startKpiWorld(h, options);
   return {
     ...w,
-    counts,
-    ind: { citations, publications, usage, note },
-    save,
-    add,
-    stored,
-    values,
-    refresh,
+    stored: (serviceId: string, indicatorId: string) => stored(w, serviceId, indicatorId),
+    values: (serviceId: string, indicatorId: string) => measurementsOf(w, serviceId, indicatorId),
   };
+};
+
+/** The measurements of a service's indicator, read straight from kpi.ingestion's table (a test may; module code may not). */
+async function stored(w: { pool: BiblioStarted['pool'] }, serviceId: string, indicatorId: string) {
+  return (
+    await w.pool.query<{ period: string; value: string; source: string; updated_by: string }>(
+      `select to_char(period, 'YYYY-MM') as period, value_numeric::text as value, source, updated_by
+         from kpii_measurement where service_id = $1 and indicator_id = $2 order by period`,
+      [serviceId, indicatorId],
+    )
+  ).rows;
 }
+const measurementsOf = async (
+  w: { pool: BiblioStarted['pool'] },
+  serviceId: string,
+  indicatorId: string,
+) =>
+  Object.fromEntries(
+    (await stored(w, serviceId, indicatorId)).map((row) => [row.period, Number(row.value)]),
+  );
 
 async function rejection(promise: Promise<unknown>): Promise<DomainError> {
   try {
@@ -122,8 +52,23 @@ async function rejection(promise: Promise<unknown>): Promise<DomainError> {
   throw new Error('expected a rejection');
 }
 
+describe('kpiPeriodOf', () => {
+  it.each([
+    // The run of the 1st writes the month that just ended.
+    ['2026-07-01T04:00:00.000Z', '2026-06'],
+    // A slice or a retry of the same refresh carries the same `since`; a refresh that began late in the month still writes the one before.
+    ['2026-07-31T23:59:59.999Z', '2026-06'],
+    ['2026-08-01T00:00:00.000Z', '2026-07'],
+    // The year boundary: 1 January writes December of the year before.
+    ['2027-01-01T04:00:00.000Z', '2026-12'],
+    ['2026-02-01T04:00:00.000Z', '2026-01'],
+  ])('%s writes %s', (since, period) => {
+    expect(kpiPeriodOf(new Date(since))).toBe(period);
+  });
+});
+
 describe('publicationMonths', () => {
-  const now = new Date('2026-06-15T00:00:00Z');
+  const period = '2026-06';
   it.each([
     [[], undefined, []],
     [['2026-06'], undefined, [['2026-06', 1]]],
@@ -137,8 +82,26 @@ describe('publicationMonths', () => {
         ['2026-06', 0],
       ],
     ],
-    // A month after this one counts in this one; a month before 1900 in January 1900.
-    [['2027-01'], undefined, [['2026-06', 1]]],
+    // A publication after the written month is left out (the run of its own month counts it).
+    [['2026-07'], undefined, []],
+    [['2027-01'], undefined, []],
+    [
+      ['2026-05', '2026-07', '2026-06'],
+      undefined,
+      [
+        ['2026-05', 1],
+        ['2026-06', 1],
+      ],
+    ],
+    // Only a later publication, but earlier months stored: they are written (0), up to the written month.
+    [
+      ['2026-08'],
+      '2026-05',
+      [
+        ['2026-05', 0],
+        ['2026-06', 0],
+      ],
+    ],
     // An earlier month the indicator holds starts the range, so a month whose publication was removed goes back to 0.
     [
       ['2026-05'],
@@ -159,14 +122,24 @@ describe('publicationMonths', () => {
       ],
     ],
   ] as const)('%j (stored from %s)', (months, first, expected) => {
-    expect(publicationMonths(months, first, now)).toEqual(
-      expected.map(([period, value]) => ({ period, value })),
+    expect(publicationMonths(months, first, period)).toEqual(
+      expected.map(([month, value]) => ({ period: month, value })),
     );
   });
-  it('starts no earlier than January 1900', () => {
-    expect(publicationMonths(['1899-07'], undefined, new Date('1900-02-01T00:00:00Z'))).toEqual([
+  it('ends at the given month, whatever it is', () => {
+    expect(publicationMonths(['2026-11', '2026-12', '2027-01'], undefined, '2026-12')).toEqual([
+      { period: '2026-11', value: 1 },
+      { period: '2026-12', value: 1 },
+    ]);
+  });
+  it('starts no earlier than January 1900, for a publication and for a stored month', () => {
+    expect(publicationMonths(['1899-07'], undefined, '1900-02')).toEqual([
       { period: '1900-01', value: 1 },
       { period: '1900-02', value: 0 },
+    ]);
+    expect(publicationMonths(['1900-02'], '1899-03', '1900-02')).toEqual([
+      { period: '1900-01', value: 0 },
+      { period: '1900-02', value: 1 },
     ]);
   });
 });
@@ -192,15 +165,15 @@ describe('the citations KPI', () => {
   });
 
   it('writes the new citations of the next month, so the months add up to the total, negative when the total fell', async () => {
-    let now = new Date('2026-04-10T12:00:00Z');
+    let now = new Date('2026-05-01T04:00:00Z');
     const w = await kpiWorld({ clock: () => now });
     await w.save({ citationsIndicatorId: w.ind.citations.id });
     const doi = await w.add(w.svc.id, 100);
     await w.refresh([w.svc.id]);
-    now = new Date('2026-05-10T12:00:00Z');
+    now = new Date('2026-06-01T04:00:00Z');
     w.counts[doi] = 130;
     await w.refresh([w.svc.id]);
-    now = new Date('2026-06-10T12:00:00Z');
+    now = new Date('2026-07-01T04:00:00Z');
     w.counts[doi] = 125;
     await w.refresh([w.svc.id]);
     expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({
@@ -210,24 +183,27 @@ describe('the citations KPI', () => {
     });
   });
 
-  it('replaces the month on a second run in it: one row, measured against the earlier months only', async () => {
-    let now = new Date('2026-05-10T12:00:00Z');
+  it('replaces the month on a second refresh for it: one row, measured against the earlier months only', async () => {
+    let now = new Date('2026-06-01T04:00:00Z');
     const w = await kpiWorld({ clock: () => now });
     await w.save({ citationsIndicatorId: w.ind.citations.id });
     const doi = await w.add(w.svc.id, 10);
     await w.refresh([w.svc.id]);
-    now = new Date('2026-06-02T12:00:00Z');
+    now = new Date('2026-07-01T04:00:00Z');
     w.counts[doi] = 14;
     await w.refresh([w.svc.id]);
-    now = new Date('2026-06-09T12:00:00Z');
+    // Run again the same day (a retry, or an operator's second run): June again, not July.
+    now = new Date('2026-07-01T09:00:00Z');
     w.counts[doi] = 15;
     await w.refresh([w.svc.id]);
     expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-05': 10, '2026-06': 5 });
   });
 
-  it('counts a value a person entered in an earlier month, so the sum still equals the total', async () => {
+  it('counts a value a person entered in an earlier month (before the opt-in locked it), so the sum still equals the total', async () => {
     const w = await kpiWorld();
     await w.save({ citationsIndicatorId: w.ind.citations.id });
+    // Opted out, the indicator is open to a person; opted in, it is locked (see "the lock against manual submissions").
+    await w.biblio.retrieval.set(w.people.admin, w.svc.id, false);
     await w.biblio.publications.list(w.people.admin, w.svc.id, { page: 0, pageSize: 5 });
     const ingestion = w.kernel.services.get('kpi.ingestion') as {
       measurements: {
@@ -240,33 +216,65 @@ describe('the citations KPI', () => {
       [{ indicator: w.ind.citations.id, period: '2026-02', value: 40 }],
       { source: 'form' },
     );
+    await w.biblio.retrieval.set(w.people.admin, w.svc.id, true);
     await w.add(w.svc.id, 50);
     await w.refresh([w.svc.id]);
     expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-02': 40, '2026-06': 10 });
   });
 
-  it('skips and counts a service with one publication the source does not know, and never writes a partial total', async () => {
+  it('leaves out a publication the source has never known, but skips a service whose lookup failed and never writes a partial total', async () => {
     const w = await kpiWorld();
     await w.save({ citationsIndicatorId: w.ind.citations.id });
     await w.add(w.svc.id, 300);
+    // Not in OpenAlex at all: left out of the total (never a 0), the service is still counted.
     await w.add(w.svc.id, undefined);
-    const report = await w.refresh([w.svc.id]);
-    expect(report).toMatchObject({ citationsWritten: 0, citationsSkippedIncomplete: 1 });
+    expect(await w.refresh([w.svc.id])).toMatchObject({
+      citationsWritten: 1,
+      citationsSkippedIncomplete: 0,
+    });
+    expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-06': 300 });
+
+    // A failed lookup (a timeout) makes the total partial: nothing is written.
+    const other = await kpiWorld();
+    await other.save({ citationsIndicatorId: other.ind.citations.id });
+    await other.add(other.svc.id, 300);
+    other.fail(await other.add(other.svc.id, 5));
+    expect(await other.refresh([other.svc.id])).toMatchObject({
+      citationsWritten: 0,
+      citationsSkippedIncomplete: 1,
+    });
+    expect(await other.stored(other.svc.id, other.ind.citations.id)).toEqual([]);
+  });
+
+  it('writes nothing for a service none of whose publications the source knows: unknown is not zero', async () => {
+    const w = await kpiWorld();
+    await w.save({ citationsIndicatorId: w.ind.citations.id });
+    await w.add(w.svc.id, undefined);
+    await w.add(w.svc.id, undefined);
+    expect(await w.refresh([w.svc.id])).toMatchObject({
+      citationsWritten: 0,
+      citationsSkippedNotCountable: 1,
+    });
     expect(await w.stored(w.svc.id, w.ind.citations.id)).toEqual([]);
   });
 
-  it('counts only this refresh: an old count of a DOI not found now does not complete the total', async () => {
-    let now = new Date('2026-06-01T12:00:00Z');
+  it('counts only this refresh: a DOI the source knew before and does not find now blocks the month, like a failed lookup', async () => {
+    let now = new Date('2026-06-01T04:00:00Z');
     const w = await kpiWorld({ clock: () => now });
     await w.save({ citationsIndicatorId: w.ind.citations.id });
     const doi = await w.add(w.svc.id, 5);
     await w.add(w.svc.id, 7);
     await w.refresh([w.svc.id]);
     delete w.counts[doi];
-    now = new Date('2026-06-08T12:00:00Z');
+    now = new Date('2026-07-01T04:00:00Z');
     const report = await w.refresh([w.svc.id]);
     expect(report).toMatchObject({ citationsWritten: 0, citationsSkippedIncomplete: 1 });
-    expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-06': 12 });
+    // June stays empty; the next complete month takes its citations, so the months still add up to the total.
+    expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-05': 12 });
+    w.counts[doi] = 6;
+    now = new Date('2026-08-01T04:00:00Z');
+    await w.refresh([w.svc.id]);
+    expect(await w.values(w.svc.id, w.ind.citations.id)).toEqual({ '2026-05': 12, '2026-07': 1 });
   });
 
   it('skips and counts a service whose KPI set does not hold the indicator', async () => {
@@ -307,7 +315,7 @@ describe('the citations KPI', () => {
 });
 
 describe('the publications KPI', () => {
-  it('writes every month from the first publication to now, by the provider date, else the agency month or day', async () => {
+  it('writes every month from the first publication to the month that just ended, by the provider date, else the agency month or day', async () => {
     const w = await kpiWorld();
     await w.save({ publicationsIndicatorId: w.ind.publications.id });
     await w.add(w.svc.id, undefined, { issued: '2026-02-17', precision: 'day' });
@@ -319,6 +327,8 @@ describe('the publications KPI', () => {
       `update biblio_publication set issued = '2026-06-01', issued_precision = 'month' where doi = $1`,
       [both],
     );
+    // Dated in July, the month the run happens in: left out until the run of 1 August.
+    await w.add(w.svc.id, undefined, { given: '2026-07' });
     const report = await w.refresh([w.svc.id]);
     expect(report).toMatchObject({
       publicationsKpi: 'on',
@@ -333,6 +343,29 @@ describe('the publications KPI', () => {
       '2026-04': 2,
       '2026-05': 0,
       '2026-06': 1,
+    });
+  });
+
+  it('counts a publication dated after the written month in its own month, by the run of that month', async () => {
+    let now = new Date('2026-07-01T04:00:00Z');
+    const w = await kpiWorld({ clock: () => now });
+    await w.save({ publicationsIndicatorId: w.ind.publications.id });
+    await w.add(w.svc.id, undefined, { given: '2026-06' });
+    await w.add(w.svc.id, undefined, { given: '2026-08' });
+    await w.refresh([w.svc.id]);
+    expect(await w.values(w.svc.id, w.ind.publications.id)).toEqual({ '2026-06': 1 });
+    now = new Date('2026-08-01T04:00:00Z');
+    await w.refresh([w.svc.id]);
+    expect(await w.values(w.svc.id, w.ind.publications.id)).toEqual({
+      '2026-06': 1,
+      '2026-07': 0,
+    });
+    now = new Date('2026-09-01T04:00:00Z');
+    await w.refresh([w.svc.id]);
+    expect(await w.values(w.svc.id, w.ind.publications.id)).toEqual({
+      '2026-06': 1,
+      '2026-07': 0,
+      '2026-08': 1,
     });
   });
 
@@ -400,7 +433,7 @@ describe('the publications KPI', () => {
       {
         id: crypto.randomUUID(),
         name: def.name,
-        data: { trigger: 'manual', serviceIds: [w.svc.id] },
+        data: { trigger: 'schedule' },
         attempt: 1,
         signal: new AbortController().signal,
       },
@@ -492,7 +525,7 @@ describe('the KPI settings', () => {
 });
 
 describe('the trusted write', () => {
-  it('is called by the refresh only: add, list, remove, check now and the history never write a KPI', async () => {
+  it('is called by the scheduled refresh only: add, list, remove, check now (asked and run) and the history never write a KPI', async () => {
     const w = await kpiWorld();
     await w.save({ citationsIndicatorId: w.ind.citations.id });
     const ingestion = w.kernel.services.get('kpi.ingestion') as {
@@ -506,8 +539,10 @@ describe('the trusted write', () => {
       await w.biblio.citations.requestRefresh(w.people.member, w.svc.id);
       await w.biblio.publications.setIssued(w.people.member, w.svc.id, added.id, '2024-03');
       await w.biblio.publications.remove(w.people.member, w.svc.id, added.id);
-      expect(spy).not.toHaveBeenCalled();
       await w.add(w.svc.id, 3);
+      // The refresh "check now" queues stores the count but writes no month.
+      expect(await w.checkNow(w.svc.id)).toMatchObject({ found: 1, citationsKpi: 'off' });
+      expect(spy).not.toHaveBeenCalled();
       await w.refresh([w.svc.id]);
       expect(spy).toHaveBeenCalledTimes(1);
       expect(spy.mock.calls[0]![2]).toEqual({ source: KPI_SOURCE });

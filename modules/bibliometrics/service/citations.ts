@@ -2,6 +2,10 @@
 // "check now" of one service, the history of a publication and the counts the list shows. The one way to change
 // `biblio_citation_run` and `biblio_citation_snapshot`; the job and the routes go through it.
 //
+// Only the services whose provider opted in (`biblio_service_retrieval`, ADR-0056 "Amended: the provider opts in") take part: the
+// refresh sends a DOI only when an opted-in service lists it, writes the KPIs only for opted-in services, and "check now" is a 409
+// for a service that has not opted in. What is stored stays readable either way.
+//
 // A missing number is never a zero (decision 5): a DOI a source does not know, a failed batch and a source that is off have
 // no snapshot, and the reads say `null`. Snapshots belong to the DOI, so a DOI that two services list is asked once.
 import { DomainError, NotFound, Conflict, Invalid, type Actor } from '@scorpion/contracts';
@@ -9,11 +13,27 @@ import type { AuthzService } from '@scorpion/core-authz/public';
 import { ids, type Db, type ModuleContext } from '@scorpion/kernel';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { and, eq, gt, inArray, sql } from 'drizzle-orm';
-import { citationRun, citationSnapshot, doiMetadata, publication } from '../db/schema.ts';
+import {
+  citationNotFound,
+  citationRun,
+  citationSnapshot,
+  doiMetadata,
+  kpiMonth,
+  publication,
+} from '../db/schema.ts';
 import type { BibliometricsSettings } from '../settings-schema.ts';
 import { PERMISSION_READ, PERMISSION_WRITE, RESOURCE_SERVICE } from './permissions.ts';
 import type { MetadataStore } from './publications.ts';
-import { kpiOff, writeKpi, type KpiReport, type KpiWriteDeps } from './kpi-write.ts';
+import {
+  DONE_OUTCOMES,
+  indicatorProblem,
+  kpiOff,
+  kpiPeriodOf,
+  writeKpi,
+  type KpiReport,
+  type KpiWriteDeps,
+} from './kpi-write.ts';
+import { optedInServices, type RetrievalService } from './retrieval.ts';
 import { SOURCE_BATCH_SIZE, type CitationSourceEntry, type SourceCounts } from './sources.ts';
 
 export const REFRESH_JOB = 'bibliometrics.citations.refresh';
@@ -22,8 +42,8 @@ export const CITATIONS_UPDATED_EVENT = 'bibliometrics.citations.updated@1';
 export const SLICE_SIZE = 2000;
 /** "Check now" is refused for this long after the last manual refresh of the service. */
 export const MANUAL_COOLDOWN_SECONDS = 600;
-/** The most points the history of a publication has: ten years of weeks. */
-export const HISTORY_MAX_POINTS = 520;
+/** The most points the history of a publication has: ten years of months. */
+export const HISTORY_MAX_POINTS = 120;
 /** The most DOIs whose metadata one slice looks up again (each lookup may take up to 5 s). */
 export const METADATA_RETRIES_PER_SLICE = 200;
 
@@ -54,8 +74,11 @@ export interface RefreshOptions {
  * refresh began (for the next slice). The `kpi*` counts are the Bibliographic KPI's (sprint 3).
  */
 export interface RefreshReport extends KpiReport {
-  /** `disabled` when the setting `enabled` is off: nothing was asked. */
-  skipped?: 'disabled';
+  /**
+   * `disabled` when the setting `enabled` is off; `not-opted-in` when "check now" ran for a service whose provider has opted out
+   * since; `nothing-to-catch-up` for a catch-up run (days 2 to 7) while the citations KPI is off or unusable. Nothing was asked.
+   */
+  skipped?: 'disabled' | 'not-opted-in' | 'nothing-to-catch-up';
   dois: number;
   services: number;
   sources: number;
@@ -72,7 +95,7 @@ export interface RefreshReport extends KpiReport {
 
 export interface HistoryPoint {
   source: string;
-  /** The UTC day of the snapshot, `YYYY-MM-DD`. */
+  /** The UTC day of the snapshot, `YYYY-MM-DD`: the day of the latest count of its month. */
   day: string;
   citedByCount: number;
   takenAt: Date;
@@ -81,7 +104,7 @@ export interface HistoryPoint {
 export interface History {
   publicationId: string;
   doi: string;
-  /** Oldest first: at most one point per source and day (the latest of that day), at most 520. */
+  /** Oldest first: at most one point per source and month (the latest count of that month), at most 120. */
   points: HistoryPoint[];
 }
 
@@ -111,7 +134,7 @@ export interface CitationService {
   refresh(trigger: RefreshTrigger, options?: RefreshOptions): Promise<RefreshReport>;
   /**
    * "Check now" for one service: needs `bibliometrics.publication.write` on the service; 404 for an unknown service, 409
-   * when lookups are off, 429 with `Retry-After` within ten minutes of the last one. Records a waiting run per source and
+   * when lookups are off or the provider has not opted in, 429 with `Retry-After` within ten minutes of the last one. Records a waiting run per source and
    * queues the job. Answers the run ids.
    */
   requestRefresh(actor: Actor, serviceId: string): Promise<{ runIds: string[] }>;
@@ -134,6 +157,8 @@ export interface CitationDeps {
   metadata: MetadataStore;
   /** Queues the job for a manual refresh. */
   enqueue: (data: RefreshJobData) => Promise<unknown>;
+  /** Whether a service's provider opted in to retrieval ("check now" asks it). */
+  retrieval: Pick<RetrievalService, 'isOptedInAsSystem'>;
   /** The Bibliographic KPI: kpi.framework's trusted reads and kpi.ingestion's trusted write. Absent: no KPI (the demo seed). */
   kpi?: KpiWriteDeps;
   clock?: () => Date;
@@ -201,12 +226,24 @@ export function createCitationService(
   }
   const primarySource = async () => (await primaryEntry())?.id ?? null;
 
-  /** The slice: distinct DOIs after `after`, in DOI order, with the services that list each; at most 2,000 of both. */
-  async function slice(options: RefreshOptions) {
+  /**
+   * The slice: distinct DOIs after `after`, in DOI order, with the services that list each; at most 2,000 of both. Only the
+   * publications of services whose provider opted in: a DOI that only other services list is not asked, and they get no KPI.
+   */
+  async function slice(options: RefreshOptions, catchUp: string | undefined) {
     const services = options.serviceIds?.map((id) => id.toLowerCase());
+    const done = sql.join(
+      DONE_OUTCOMES.map((outcome) => sql`${outcome}`),
+      sql`, `,
+    );
     const where = and(
       options.after ? gt(publication.doi, options.after) : undefined,
       services ? inArray(publication.serviceId, services) : undefined,
+      sql`${publication.serviceId} in ${optedInServices}`,
+      // A catch-up run: only the services whose citations month is not done yet.
+      catchUp === undefined
+        ? undefined
+        : sql`${publication.serviceId} not in (select ${kpiMonth.serviceId} from ${kpiMonth} where ${kpiMonth.period} = ${catchUp} and ${kpiMonth.outcome} in (${done}))`,
     );
     const rows = await db
       .select({
@@ -231,28 +268,43 @@ export function createCitationService(
     return { dois, serviceIds: [...serviceSet], next: more ? dois.at(-1) : undefined };
   }
 
-  /** Stores one batch's snapshots in one transaction; on failure none of the batch is stored. Returns how many. */
+  /**
+   * Stores one batch's snapshots, and the DOIs the source answered it does not know, in one transaction; on failure none of the batch
+   * is stored. Returns how many counts.
+   */
   async function storeBatch(
     runId: string,
     source: string,
     counts: ReadonlyMap<string, number>,
     batch: readonly string[],
+    notFound: readonly string[],
   ) {
+    const takenAt = clock();
     const rows = batch.flatMap((doi) => {
       const count = counts.get(doi);
       return count === undefined || !Number.isSafeInteger(count) || count < 0
         ? []
-        : [{ runId, doi, source, citedByCount: count, takenAt: clock() }];
+        : [{ runId, doi, source, citedByCount: count, takenAt }];
     });
-    if (rows.length === 0) return 0;
+    if (rows.length === 0 && notFound.length === 0) return 0;
     await db.tx(async (tx) => {
-      await tx
-        .insert(citationSnapshot)
-        .values(rows)
-        .onConflictDoUpdate({
-          target: [citationSnapshot.runId, citationSnapshot.doi],
-          set: { citedByCount: sql`excluded.cited_by_count`, takenAt: sql`excluded.taken_at` },
-        });
+      if (rows.length > 0)
+        await tx
+          .insert(citationSnapshot)
+          .values(rows)
+          .onConflictDoUpdate({
+            target: [citationSnapshot.runId, citationSnapshot.doi],
+            set: { citedByCount: sql`excluded.cited_by_count`, takenAt: sql`excluded.taken_at` },
+          });
+      // Not a count (unknown is never zero): the KPI tells "not in this source" from "the lookup failed" by it.
+      if (notFound.length > 0)
+        await tx
+          .insert(citationNotFound)
+          .values(notFound.map((doi) => ({ runId, doi, source, takenAt })))
+          .onConflictDoUpdate({
+            target: [citationNotFound.runId, citationNotFound.doi],
+            set: { takenAt: sql`excluded.taken_at` },
+          });
     });
     return rows.length;
   }
@@ -297,8 +349,9 @@ export function createCitationService(
       const known = new Map(
         [...answer.counts].filter(([doi]) => asked.has(doi) && !failedHere.has(doi)),
       );
+      const missing = batch.filter((doi) => !failedHere.has(doi) && !known.has(doi));
       try {
-        found += await storeBatch(runId, entry.id, known, batch);
+        found += await storeBatch(runId, entry.id, known, batch, missing);
       } catch (error) {
         ctx.log.warn(
           { source: entry.id, err: error },
@@ -402,7 +455,33 @@ export function createCitationService(
         return { ...report, skipped: 'disabled' };
       }
 
-      const part = await slice(options);
+      // A "check now" whose provider opted out after asking: its waiting runs say why they stayed empty.
+      if (
+        trigger === 'manual' &&
+        options.serviceIds?.length === 1 &&
+        !(await deps.retrieval.isOptedInAsSystem(options.serviceIds[0]!))
+      ) {
+        for (const run of waiting.filter((r) => r.finishedAt === null))
+          await db
+            .update(citationRun)
+            .set({ error: 'the service has not opted in', finishedAt: sql`now()` })
+            .where(eq(citationRun.id, run.id));
+        return { ...report, skipped: 'not-opted-in' };
+      }
+
+      // The run of the 1st takes every opted-in service; the runs of days 2 to 7 (by `since`, so every slice of one refresh agrees)
+      // catch up: only the services whose citations month that just ended is not done (a lookup failed, or the run of the 1st did
+      // not happen). They need the citations KPI; without it there is nothing to catch up.
+      // A refresh named for some services (the demo seed) is never a catch-up: only the schedule's run of every service is.
+      const catchUp =
+        trigger === 'schedule' && options.serviceIds === undefined && since.getUTCDate() !== 1;
+      if (catchUp) {
+        const citationsId = settings.kpi.citationsIndicatorId;
+        if (!deps.kpi || !citationsId || (await indicatorProblem(deps.kpi, citationsId)))
+          return { ...report, skipped: 'nothing-to-catch-up' };
+      }
+
+      const part = await slice(options, catchUp ? kpiPeriodOf(since) : undefined);
       report.dois = part.dois.length;
       report.services = part.serviceIds.length;
       const manualService = trigger === 'manual' ? (options.serviceIds?.[0] ?? null) : null;
@@ -427,8 +506,9 @@ export function createCitationService(
         report.failed += counts.failed;
       }
 
-      // The KPI after the counts of every source are stored; only here (a test checks that nothing else writes it).
-      if (deps.kpi && sources.length > 0)
+      // The KPI after the counts of every source are stored; only here (a test checks that nothing else writes it), and only for the
+      // scheduled refresh, which writes the month before it began. "Check now" refreshes the counts but writes no month.
+      if (trigger === 'schedule' && deps.kpi && sources.length > 0)
         Object.assign(
           report,
           await writeKpi(db, deps.kpi, {
@@ -437,7 +517,7 @@ export function createCitationService(
             serviceIds: part.serviceIds,
             lastDoi: part.next,
             since,
-            now: clock(),
+            period: kpiPeriodOf(since),
             log: ctx.log,
           }),
         );
@@ -456,6 +536,8 @@ export function createCitationService(
       const sources = enabledSources(settings);
       if (sources.length === 0)
         throw new Conflict('Citation lookups are turned off on this instance.');
+      if (!(await deps.retrieval.isOptedInAsSystem(service)))
+        throw new Conflict('The provider of this service has not allowed citation lookups for it.');
       const runIds = await db.tx(async (tx) => {
         // One request per service at a time: the check and the insert are one step.
         await tx.execute(
@@ -509,6 +591,7 @@ export function createCitationService(
           and(eq(publication.id, publicationId.toLowerCase()), eq(publication.serviceId, service)),
         );
       if (!row) throw new NotFound('This service has no such publication.');
+      // The latest count of each source and UTC month; `day` is the day of that count.
       const { rows } = await db.execute<{
         source: string;
         day: string;
@@ -516,14 +599,15 @@ export function createCitationService(
         taken_at: Date | string;
       }>(sql`
         select source, day, cited_by_count, taken_at from (
-          select distinct on (source, day) source, day, cited_by_count, taken_at
+          select distinct on (source, month) source, day, cited_by_count, taken_at
             from (
-              select source, to_char(taken_at at time zone 'UTC', 'YYYY-MM-DD') as day, cited_by_count, taken_at
+              select source, to_char(taken_at at time zone 'UTC', 'YYYY-MM') as month,
+                     to_char(taken_at at time zone 'UTC', 'YYYY-MM-DD') as day, cited_by_count, taken_at
                 from ${citationSnapshot}
                where doi = ${row.doi}
             ) snapshots
-           order by source, day, taken_at desc
-        ) daily
+           order by source, month, taken_at desc
+        ) monthly
         order by taken_at desc
         limit ${HISTORY_MAX_POINTS}`);
       return {

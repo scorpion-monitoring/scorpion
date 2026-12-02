@@ -47,6 +47,11 @@ export const gridRowSchema = z.object({
     })
     .nullable()
     .describe('The value stored for the month, or `null` while the month has none.'),
+  locked: z
+    .boolean()
+    .describe(
+      'Another module fills this indicator in for the service (such as the Bibliographic KPIs of a service opted in to citation retrieval): a submission of it is refused with a 422, and deleting the month keeps its value.',
+    ),
 });
 
 export const coverageMonthSchema = z.object({
@@ -170,6 +175,7 @@ const gridRowOut = (row: GridRow) => ({
   necessity: row.necessity,
   min: row.min,
   max: row.max,
+  locked: row.locked,
   measurement: row.measurement && {
     id: row.measurement.id,
     value: row.measurement.value,

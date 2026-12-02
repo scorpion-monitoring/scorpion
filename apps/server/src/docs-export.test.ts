@@ -39,6 +39,8 @@ describe('the files of the export', () => {
       'openapi/full.json',
       'openapi/registry.json',
       'openapi/core-only.json',
+      'openapi/denbi.json',
+      'openapi/nfdi.json',
     ]) {
       expect(paths, path).toContain(path);
     }
@@ -52,7 +54,7 @@ describe('the files of the export', () => {
     const info = json('docs-export.json') as Record<string, unknown>;
     expect(info).toMatchObject({
       schemaVersion: EXPORT_SCHEMA_VERSION,
-      profiles: ['core-only', 'full', 'registry'],
+      profiles: ['core-only', 'denbi', 'full', 'nfdi', 'registry'],
     });
     expect(info.scorpionVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(info.files).toEqual(
@@ -116,14 +118,14 @@ describe('the modules', () => {
     expect(ingestion).toMatchObject({
       kind: 'optional',
       displayName: 'KPI data submission',
-      profiles: ['full'],
+      profiles: ['denbi', 'full', 'nfdi'],
     });
     expect(ingestion.dependencies).toEqual(
       expect.arrayContaining(['kpi.framework', 'registry.services']),
     );
     expect(modules.find((module) => module.id === 'core.authz')).toMatchObject({
       kind: 'core',
-      profiles: ['core-only', 'full', 'registry'],
+      profiles: ['core-only', 'denbi', 'full', 'nfdi', 'registry'],
     });
   });
 
@@ -147,8 +149,10 @@ describe('the modules', () => {
     const profiles = rows('profiles.json');
     expect(profiles.map((profile) => [profile.name, profile.status])).toEqual([
       ['core-only', 'defined'],
+      ['denbi', 'defined'],
       ['full', 'defined'],
       ['kpi-tracker', 'planned'],
+      ['nfdi', 'defined'],
       ['nfdi-onboarding', 'planned'],
       ['registry', 'defined'],
     ]);
