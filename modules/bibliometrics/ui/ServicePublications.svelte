@@ -356,8 +356,8 @@
             class="border-base-300 flex flex-col gap-1 rounded-box border p-3"
             data-testid="publication"
           >
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div class="flex min-w-0 flex-col gap-1">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div class="flex min-w-0 flex-1 flex-col gap-1">
                 <a
                   class="link font-medium break-words"
                   href={doiHref(row.doi)}
@@ -391,7 +391,10 @@
                   <span class="text-sm font-medium">{t('biblio.date.missing')}</span>
                 {/if}
               </div>
-              <div class="flex flex-col items-end gap-1 text-sm" data-testid="publication-count">
+              <div
+                class="flex shrink-0 flex-col gap-1 text-sm whitespace-nowrap sm:items-end"
+                data-testid="publication-count"
+              >
                 {#if row.citedByCount !== null}
                   <span class="text-base font-semibold">
                     {t('biblio.col.citations')}: {row.citedByCount.toLocaleString(locale())}
