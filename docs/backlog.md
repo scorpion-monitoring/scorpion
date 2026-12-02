@@ -1337,3 +1337,46 @@ wrapper. If the contract holds, write the ADRs and a plan.
 - Notes on a series (from a period on) written by people, beyond the generated recipes.
 - Generated API clients for other languages from the v1 OpenAPI document (nearly free; a recipe in the docs would do).
 - A template repository or `npm create scorpion-connector` for contributors.
+
+## KPI breakdowns: downloads per channel and version (brainstorm, 2026-11-27)
+
+A service provider asked for "subservices" to report downloads per version and see how fast a new version is taken up, with the
+service's total as the sum. The brainstorm reframed this as a **breakdown of one measurement**, not a subservice: a version needs a label
+and a release date, not a description, members or a KPI set of its own. Downloads come from several channels (GitHub releases, PyPI,
+Docker, Bioconda, …), so a row is per channel **and** version. Not in a milestone; it needs an ADR (a new module and a new registry of
+`kpi.ingestion`) and a plan first. A GitHub Discussion asks the community for feedback.
+
+**Shape agreed in the brainstorm**
+
+- **A new optional module** (working name `kpi-breakdown`), like `bibliometrics` and `matomo`: it owns its tables (versions, breakdown
+  rows) and writes the service total through `upsertBatchAsSystem` with its own `source`. `kpii_measurement` and its
+  `(service, indicator, period)` key (defect 6), the v1 measurements, analytics and reports stay unchanged.
+- **Rows are `(service, indicator, period, channel, version)`**; `version` null means "version unknown" (a channel that reports no
+  versions, such as Docker Hub pulls per repository, still to be checked). `channel` is a `core.settings` vocabulary (rule 8).
+- **The total is derived, never entered twice.** Total = sum of the rows. Only additive indicators can have a breakdown (the
+  `additive: false` flag of the push-agent entry above).
+- **`kpi.ingestion` gains one registry**: a module claims a `(service, indicator)` from a start month. For a claimed pair a direct total
+  (form, file, `POST /api/v1/measurements`) is a 409 that points to the breakdown, and the Data Submission page shows the module's
+  breakdown editor in place of the number field, so providers keep one page and one reminder. Months before the start month keep their
+  reported totals. Turning it on breaks a provider's scripts that post that total: the switch must warn.
+- **One owner per channel.** The GitHub sync owns the `github` rows (release-asset downloads as counter readings, see "ADR: counter
+  readings" above; a gap stays unattributed); providers own the other channels. The API refuses rows of a channel an adapter owns. Whether
+  the GitHub source is this module's own job or a connector of the push-agent engine that returns values per version is open.
+- **Versions belong to the service**, with an optional release date: created by the sync, by a submission (label normalised, `v2.1.0` =
+  `2.1.0`, listed as created) or by hand; mergeable and archivable on the page.
+- **API** (additive to v1): `POST /api/v1/breakdowns?service=…` with items `{ kpi, date, channel, version, value }`, all or nothing, 422s
+  naming the path, the scoped submit check and a scope of its own. **Upsert per row** by default; `?replace=channel` makes the batch the
+  whole picture of each `(indicator, month, channel)` it names; `DELETE /api/v1/breakdowns/{id}` scoped to the service. The answer
+  returns the derived totals. `GET /api/v1/breakdowns` (envelope, sorted by month, indicator, channel, version, id) and
+  `GET`/`POST /api/v1/versions?service=…`.
+- **Uptake chart**: share per version over time (100 % stacked), grouped by major or minor version (each release for labels that are not
+  semver), and a view aligned on the release date; it names the channels it covers.
+
+**Riskiest assumption:** that the channels report per version. If Docker Hub and PyPI do not (without BigQuery), most rows are "version
+unknown" and the uptake chart shows GitHub alone.
+
+**Next step:** one month of the requesting provider's real numbers per channel, and a check of what the GitHub, PyPI, Docker Hub and
+Anaconda APIs return per version; then the ADR.
+
+**Parked:** real subservices (components with their own description and KPI set); other dimensions (country, institution, platform);
+breakdowns of non-additive indicators; merging versions through the API.
