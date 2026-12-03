@@ -1,0 +1,2 @@
+ALTER TABLE "identity_auth_method" ADD COLUMN "review_claims" jsonb;--> statement-breakpoint
+ALTER TABLE "identity_auth_method" ADD CONSTRAINT "identity_auth_method_review_claims_size" CHECK ("identity_auth_method"."review_claims" is null or octet_length("identity_auth_method"."review_claims"::text) <= 4096);

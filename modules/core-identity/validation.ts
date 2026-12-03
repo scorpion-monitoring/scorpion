@@ -11,6 +11,8 @@ export const PASSWORD_MAX = 255;
 /** RFC 5321: a mailbox address is at most 254 characters. */
 export const EMAIL_MAX = 254;
 export const SUBJECT_MAX = 255;
+/** A display name: plain text, at most 100 characters (the column's check). */
+export const DISPLAY_NAME_MAX = 100;
 
 export const username = z
   .string()
@@ -30,11 +32,27 @@ export const providerId = z
     'must be lower-case letters, digits and "-", starting with a letter',
   );
 
+/**
+ * What a provider sent about the person at the sign-in that created an account, kept for the
+ * approvers until the account is decided on (ADR 0059). Values are cleaned before they get here.
+ */
+export const reviewData = z.strictObject({
+  displayName: z.string().min(1).max(DISPLAY_NAME_MAX).optional(),
+  email: z.string().min(1).max(EMAIL_MAX).optional(),
+  emailVerified: z.boolean(),
+  claims: z
+    .array(z.strictObject({ name: z.string().min(1).max(100), value: z.string().min(1).max(200) }))
+    .max(10),
+});
+export type ReviewData = z.infer<typeof reviewData>;
+
 const localAuth = z.strictObject({ provider: z.literal('local'), password });
 const externalAuth = z.strictObject({
   provider: providerId.refine((value) => value !== 'local', 'is reserved for password accounts'),
   /** The user's id at the provider (the `sub` claim). */
   subject: z.string().min(1).max(SUBJECT_MAX),
+  /** What the provider sent, for the approvers (ADR 0059). */
+  review: reviewData.optional(),
 });
 
 export const createUserInput = z
@@ -45,6 +63,8 @@ export const createUserInput = z
     emailVerified: z.boolean().default(false),
     /** `pending` waits for approval (the default); `active` is for trusted callers such as `create-admin`. */
     status: z.enum(['pending', 'active']).default('pending'),
+    /** From the provider's claims (ADR 0059); the person can change it in the profile. */
+    displayName: z.string().trim().min(1).max(DISPLAY_NAME_MAX).optional(),
     auth: z.union([localAuth, externalAuth]),
   })
   .superRefine((value, ctx) => {
@@ -201,7 +221,6 @@ export const reauthenticateInput = z.strictObject({
   password: z.string().min(1).max(PASSWORD_MAX),
 });
 
-export const DISPLAY_NAME_MAX = 100;
 export const BIO_MAX = 2000;
 
 /** Text for a profile field: trimmed, no control characters (a bio may hold line breaks and tabs). */

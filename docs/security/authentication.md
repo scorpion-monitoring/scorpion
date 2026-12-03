@@ -40,9 +40,20 @@ did. An operator who needs more requires multi-factor authentication at the prov
 **Linking an identity** (ASVS 6.8.1). An address a provider asserts is not enough to enter the account that holds it. A first sign-in
 whose verified address belongs to an existing account links nothing and signs nobody in: the account's own address is mailed a link that
 names the provider, and the identity is linked only when the account holder, signed in to that account and recently authenticated,
-opens it within 10 minutes. The answer to the browser is the same whether or not a mail went out. There is no setting that trusts a
-provider's `email_verified` for linking. An account that has no password signs in at a provider it already has, which counts as the
-recent authentication.
+opens it within 10 minutes. The answer to the browser is the same whether or not a mail went out. An account that has no password signs
+in at a provider it already has, which counts as the recent authentication.
+
+Only an address the provider vouches for (`email_verified: true`) starts that mail, or one from a provider an administrator marked with
+`trustEmail` (ADR-0059), which then counts as verified everywhere. An address a provider sends **without** vouching for it never brings
+a link with a token into a mailbox: when another account holds it, the new account is created without it (the same outcome for the
+browser as for a free address), and the holder gets a notice without a token that says how to add the provider from the profile. A free
+unverified address is stored unverified and confirmed by the usual 24-hour link.
+
+**Taking an identity over from a duplicate** (ADR-0059). A profile link may move an identity from another account only when that account
+is `pending` or `rejected` (never approved) and the identity is its only way to sign in. The link needs the receiving account's session,
+a recent authentication and a complete sign-in at the provider in the same browser, so the person has proved control of the identity;
+the duplicate is withdrawn in the same transaction and the audit trail records `identity.authMethod.moved@1`. An approved account's
+identity is never moved.
 
 **The one exception: a migrated account** (ADR-0053, M13). The legacy migration creates each user as an account with no way to sign in
 and an open claim (one provider, the legacy username, an end). The first sign-in at **that** provider with the account's address marked
@@ -168,13 +179,15 @@ with a network trace and the server log and fails for a password, a token or a s
 
 ## Where the controls are tested
 
-| Control                                       | Test                                                                                                                       |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Context words                                 | `password-words.test.ts` (table), `password-policy.test.ts` (every entry point)                                            |
-| Breach check: hit, miss, timeout, off         | `packages/integrations/src/pwned-passwords.test.ts` (the adapter), `password-policy.test.ts` (the service)                 |
-| Throttle: slowed, not locked, the same answer | `login-throttle.test.ts` (clock, rollback, enumeration), `apps/server/src/credentials-routes.test.ts` (429, `Retry-After`) |
-| Reset link of 10 minutes                      | `recovery.test.ts`                                                                                                         |
-| Mail-confirmed linking                        | `oidc-accounts.test.ts`, `oidc-link.test.ts`, `oidc-accounts-routes.test.ts`, `oidc-keycloak.test.ts`                      |
-| Every pathway is denied by default            | `apps/server/src/defect-01.privilege-escalation.test.ts`                                                                   |
-| Password fields, paste, password managers     | `[ASVS-6.2.6]`, `[ASVS-6.2.7]` in `apps/web/e2e/password-fields.spec.ts` (Playwright)                                      |
-| No secret in an address, trace or log         | `apps/web/e2e/secrets.spec.ts`, `recovery.spec.ts`                                                                         |
+| Control                                       | Test                                                                                                                                          |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Context words                                 | `password-words.test.ts` (table), `password-policy.test.ts` (every entry point)                                                               |
+| Breach check: hit, miss, timeout, off         | `packages/integrations/src/pwned-passwords.test.ts` (the adapter), `password-policy.test.ts` (the service)                                    |
+| Throttle: slowed, not locked, the same answer | `login-throttle.test.ts` (clock, rollback, enumeration), `apps/server/src/credentials-routes.test.ts` (429, `Retry-After`)                    |
+| Reset link of 10 minutes                      | `recovery.test.ts`                                                                                                                            |
+| Mail-confirmed linking                        | `oidc-accounts.test.ts`, `oidc-link.test.ts`, `oidc-accounts-routes.test.ts`, `oidc-keycloak.test.ts`                                         |
+| Unverified addresses, takeover of a duplicate | `oidc-accounts.test.ts` (ADR-0059: no link token, the holder's notice, `trustEmail`, the takeover and its refusals, the race)                 |
+| Discovery redirects, userinfo                 | `oidc-provider.test.ts` (same origin only, hops, loops, a real server), `oidc-accounts.test.ts` (userinfo `sub`), `apps/web/e2e/oidc.spec.ts` |
+| Every pathway is denied by default            | `apps/server/src/defect-01.privilege-escalation.test.ts`                                                                                      |
+| Password fields, paste, password managers     | `[ASVS-6.2.6]`, `[ASVS-6.2.7]` in `apps/web/e2e/password-fields.spec.ts` (Playwright)                                                         |
+| No secret in an address, trace or log         | `apps/web/e2e/secrets.spec.ts`, `recovery.spec.ts`                                                                                            |

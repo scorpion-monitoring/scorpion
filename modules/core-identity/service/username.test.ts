@@ -32,6 +32,17 @@ describe('usernameBase', () => {
       { preferredUsername: '日本', email: 'kim@x.org' },
       'kim',
     ],
+    [
+      'the mapped claim before the preferred username',
+      { mapped: 'Ada L', preferredUsername: 'x' },
+      'ada-l',
+    ],
+    [
+      'the preferred username when the mapped claim cleans to nothing',
+      { mapped: '日本', preferredUsername: 'bo' },
+      'bo-user',
+    ],
+    ['an unverified address too', { email: 'Kim.Lee@example.org' }, 'kim-lee'],
     ['a fallback when there is nothing', {}, 'user'],
     ['a fallback when nothing usable is left', { preferredUsername: '!!!' }, 'user'],
     ['padding for a short name', { preferredUsername: 'al' }, 'al-user'],

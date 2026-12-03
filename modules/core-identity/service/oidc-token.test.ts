@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { SignJWT, exportJWK, exportSPKI, generateKeyPair, type JSONWebKeySet } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { InvalidIdToken, type IdTokenFailure } from './oidc-errors.ts';
-import { verifyIdToken } from './oidc-token.ts';
+import { mergeUserinfo, verifyIdToken, type IdentityClaims } from './oidc-token.ts';
 
 const ISSUER = 'https://idp.example.org/realms/test';
 const CLIENT = 'scorpion';
@@ -53,6 +53,33 @@ describe('verifyIdToken', () => {
       email: 'a@example.org',
       emailVerified: true,
       preferredUsername: 'alice',
+      authTime: undefined,
+      raw: { email: 'a@example.org', preferred_username: 'alice' },
+      received: expect.arrayContaining(['sub', 'email', 'email_verified', 'nonce']) as unknown,
+    });
+  });
+
+  it('returns the text claims about the person, bounded, without the protocol claims', async () => {
+    const claims = await verifyIdToken(
+      await sign({
+        ...baseClaims(),
+        name: 'Alice Example',
+        entitlement: ['a', 'b'],
+        age: 42,
+        nested: { x: 1 },
+        long: 'x'.repeat(501),
+        mixed: ['a', 1],
+        empty: '',
+        acr: 'loa2',
+      }),
+      keys,
+      expected,
+    );
+    expect(claims.raw).toEqual({
+      email: 'a@example.org',
+      preferred_username: 'alice',
+      name: 'Alice Example',
+      entitlement: ['a', 'b'],
     });
   });
 
@@ -244,5 +271,62 @@ describe('verifyIdToken: auth_time of a re-authentication (ADR 0025)', () => {
       reason: 'auth-time-missing',
     });
     await expect(verifyIdToken(await make(), keys, reauth)).rejects.toBeInstanceOf(InvalidIdToken);
+  });
+});
+
+describe('mergeUserinfo', () => {
+  const base = (over: Partial<IdentityClaims> = {}): IdentityClaims => ({
+    subject: 's-1',
+    email: undefined,
+    emailVerified: false,
+    preferredUsername: undefined,
+    authTime: undefined,
+    raw: {},
+    received: [],
+    ...over,
+  });
+
+  it.each([
+    [
+      'fills the address and its verification from userinfo',
+      base(),
+      { sub: 's-1', email: 'a@x.org', email_verified: true },
+      { email: 'a@x.org', emailVerified: true },
+    ],
+    [
+      'never verifies an id_token address with userinfo',
+      base({ email: 'a@x.org', emailVerified: false }),
+      { sub: 's-1', email: 'b@x.org', email_verified: true },
+      { email: 'a@x.org', emailVerified: false },
+    ],
+    [
+      'counts only the boolean true',
+      base(),
+      { sub: 's-1', email: 'a@x.org', email_verified: 'true' },
+      { email: 'a@x.org', emailVerified: false },
+    ],
+    [
+      'fills the preferred username',
+      base(),
+      { sub: 's-1', preferred_username: 'ada' },
+      { preferredUsername: 'ada' },
+    ],
+    [
+      'keeps the id_token preferred username',
+      base({ preferredUsername: 'mine' }),
+      { sub: 's-1', preferred_username: 'theirs' },
+      { preferredUsername: 'mine' },
+    ],
+  ])('%s', (_name, claims, userinfo, expected) => {
+    expect(mergeUserinfo(claims, userinfo)).toMatchObject(expected);
+  });
+
+  it('adds userinfo claims to raw, the id_token winning, without the protocol claims', () => {
+    const merged = mergeUserinfo(base({ raw: { name: 'From token' } }), {
+      sub: 's-1',
+      name: 'From userinfo',
+      voperson_id: 'ab@c.org',
+    });
+    expect(merged.raw).toEqual({ name: 'From token', voperson_id: 'ab@c.org' });
   });
 });

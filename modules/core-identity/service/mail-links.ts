@@ -12,6 +12,8 @@ export const SIGN_IN_PAGE = '/login';
 export const OIDC_LINK_PAGE = '/link-sign-in';
 /** Where a person who forgot their password asks for a link. */
 export const FORGOT_PASSWORD_PAGE = '/forgot-password';
+/** The signed-in person's own profile, where a sign-in provider is added. */
+export const PROFILE_PAGE = '/profile';
 /** Where an administrator reviews the accounts that wait for a decision. */
 export const REVIEW_PAGE = '/admin/users/pending';
 
@@ -24,6 +26,7 @@ export interface MailLinks {
   signIn(): string;
   forgotPassword(): string;
   review(): string;
+  profile(): string;
 }
 
 export function createMailLinks(config: Config): MailLinks {
@@ -37,5 +40,6 @@ export function createMailLinks(config: Config): MailLinks {
     signIn: () => page(SIGN_IN_PAGE),
     forgotPassword: () => page(FORGOT_PASSWORD_PAGE),
     review: () => page(REVIEW_PAGE),
+    profile: () => page(PROFILE_PAGE),
   };
 }

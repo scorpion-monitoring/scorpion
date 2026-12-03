@@ -303,6 +303,13 @@ export function createIdentityModule(options: IdentityModuleOptions = {}) {
         }),
         // A first sign-in at a provider found an account that holds the address; its holder was mailed a link (ADR 0026). Nothing was linked.
         'identity.authMethod.linkRequested@1': userEvent.extend({ provider: z.string() }),
+        // The profile link took an identity over from a duplicate account that a first sign-in created and nobody approved;
+        // that account (`fromUserId`) was withdrawn (ADR 0059). `userId` is the account that holds the identity now.
+        'identity.authMethod.moved@1': userEvent.extend({
+          provider: z.string(),
+          fromUserId: z.string(),
+          fromUsername: z.string(),
+        }),
         'identity.password.resetRequested@1': userEvent,
         'identity.password.reset@1': userEvent,
         'identity.password.changed@1': userEvent,
@@ -443,6 +450,16 @@ export function createIdentityModule(options: IdentityModuleOptions = {}) {
         budget,
         links,
       });
+      const recovery = createRecoveryService(ctx, {
+        sessions,
+        settings,
+        mail,
+        budget,
+        links,
+        authz,
+        policy,
+        throttle,
+      });
       const oidc = createOidcService(ctx, {
         authz,
         users,
@@ -458,17 +475,9 @@ export function createIdentityModule(options: IdentityModuleOptions = {}) {
         linking: oidcLink,
         mail,
         links,
-        exchangeTimeoutMs: options.oidcHttp?.exchangeTimeoutMs,
-      });
-      const recovery = createRecoveryService(ctx, {
-        sessions,
-        settings,
-        mail,
+        recovery,
         budget,
-        links,
-        authz,
-        policy,
-        throttle,
+        exchangeTimeoutMs: options.oidcHttp?.exchangeTimeoutMs,
       });
       const cleanup = createCleanupService(ctx, {
         authz,
@@ -511,7 +520,14 @@ export function createIdentityModule(options: IdentityModuleOptions = {}) {
           passwords: policy,
           throttle,
         }),
-        approval: createApprovalService(ctx, { sessions, authz, mail, links, avatarHashOf }),
+        approval: createApprovalService(ctx, {
+          sessions,
+          authz,
+          mail,
+          links,
+          avatarHashOf,
+          settings,
+        }),
         userAdmin,
       };
     },

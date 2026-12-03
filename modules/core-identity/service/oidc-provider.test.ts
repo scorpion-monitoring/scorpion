@@ -1,5 +1,8 @@
-// Discovery and the key set: caching, limits and failures, with a stub `fetch`.
-import { describe, expect, it } from 'vitest';
+// Discovery and the key set: caching, limits and failures, with a stub `fetch` (and one real server,
+// for the redirects).
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ProviderUnavailable } from './oidc-errors.ts';
 import {
   DISCOVERY_TTL_MS,
@@ -41,7 +44,7 @@ const json =
 const DISCOVERY = `${ISSUER}/.well-known/openid-configuration`;
 
 describe('discovery', () => {
-  it('reads the document from the issuer, without redirects, with a timeout, and caches it', async () => {
+  it('reads the document from the issuer, following redirects by hand, with a timeout, and caches it', async () => {
     let clock = 0;
     const { fetch, calls } = stub({ [DISCOVERY]: json(document()) });
     const client = createProviderClient({ fetch, now: () => clock });
@@ -52,7 +55,7 @@ describe('discovery', () => {
     });
     await client.discovery(provider);
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.init).toMatchObject({ redirect: 'error' });
+    expect(calls[0]!.init).toMatchObject({ redirect: 'manual' });
     expect(calls[0]!.init?.signal).toBeInstanceOf(AbortSignal);
     clock += DISCOVERY_TTL_MS + 1;
     await client.discovery(provider);
@@ -158,6 +161,132 @@ describe('discovery', () => {
   });
 });
 
+describe('discovery redirects', () => {
+  const MOVED = `${ISSUER}/profile/oidc/configuration`;
+  const redirect =
+    (location: string, status = 303) =>
+    () =>
+      new Response(null, { status, headers: { location } });
+
+  it.each([
+    ['an absolute 303', redirect(MOVED)],
+    ['a relative 303', redirect('/realms/test/profile/oidc/configuration')],
+    ['a 301', redirect(MOVED, 301)],
+    ['a 302', redirect(MOVED, 302)],
+    ['a 307', redirect(MOVED, 307)],
+    ['a 308', redirect(MOVED, 308)],
+  ])('follows %s on the issuer origin [ASVS-10.5.3]', async (_name, route) => {
+    const { fetch, calls } = stub({ [DISCOVERY]: route, [MOVED]: json(document()) });
+    const found = await createProviderClient({ fetch }).discovery(provider);
+    expect(found.tokenEndpoint).toBe(`${ISSUER}/token`);
+    expect(calls.map((call) => call.url)).toEqual([DISCOVERY, MOVED]);
+    expect(calls.every((call) => call.init?.redirect === 'manual')).toBe(true);
+  });
+
+  it('follows three redirects, but not four', async () => {
+    const hop = (n: number) => `${ISSUER}/hop${n}`;
+    const three = stub({
+      [DISCOVERY]: redirect(hop(1)),
+      [hop(1)]: redirect(hop(2)),
+      [hop(2)]: redirect(MOVED),
+      [MOVED]: json(document()),
+    });
+    await expect(createProviderClient({ fetch: three.fetch }).discovery(provider)).resolves.toEqual(
+      expect.objectContaining({ jwksUri: `${ISSUER}/certs` }),
+    );
+    const four = stub({
+      [DISCOVERY]: redirect(hop(1)),
+      [hop(1)]: redirect(hop(2)),
+      [hop(2)]: redirect(hop(3)),
+      [hop(3)]: redirect(MOVED),
+      [MOVED]: json(document()),
+    });
+    await expect(
+      createProviderClient({ fetch: four.fetch }).discovery(provider),
+    ).rejects.toBeInstanceOf(ProviderUnavailable);
+    expect(four.calls.map((call) => call.url)).not.toContain(MOVED);
+  });
+
+  it.each([
+    ['another host', 'https://evil.example.org/.well-known/openid-configuration'],
+    ['another port', 'https://idp.example.org:8443/realms/test/c'],
+    ['http on the same host', 'http://idp.example.org/realms/test/c'],
+    ['a javascript: URL', 'javascript:alert(1)'],
+  ])('refuses a redirect to %s [ASVS-10.5.3]', async (_name, location) => {
+    const { fetch, calls } = stub({
+      [DISCOVERY]: redirect(location),
+      [location]: json(document()),
+    });
+    await expect(createProviderClient({ fetch }).discovery(provider)).rejects.toBeInstanceOf(
+      ProviderUnavailable,
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  it('refuses a redirect without a location, a loop, and another 3xx', async () => {
+    const cases = [
+      stub({ [DISCOVERY]: () => new Response(null, { status: 303 }) }),
+      stub({ [DISCOVERY]: redirect(MOVED), [MOVED]: redirect(DISCOVERY) }),
+      stub({
+        [DISCOVERY]: () => new Response(null, { status: 304, headers: { location: MOVED } }),
+      }),
+    ];
+    for (const { fetch } of cases) {
+      await expect(createProviderClient({ fetch }).discovery(provider)).rejects.toBeInstanceOf(
+        ProviderUnavailable,
+      );
+    }
+  });
+
+  it('still refuses a document of another issuer after a redirect [ASVS-10.5.3]', async () => {
+    const { fetch } = stub({
+      [DISCOVERY]: redirect(MOVED),
+      [MOVED]: json(document({ issuer: `${ISSUER}/` })),
+    });
+    await expect(createProviderClient({ fetch }).discovery(provider)).rejects.toBeInstanceOf(
+      ProviderUnavailable,
+    );
+  });
+
+  it('does not follow a redirect for the key set', async () => {
+    const discovery = { authorizationEndpoint: '', tokenEndpoint: '', jwksUri: `${ISSUER}/certs` };
+    const { fetch, calls } = stub({ [discovery.jwksUri]: json({ keys: [] }) });
+    await createProviderClient({ fetch }).keys(provider, discovery);
+    expect(calls[0]!.init).toMatchObject({ redirect: 'error' });
+  });
+
+  describe('against a real server', () => {
+    let server: Server;
+    let origin: string;
+    beforeAll(async () => {
+      server = createServer((request, response) => {
+        if (request.url === '/.well-known/openid-configuration') {
+          response.writeHead(303, { location: '/profile/oidc/configuration' }).end();
+        } else if (request.url === '/profile/oidc/configuration') {
+          response.writeHead(200, { 'content-type': 'application/json' }).end(
+            JSON.stringify({
+              issuer: origin,
+              authorization_endpoint: `${origin}/a`,
+              token_endpoint: `${origin}/t`,
+              jwks_uri: `${origin}/j`,
+            }),
+          );
+        } else {
+          response.writeHead(404).end();
+        }
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+    afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+    it('follows a 303 with the platform fetch [ASVS-10.5.3]', async () => {
+      const local = { ...provider, issuer: origin };
+      expect((await createProviderClient().discovery(local)).jwksUri).toBe(`${origin}/j`);
+    });
+  });
+});
+
 describe('keys', () => {
   const discovery = { authorizationEndpoint: '', tokenEndpoint: '', jwksUri: `${ISSUER}/certs` };
   const keyset = { keys: [{ kty: 'RSA', kid: 'k1' }] };
@@ -196,5 +325,83 @@ describe('keys', () => {
     await expect(createProviderClient({ fetch }).keys(provider, discovery)).rejects.toBeInstanceOf(
       ProviderUnavailable,
     );
+  });
+});
+
+describe('userinfo', () => {
+  const USERINFO = `${ISSUER}/userinfo`;
+  const discovery = {
+    authorizationEndpoint: '',
+    tokenEndpoint: '',
+    jwksUri: `${ISSUER}/certs`,
+    userinfoEndpoint: USERINFO,
+  };
+
+  it('is read from the discovery document when the provider names it', async () => {
+    const { fetch } = stub({ [DISCOVERY]: json(document({ userinfo_endpoint: USERINFO })) });
+    expect((await createProviderClient({ fetch }).discovery(provider)).userinfoEndpoint).toBe(
+      USERINFO,
+    );
+    const none = stub({ [DISCOVERY]: json(document()) });
+    expect(
+      (await createProviderClient({ fetch: none.fetch }).discovery(provider)).userinfoEndpoint,
+    ).toBeUndefined();
+  });
+
+  it('refuses a discovery document with a userinfo endpoint over http on another host', async () => {
+    const { fetch } = stub({
+      [DISCOVERY]: json(document({ userinfo_endpoint: 'http://idp.example.org/userinfo' })),
+    });
+    await expect(createProviderClient({ fetch }).discovery(provider)).rejects.toBeInstanceOf(
+      ProviderUnavailable,
+    );
+  });
+
+  it('asks with the access token, follows no redirect, and returns the JSON object', async () => {
+    const { fetch, calls } = stub({
+      [USERINFO]: () =>
+        new Response(JSON.stringify({ sub: 's-1', name: 'Ada' }), {
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        }),
+    });
+    const answer = await createProviderClient({ fetch }).userinfo(discovery, 'at-123');
+    expect(answer).toEqual({ sub: 's-1', name: 'Ada' });
+    expect(calls[0]!.init).toMatchObject({
+      redirect: 'error',
+      headers: { authorization: 'Bearer at-123' },
+    });
+  });
+
+  it.each([
+    [
+      'a signed answer (application/jwt)',
+      () => new Response('eyJ.x.y', { headers: { 'content-type': 'application/jwt' } }),
+    ],
+    ['an answer without a content type', () => new Response(JSON.stringify({ sub: 's' }))],
+    ['an answer without sub', json({ name: 'Ada' })],
+    ['an answer with a number for sub', json({ sub: 1 })],
+    ['a JSON array', json([])],
+    ['a 401', json({ error: 'invalid_token' }, 401)],
+    ['a redirect', () => new Response(null, { status: 302, headers: { location: USERINFO } })],
+    [
+      'an answer over the size limit',
+      () =>
+        new Response(`{"sub":"s","x":"${'x'.repeat(2 * 1024 * 1024)}"}`, {
+          headers: { 'content-type': 'application/json' },
+        }),
+    ],
+  ])('is a ProviderUnavailable for %s', async (_name, route) => {
+    const { fetch } = stub({ [USERINFO]: route });
+    await expect(
+      createProviderClient({ fetch }).userinfo(discovery, 'at-123'),
+    ).rejects.toBeInstanceOf(ProviderUnavailable);
+  });
+
+  it('is a ProviderUnavailable when the provider names no endpoint', async () => {
+    const { fetch, calls } = stub({});
+    await expect(
+      createProviderClient({ fetch }).userinfo({ ...discovery, userinfoEndpoint: undefined }, 'at'),
+    ).rejects.toBeInstanceOf(ProviderUnavailable);
+    expect(calls).toHaveLength(0);
   });
 });

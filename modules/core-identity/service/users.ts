@@ -101,7 +101,7 @@ export function createUserService(
     async createUser(input) {
       const parsed = createUserInput.safeParse(input);
       if (!parsed.success) throw invalid(parsed.error);
-      const { username, email, emailVerified, status, auth } = parsed.data;
+      const { username, email, emailVerified, status, displayName, auth } = parsed.data;
 
       // The expensive part runs before the transaction, so it holds no connection and no locks.
       const passwordHash = 'password' in auth ? await hashPassword(auth.password) : null;
@@ -119,6 +119,7 @@ export function createUserService(
               email: email ?? null,
               emailVerifiedAt: emailVerified ? new Date() : null,
               status,
+              displayName: displayName ?? null,
             })
             .returning(publicColumns);
 
@@ -137,6 +138,7 @@ export function createUserService(
             provider: auth.provider,
             subject,
             passwordHash,
+            reviewClaims: 'review' in auth ? (auth.review ?? null) : null,
           });
           return toUser(created!, null);
         });

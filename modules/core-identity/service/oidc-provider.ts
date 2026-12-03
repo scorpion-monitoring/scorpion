@@ -1,6 +1,7 @@
 // Talking to an OIDC provider: discovery and the key set. Every request has a timeout, a size
-// limit and no redirects; both documents are cached, and a failure is a `ProviderUnavailable`
-// (502), never a stack trace. `fetch` is a parameter so tests can use a stub.
+// limit and no redirects, except that discovery follows a few redirects on the issuer's own origin
+// (ADR 0059); both documents are cached, and a failure is a `ProviderUnavailable` (502), never a
+// stack trace. `fetch` is a parameter so tests can use a stub.
 import type { JSONWebKeySet } from 'jose';
 import { z } from 'zod';
 import { ProviderUnavailable } from './oidc-errors.ts';
@@ -12,6 +13,15 @@ export const JWKS_TTL_MS = 10 * 60 * 1000;
 export const JWKS_REFRESH_COOLDOWN_MS = 30 * 1000;
 export const HTTP_TIMEOUT_MS = 10_000;
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
+/** How many redirects discovery follows, all on the issuer's origin. */
+export const DISCOVERY_MAX_REDIRECTS = 3;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** Which redirects a request may follow: none, or a few to the same origin. */
+interface FollowRedirects {
+  origin: string;
+  maxHops: number;
+}
 
 const endpoint = z.string().max(2000).refine(isSecureUrl, 'must be an https URL');
 const discoverySchema = z.object({
@@ -19,19 +29,29 @@ const discoverySchema = z.object({
   authorization_endpoint: endpoint,
   token_endpoint: endpoint,
   jwks_uri: endpoint,
+  userinfo_endpoint: endpoint.optional(),
 });
+const userinfoSchema = z.looseObject({ sub: z.string().min(1).max(255) });
 const jwksSchema = z.object({ keys: z.array(z.record(z.string(), z.unknown())).max(100) });
 
 export interface Discovery {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   jwksUri: string;
+  /** Absent when the provider names none. */
+  userinfoEndpoint?: string;
 }
 
 export interface ProviderClient {
   discovery(provider: OidcProvider): Promise<Discovery>;
   /** The provider's keys; `refresh` re-reads them (allowed once per cooldown). */
   keys(provider: OidcProvider, discovery: Discovery, refresh?: boolean): Promise<JSONWebKeySet>;
+  /**
+   * The userinfo answer for an access token (ADR 0059): a JSON object with a string `sub`. Not cached,
+   * no redirects, the same timeout and size limit; a signed or encrypted answer (`application/jwt`) is
+   * refused. Every failure is a `ProviderUnavailable`; the token is never logged or repeated.
+   */
+  userinfo(discovery: Discovery, accessToken: string): Promise<Record<string, unknown>>;
 }
 
 export interface ProviderClientOptions {
@@ -64,14 +84,49 @@ export function createProviderClient(options: ProviderClientOptions = {}): Provi
     return promise;
   }
 
-  async function getJson(url: string): Promise<unknown> {
-    try {
-      const response = await doFetch(url, {
-        headers: { accept: 'application/json' },
-        redirect: 'error',
+  /** One GET; with `follow`, same-origin redirects are followed by hand, up to `maxHops`. */
+  async function get(
+    url: string,
+    follow: FollowRedirects | undefined,
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
+    const seen = new Set<string>();
+    let current = url;
+    for (let hop = 0; ; hop++) {
+      seen.add(current);
+      const response = await doFetch(current, {
+        headers: { accept: 'application/json', ...headers },
+        redirect: follow ? 'manual' : 'error',
         signal: AbortSignal.timeout(timeoutMs),
       });
+      if (!follow || !REDIRECT_STATUSES.has(response.status)) return response;
+      await response.body?.cancel();
+      const location = response.headers.get('location');
+      if (location === null || hop >= follow.maxHops) throw new Error('redirect refused');
+      const next = new URL(location, current).toString();
+      // Only to the issuer's origin, never to http (outside localhost), and never in a circle.
+      if (!isSecureUrl(next) || new URL(next).origin !== follow.origin || seen.has(next)) {
+        throw new Error('redirect refused');
+      }
+      current = next;
+    }
+  }
+
+  async function getJson(
+    url: string,
+    follow?: FollowRedirects,
+    options: { headers?: Record<string, string>; jsonOnly?: boolean } = {},
+  ): Promise<unknown> {
+    try {
+      const response = await get(url, follow, options.headers);
       if (!response.ok || response.body === null) throw new Error(`status ${response.status}`);
+      if (options.jsonOnly) {
+        const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+        if (type !== 'application/json') {
+          await response.body.cancel();
+          throw new Error('not JSON');
+        }
+      }
       const reader = response.body.getReader();
       const chunks: Uint8Array[] = [];
       let size = 0;
@@ -99,14 +154,19 @@ export function createProviderClient(options: ProviderClientOptions = {}): Provi
       if (cached && now() - cached.at < DISCOVERY_TTL_MS) return Promise.resolve(cached.value);
       return once(`discovery:${keyOf(provider)}`, async () => {
         const url = `${provider.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`;
-        const parsed = discoverySchema.safeParse(await getJson(url));
-        // The document must name the issuer we were configured with, character for character.
+        const follow = { origin: new URL(url).origin, maxHops: DISCOVERY_MAX_REDIRECTS };
+        const parsed = discoverySchema.safeParse(await getJson(url, follow));
+        // The document must name the issuer we were configured with, character for character,
+        // wherever a redirect led.
         if (!parsed.success || parsed.data.issuer !== provider.issuer)
           throw new ProviderUnavailable();
         const value: Discovery = {
           authorizationEndpoint: parsed.data.authorization_endpoint,
           tokenEndpoint: parsed.data.token_endpoint,
           jwksUri: parsed.data.jwks_uri,
+          ...(parsed.data.userinfo_endpoint === undefined
+            ? {}
+            : { userinfoEndpoint: parsed.data.userinfo_endpoint }),
         };
         discoveries.set(keyOf(provider), { value, at: now() });
         return value;
@@ -128,6 +188,18 @@ export function createProviderClient(options: ProviderClientOptions = {}): Provi
         keySets.set(keyOf(provider), { value, at: now() });
         return value;
       });
+    },
+
+    async userinfo(discovery, accessToken) {
+      if (discovery.userinfoEndpoint === undefined) throw new ProviderUnavailable();
+      const parsed = userinfoSchema.safeParse(
+        await getJson(discovery.userinfoEndpoint, undefined, {
+          headers: { authorization: `Bearer ${accessToken}` },
+          jsonOnly: true,
+        }),
+      );
+      if (!parsed.success) throw new ProviderUnavailable();
+      return parsed.data;
     },
   };
 }

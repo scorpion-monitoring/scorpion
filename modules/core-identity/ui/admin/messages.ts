@@ -39,6 +39,11 @@ export const adminMessages: UiMessages = {
     'admin.pending.lead':
       'These people registered and cannot sign in until an administrator approves them. They are told by mail.',
     'admin.pending.requested': 'Requested',
+    'admin.pending.signIn': 'Signed in with',
+    'admin.pending.password': 'Password registration',
+    'admin.pending.unconfirmed': 'not confirmed',
+    'admin.pending.addressInUse': 'This address belongs to another account.',
+    'admin.pending.addressHeldBy': 'This address belongs to the account {name}.',
     'admin.pending.role': 'Role given on approval',
     'admin.pending.roleHint': 'Every account you approve here gets this role.',
     'admin.pending.approve': 'Approve',
@@ -142,6 +147,11 @@ export const adminMessages: UiMessages = {
     'admin.pending.lead':
       'Diese Personen haben sich registriert und können sich erst anmelden, wenn ein Administrator sie freigibt. Sie werden per E-Mail informiert.',
     'admin.pending.requested': 'Angefragt',
+    'admin.pending.signIn': 'Angemeldet mit',
+    'admin.pending.password': 'Registrierung mit Passwort',
+    'admin.pending.unconfirmed': 'nicht bestätigt',
+    'admin.pending.addressInUse': 'Diese Adresse gehört zu einem anderen Konto.',
+    'admin.pending.addressHeldBy': 'Diese Adresse gehört zum Konto {name}.',
     'admin.pending.role': 'Rolle bei der Freigabe',
     'admin.pending.roleHint': 'Jedes Konto, das Sie hier freigeben, erhält diese Rolle.',
     'admin.pending.approve': 'Freigeben',

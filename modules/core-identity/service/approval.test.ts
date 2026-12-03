@@ -6,9 +6,10 @@ import {
   Unauthorized,
   type Actor,
 } from '@scorpion/contracts';
-import { makeRole, makeRoleAssignment, makeUser } from '@scorpion/testing';
+import { makeAuthMethod, makeRole, makeRoleAssignment, makeUser } from '@scorpion/testing';
 import { describe, expect, it } from 'vitest';
 import { useIdentity } from '../test/harness.ts';
+import { settingsSchema } from './settings.ts';
 
 const identity = useIdentity();
 
@@ -226,8 +227,109 @@ describe('listPending', () => {
       'createdAt',
       'email',
       'id',
+      'signIn',
       'username',
     ]);
+    expect(one.users[0]!.signIn).toBeNull();
+  });
+
+  describe('what the provider sent (ADR 0059)', () => {
+    const settings = {
+      get: () =>
+        Promise.resolve(
+          settingsSchema.parse({
+            oidcProviders: [
+              {
+                id: 'corp',
+                displayName: 'Corp SSO',
+                issuer: 'https://idp.example.org',
+                clientId: 'scorpion',
+              },
+            ],
+          }),
+        ),
+    };
+    const review = (over: Record<string, unknown> = {}) => ({
+      displayName: 'Ada Lovelace',
+      email: 'ada@example.org',
+      emailVerified: false,
+      claims: [{ name: 'voperson_id', value: 'ab12@community.example.org' }],
+      ...over,
+    });
+
+    it('lists it with the provider name, and names the holder of the address to a reader of accounts', async () => {
+      const { kernel, identity: id } = await identity.start({ settings });
+      const admin = await makeAdmin(kernel.pool);
+      await makeUser(kernel.pool, { username: 'holder', email: 'held@example.org' });
+      const unverified = await makeUser(kernel.pool, {
+        status: 'pending',
+        email: 'ada@example.org',
+      });
+      await makeAuthMethod(kernel.pool, unverified, { provider: 'corp', reviewClaims: review() });
+      const withoutAddress = await makeUser(kernel.pool, { status: 'pending', email: null });
+      await makeAuthMethod(kernel.pool, withoutAddress, {
+        provider: 'gone',
+        reviewClaims: review({ email: 'held@example.org', displayName: undefined }),
+      });
+
+      const { users } = await id.approval.listPending(actorOf(admin), { page: 0, pageSize: 10 });
+      expect(users.map((u) => u.signIn)).toEqual([
+        {
+          provider: 'corp',
+          providerName: 'Corp SSO',
+          displayName: 'Ada Lovelace',
+          email: 'ada@example.org',
+          emailVerified: false,
+          addressInUse: false,
+          claims: [{ name: 'voperson_id', value: 'ab12@community.example.org' }],
+        },
+        {
+          provider: 'gone',
+          providerName: 'gone', // no longer configured
+          email: 'held@example.org',
+          emailVerified: false,
+          addressInUse: true,
+          addressHeldBy: 'holder',
+          claims: [{ name: 'voperson_id', value: 'ab12@community.example.org' }],
+        },
+      ]);
+    });
+
+    it('does not name the holder to an approver who may not read accounts [ASVS-8.2.3]', async () => {
+      const { kernel, identity: id } = await identity.start({ settings });
+      const role = await makeRole(kernel.pool, {
+        permissions: ['core.identity.user.list-pending'],
+      });
+      const approver = await makeUser(kernel.pool);
+      await makeRoleAssignment(kernel.pool, approver, role.key);
+      await makeUser(kernel.pool, { username: 'holder', email: 'held@example.org' });
+      const pending = await makeUser(kernel.pool, { status: 'pending', email: null });
+      await makeAuthMethod(kernel.pool, pending, {
+        provider: 'corp',
+        reviewClaims: review({ email: 'held@example.org' }),
+      });
+      const { users } = await id.approval.listPending(actorOf(approver), {
+        page: 0,
+        pageSize: 10,
+      });
+      expect(users[0]!.signIn).toMatchObject({ addressInUse: true });
+      expect(users[0]!.signIn).not.toHaveProperty('addressHeldBy');
+    });
+
+    it.each(['approve', 'reject'] as const)(
+      'is cleared when an administrator decides (%s)',
+      async (verb) => {
+        const { kernel, identity: id } = await identity.start({ settings });
+        const admin = await makeAdmin(kernel.pool);
+        const pending = await makeUser(kernel.pool, { status: 'pending' });
+        await makeAuthMethod(kernel.pool, pending, { provider: 'corp', reviewClaims: review() });
+        await (verb === 'approve'
+          ? id.approval.approve(actorOf(admin), pending.id)
+          : id.approval.reject(actorOf(admin), pending.id));
+        const methods = await all(kernel, 'identity_auth_method');
+        expect(methods.map((m) => m.review_claims)).toEqual([null]);
+      },
+    );
   });
 
   it('refuses an anonymous caller (denied)', async () => {

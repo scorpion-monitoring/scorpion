@@ -337,7 +337,8 @@ describe('nothing secret is logged or answered', () => {
     }
 
     const everything = logText() + JSON.stringify(bodies);
-    for (const secret of [...seen, idp.clientSecret, 'stub-access-token', 'bad-nonce-value']) {
+    expect(idp.accessTokens.length).toBeGreaterThan(0);
+    for (const secret of [...seen, ...idp.accessTokens, idp.clientSecret, 'bad-nonce-value']) {
       expect(secret.length).toBeGreaterThan(5);
       expect(everything).not.toContain(secret);
     }
