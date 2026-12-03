@@ -50,6 +50,7 @@ describe('the module', () => {
       'identity.admin.created@1',
       'identity.authMethod.linkRequested@1',
       'identity.authMethod.linked@1',
+      'identity.authMethod.moved@1',
       'identity.email.verified@1',
       'identity.login.failed@1',
       'identity.password.changed@1',
