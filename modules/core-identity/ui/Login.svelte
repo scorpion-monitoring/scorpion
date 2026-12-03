@@ -63,7 +63,7 @@
 
 <div class="mx-auto flex max-w-md flex-col gap-6">
   {#if pending}
-    <PendingApproval />
+    <PendingApproval viaProvider={data.error === 'account-pending'} />
   {:else}
     <h1 class="text-2xl font-bold">{t('login.title')}</h1>
 

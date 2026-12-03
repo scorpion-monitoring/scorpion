@@ -33,6 +33,7 @@ export function useStubProvider() {
   });
   const idp = new Proxy({} as StubIdp, {
     get: (_target, key) => Reflect.get(current!, key) as unknown,
+    set: (_target, key, value) => Reflect.set(current!, key, value),
   });
 
   /**

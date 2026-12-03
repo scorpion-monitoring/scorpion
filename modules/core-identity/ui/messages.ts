@@ -36,7 +36,7 @@ const accountMessages: UiMessages = {
     'login.notice.passwordChanged': 'Your password was changed. Sign in again with the new one.',
     'login.notice.signedOut': 'You were signed out.',
     'login.oidcError.account-pending':
-      'Your account is waiting for approval. You are told by mail when an administrator has looked at it. If you already have an account here, sign in with it and add this sign-in provider on your profile page instead; this request is then withdrawn.',
+      'Your account is waiting for approval. You are told by mail when an administrator has looked at it.',
     'login.oidcError.state-invalid': 'This sign-in link is not valid or has expired. Start again.',
     'login.oidcError.provider-denied': 'The sign-in at the provider was not completed. Try again.',
     'login.oidcError.provider-unavailable':
@@ -49,6 +49,10 @@ const accountMessages: UiMessages = {
     'pending.title': 'Your account is waiting for approval',
     'pending.body':
       'The password is right, but an administrator has not approved your account yet. You can sign in as soon as they have; you will be told by mail.',
+    'pending.bodyProvider':
+      'You signed in, but an administrator has not approved your account yet. You can sign in as soon as they have; you will be told by mail if your provider gave us an address.',
+    'pending.otherAccount':
+      'Already have an account here? Sign in with it and add this sign-in provider on your profile page instead. This request is then withdrawn.',
     'pending.contact': 'Questions? Write to {contact}.',
     'pending.home': 'Go to the start page',
 
@@ -303,7 +307,7 @@ const accountMessages: UiMessages = {
       'Ihr Passwort wurde geändert. Melden Sie sich mit dem neuen Passwort erneut an.',
     'login.notice.signedOut': 'Sie wurden abgemeldet.',
     'login.oidcError.account-pending':
-      'Ihr Konto wartet auf Freigabe. Sie erfahren per E-Mail, wenn eine Administratorin oder ein Administrator es geprüft hat. Wenn Sie hier bereits ein Konto haben, melden Sie sich stattdessen damit an und fügen Sie diesen Anmeldedienst auf Ihrer Profilseite hinzu; diese Anfrage wird dann zurückgezogen.',
+      'Ihr Konto wartet auf Freigabe. Sie erfahren per E-Mail, wenn eine Administratorin oder ein Administrator es geprüft hat.',
     'login.oidcError.state-invalid':
       'Dieser Anmeldelink ist ungültig oder abgelaufen. Beginnen Sie von vorn.',
     'login.oidcError.provider-denied':
@@ -318,6 +322,10 @@ const accountMessages: UiMessages = {
     'pending.title': 'Ihr Konto wartet auf Freigabe',
     'pending.body':
       'Das Passwort ist richtig, aber ein Administrator hat Ihr Konto noch nicht freigegeben. Sie können sich anmelden, sobald das geschehen ist; Sie erfahren es per E-Mail.',
+    'pending.bodyProvider':
+      'Sie haben sich angemeldet, aber ein Administrator hat Ihr Konto noch nicht freigegeben. Sie können sich anmelden, sobald das geschehen ist; Sie erfahren es per E-Mail, wenn Ihr Anmeldedienst uns eine Adresse übermittelt hat.',
+    'pending.otherAccount':
+      'Sie haben hier bereits ein Konto? Melden Sie sich damit an und fügen Sie diesen Anmeldedienst stattdessen auf Ihrer Profilseite hinzu. Diese Anfrage wird dann zurückgezogen.',
     'pending.contact': 'Fragen? Schreiben Sie an {contact}.',
     'pending.home': 'Zur Startseite',
 

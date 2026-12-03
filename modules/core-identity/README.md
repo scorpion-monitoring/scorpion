@@ -27,7 +27,7 @@ account routes.
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | Permissions  | `core.identity.session.manage`, `core.identity.session.manage-any`, `core.identity.me.read`, `core.identity.user.read`, `core.identity.user.list-pending`, `core.identity.user.approve`, `core.identity.user.reject`, `core.identity.user.deactivate`, `core.identity.token.read`, `core.identity.token.manage`, `core.identity.token.manage-any`, `core.identity.auth-method.link`, `core.identity.password.change`, `core.identity.email.verify`, `core.identity.profile.read`, `core.identity.profile.update`, `core.identity.role.read`, `core.identity.role.assign`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | none                                                          |
 | Settings     | `localAccounts` (default `true`, enforced on the server), `approvalPolicy` (default `manual`), `oidcProviders` (default none: OIDC is off; [below](#oidc-sign-in)), `sessions` (lifetimes and the recent-authentication window; [below](#sessions-the-cookie-and-csrf)), `retention` and `mailBudgets` (today's constants as defaults; [below](#settings)), `passwordBreachCheck` and `loginThrottle` ([Passwords](#passwords-and-the-throttle)). Read through `ctx.settings` (stored by [core.settings](../core-settings/README.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | none                                                          |
-| Events       | depends on `core.authz` (which emits `authz.role.assigned@1` and `authz.role.removed@1` for the changes made here), on `core.settings` (settings, secrets, and the user preference that picks the language of a mail), on `core.blob` (the avatar) and on `core.notifications` (every mail); emits `identity.admin.created@1`, `identity.user.registered@1`, `identity.user.approved@1`, `identity.user.rejected@1`, `identity.user.deactivated@1`, `identity.authMethod.linked@1`, `identity.authMethod.linkRequested@1`, `identity.token.created@1`, `identity.token.revoked@1`, `identity.token.rotated@1`, `identity.password.resetRequested@1`, `identity.password.reset@1`, `identity.password.changed@1`, `identity.email.verified@1`, `identity.profile.updated@1`, `identity.user.purged@1` through the outbox; handles `system.ready` only (issues the first-run token, below, and names the OIDC providers without a stored client secret in the log)                                                                                                                                                                                                                                       | none; `core.audit` records every one of them (see its README) |
+| Events       | depends on `core.authz` (which emits `authz.role.assigned@1` and `authz.role.removed@1` for the changes made here), on `core.settings` (settings, secrets, and the user preference that picks the language of a mail), on `core.blob` (the avatar) and on `core.notifications` (every mail); emits `identity.admin.created@1`, `identity.user.registered@1`, `identity.user.approved@1`, `identity.user.rejected@1`, `identity.user.deactivated@1`, `identity.authMethod.linked@1`, `identity.authMethod.linkRequested@1`, `identity.authMethod.moved@1`, `identity.token.created@1`, `identity.token.revoked@1`, `identity.token.rotated@1`, `identity.password.resetRequested@1`, `identity.password.reset@1`, `identity.password.changed@1`, `identity.email.verified@1`, `identity.profile.updated@1`, `identity.user.purged@1` through the outbox; handles `system.ready` only (issues the first-run token, below, and names the OIDC providers without a stored client secret in the log)                                                                                                                                                                                                        | none; `core.audit` records every one of them (see its README) |
 | Registries   | declares `auth.approvalPolicy`, contributes `manual` to it; contributes the one entry to `kernel.authenticator` (session cookie, `Authorization: Bearer`, `X-API-Key`; the entry names the cookie, `sessionCookie`, so the rate limiter can tell a browser's request from an anonymous one, by its presence only); contributes to `authz.defaultRole` the permissions of the role `user` ([below](#roles-and-permissions)); contributes its eight mail templates to `notify.template` ([below](#mail)) and `notify.recipientAddress` (how core.notifications finds a user's address for the administrator's test mail)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | none                                                          |
 | Jobs         | `core.identity.cleanup`, hourly (`0 * * * *`, UTC), 2 retries, 5 minutes ([below](#cleanup-job)); `core.identity.login-failures`, every five minutes, turns a closed window of failed sign-ins into audit events ([below](#the-audit-of-sign-ins))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | none                                                          |
 | CLI commands | `scorpion create-admin --username <name> --email <address>` (password from the prompt or stdin)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | none                                                          |
@@ -54,7 +54,7 @@ cross-site HTML form from reaching them ([ADR-0007](../../docs/adr/0007-session-
 | `POST /account/reauthenticate/oidc/{provider}` | `core.identity.session.manage`, session only         | as `start`, for the caller's own session: the authorisation request carries `prompt=login` and `max_age=0`, the callback sets the session's authentication time and sends no cookie. 404 when the account has no sign-in at that provider. Strict rate limit. Audited                                                                                                                                                                                                                                         |
 | `POST /users/{id}/sessions/revoke`             | `core.identity.session.manage-any`                   | `{ revoked }`: ends every open session of the user. 404 unknown user, 422 malformed id. Audited, and the event `identity.sessions.revoked@1`                                                                                                                                                                                                                                                                                                                                                                  |
 | `POST /system/sessions/revoke-all`             | `core.identity.session.manage-any`                   | `{ revoked }`: ends every open session of every user **except the caller's own**. Audited, and the event `identity.sessions.revokedAll@1` with the count                                                                                                                                                                                                                                                                                                                                                      |
-| `GET /users/pending`                           | `core.identity.user.list-pending`                    | list envelope, oldest first                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `GET /users/pending`                           | `core.identity.user.list-pending`                    | list envelope, oldest first; each entry has `signIn`, what the provider sent ([Claim mapping](#claim-mapping)), or `null`                                                                                                                                                                                                                                                                                                                                                                                     |
 | `GET /users`                                   | `core.identity.user.read`                            | list envelope of accounts (`id`, `username`, `displayName`, `email`, `emailVerified`, `status`, `createdAt`; never a hash, a bio or an avatar). Query: `status` (`pending`, `active`, `rejected`, `deactivated`; without it the rejected ones are left out), `q` (the start of the username or the address, at most 100 characters), `sort` (`username`, `email`, `status`, `createdAt`) and `dir`; always sorted by the column and then by id, so a page never repeats or skips a row. 422 for any bad value |
 | `GET /users/{id}`                              | `core.identity.user.read`                            | one account, the same fields. 404 unknown, 422 malformed id                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `GET /users/{id}/roles`                        | `core.identity.user.read` and `core.authz.role.read` | list envelope of `{ key }`. 404 unknown account                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -132,8 +132,15 @@ right password) to wait; signing in does not tell whether a username exists.
 
 - **Providers** are `settings.oidcProviders`, a list of `{ id, displayName, issuer, clientId, scopes }` (`id`: lower-case
   letters, digits and `-`, at most 32, not `local`; `issuer`: https, or http for localhost; `scopes` default
-  `openid email profile` and must contain `openid`). The list is empty by default, which turns OIDC off. `localAccounts`
-  governs the password only; **OIDC has no setting of its own and ignores `localAccounts`**.
+  `openid email profile` and must contain `openid`), with the optional claim mapping of
+  [ADR-0059](../../docs/adr/0059-oidc-claim-mapping-userinfo-and-discovery-redirects.md) ([below](#claim-mapping)). The list
+  is empty by default, which turns OIDC off. `localAccounts` governs the password only; **OIDC has no setting of its own
+  and ignores `localAccounts`**.
+- **Issuer** must be exactly the `issuer` of the provider's discovery document, character for character: a trailing `/`
+  on one side and not on the other is a mismatch, and every sign-in fails with 502. Discovery is
+  `<issuer>/.well-known/openid-configuration`; a redirect there (`301`, `302`, `303`, `307`, `308`) is followed, at most
+  3 times and only to the issuer's own origin (scheme, host and port), never to http outside localhost and never in a
+  circle. The issuer check applies to the document the redirects end at.
 - **Redirect URI** is fixed by the route: `<ORIGIN><BASE_PATH>/api/internal/auth/oidc/<id>/callback`. Register exactly
   that at the provider.
 - **Client secret**: the encrypted secrets store of [core.settings](../core-settings/README.md), under the name
@@ -155,27 +162,89 @@ right password) to wait; signing in does not tell whether a username exists.
   replayed or other-browser state is a 400, and two parallel callbacks give one winner.
 - **id_token** (`service/oidc-token.ts`, `jose`): signature by the provider's JWKS (RS256, PS256, ES256 only; `none` and
   HMAC refused), `iss`, `aud` (and `azp`), required `exp` / `iat` / `sub`, `nbf`, a 60 s clock skew, and the `nonce`. Any
-  failure is a 401 with no session and no user. Discovery and the JWKS are fetched with a 10 s timeout, a 1 MiB limit and
-  no redirects, cached (1 h and 10 min; an unknown `kid` re-reads the keys once per 30 s); an unreachable or malformed
-  provider is a 502. The code exchange is raced against the same 10 s.
+  failure is a 401 with no session and no user. Discovery and the JWKS are fetched with a 10 s timeout and a 1 MiB limit,
+  cached (1 h and 10 min; an unknown `kid` re-reads the keys once per 30 s); the JWKS, the token and the userinfo
+  requests follow no redirect, discovery only the same-origin ones above. An unreachable or malformed provider is a 502. The code exchange is raced against the same 10 s. A provider that signs id_tokens with an HMAC algorithm (`HS*`)
+  cannot be used (the sign-in fails with reason `algorithm`): configure an asymmetric algorithm for the client there.
 - **First login** with an unknown `(provider, sub)` creates a user: status from the `auth.approvalPolicy` registry
   (`provider` is the provider id; the default `manual` policy leaves it `pending`, and a pending account gets a 403 and
-  no session), the address stored **only when the provider sent `email_verified: true`** (the boolean), the username
-  derived from `preferred_username`, else the address before `@`, else `user`: lower-cased, accents removed, anything
-  else `-`, padded to 3 and cut to 31, made unique with a hash suffix of the identity (`sam`, `sam-1a2b`, …). Claims decide nothing else.
+  no session). The address is stored **verified when the provider sent `email_verified: true`** (the boolean) or the
+  provider has `trustEmail`; otherwise it is stored **unverified** and the verification mail goes to it, as for a
+  password registration, unless another account holds it ([below](#an-address-another-account-holds)). The username
+  comes from the provider's `usernameClaim` (the part before `@` of its value), else `preferred_username`, else the
+  address before `@` (verified or not), else `user`: lower-cased, accents removed, anything else `-`, padded to 3 and cut
+  to 31, made unique with a hash suffix of the identity (`sam`, `sam-1a2b`, …). The display name comes from
+  `displayNameClaims`, once; the person can change it. Claims decide nothing else, and the identity is always
+  `(provider, sub)`. A pairwise `sub` is stable for one client only: a new client id at the provider means new identities.
 - **A first sign-in with an address an account holds links nothing** ([below](#linking-a-provider-by-mail-confirmation)), with one exception: an account the legacy migration created, which its owner claims ([below](#claiming-a-migrated-account)). Before 0.6.0 a verified address on both sides linked and signed in; a provider's word for an address is no longer enough to enter that account.
 - **Linking from the profile**: `POST …/link` needs a session (an access token gets 403). The callback adds the identity to
-  that user; an identity that belongs to anyone, or a provider the user already has, is a 409.
+  that user; a provider the user already has is a 409, and so is an identity that belongs to another account, except a
+  duplicate ([below](#taking-an-identity-over-from-a-duplicate-account)).
 - **Events**: provisioning emits `identity.user.registered@1` in the transaction that creates the user and its identity;
   linking emits `identity.authMethod.linked@1 { userId, username, provider, via: 'email' | 'profile' }` (`email`: the account holder confirmed the mailed link; `claim`: a migrated account was claimed, ADR-0053), and a link mail emits
-  `identity.authMethod.linkRequested@1 { userId, username, provider }`. Signing in emits
-  nothing. No subject, address or secret is in either.
+  `identity.authMethod.linkRequested@1 { userId, username, provider }`. Taking an identity over from a duplicate also
+  emits `identity.authMethod.moved@1 { userId, username, provider, fromUserId, fromUsername }`. Signing in emits
+  `identity.session.created@1`. No subject, address or secret is in any of them.
 - **Bootstrap**: OIDC provisioning never makes an administrator. "No administrator yet" means "no user holds the Admin
   role", so an OIDC account, pending or active, does not end the first-run bootstrap. An approval policy that
   activates OIDC accounts at once gives them the role `user` in the transaction that creates them; a pending one gets
   its role with the approval.
-- **Trust.** The provider's `email_verified` decides whether an address is stored for a new account and whether a link mail is sent; it never links by itself. List only providers you trust anyway: a provider you list can still create accounts with any address it vouches for, which wait for approval.
+- **Trust.** The provider's `email_verified` (or `trustEmail`) decides whether an address counts as verified for a new account and whether a link mail is sent; it never links by itself. List only providers you trust anyway: a provider you list can still create accounts with any address it vouches for, which wait for approval.
 - **Not yet:** a public list of providers for the login page (M5), cleanup of expired login states (sprint 5's hourly job).
+
+### Claim mapping
+
+[ADR-0059](../../docs/adr/0059-oidc-claim-mapping-userinfo-and-discovery-redirects.md). Some providers, often proxies in
+research and education federations, send no `preferred_username`, no `email_verified`, a community identifier instead,
+and some claims only from userinfo. Each provider entry may set, all optional, with today's behaviour as the default:
+
+| Setting             | Default              | Meaning                                                                                                                                                                                                                                                                                                  |
+| ------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `usernameClaim`     | `preferred_username` | The claim the username of a new account is made from; the part before `@` of its value (an address, `HASH@COMMUNITY`). Falls back to the chain above when the claim is missing.                                                                                                                          |
+| `displayNameClaims` | none                 | Up to 3 entries; the display name of a new account is the first that has a value. An entry may join two claims with a space (`given_name family_name`). Cleaned and cut to 100 characters.                                                                                                               |
+| `trustEmail`        | `false`              | Treat the provider's `email` as verified without `email_verified: true`. It then starts the mail-confirmed link of an existing account and counts as verified for the approval policy (also one that activates by address domain). Turn it on only for a provider whose addresses you know are verified. |
+| `reviewClaims`      | none                 | Up to 10 claims shown to the approvers on the pending list and in the mail `identity.registration-request` (for example `voperson_id`, `schac_home_organization`). Values cleaned and cut to 200 characters.                                                                                             |
+| `userinfo`          | `false`              | At a first sign-in, also read the provider's `userinfo_endpoint` with the access token (no redirects, 10 s, 1 MiB, JSON only; a signed answer is refused). Its `sub` must be the id_token's, or the sign-in is refused (`verification-failed`). The id_token wins where both send a claim.               |
+
+A claim name is a letter, then letters, digits, `_`, `.`, `:` or `-`, at most 100 characters; the protocol claims (`iss`,
+`sub`, `aud`, `exp`, `iat`, `nbf`, `jti`, `nonce`, `azp`, `at_hash`, `c_hash`, `auth_time`, `acr`, `amr`, `sid`) are
+refused. Only text claims are read: a string, or a list of strings (joined with `, `).
+
+**What a provider sends.** A first sign-in logs `oidc claims received` with the **names** of the claims in the id_token
+(and `oidc userinfo claims received` for userinfo), never their values. Sign in once and read the log to choose the
+mapping.
+
+**What the approvers see.** For an account that waits for approval, the sign-in keeps what the provider sent in
+`identity_auth_method.review_claims` (the display name, the address and whether it counts as verified, and the
+`reviewClaims`; at most 4 KiB). `GET /users/pending` returns it as `signIn` (`null` for a password registration), with
+`addressInUse` when another account holds the address and `addressHeldBy`, that account's username, for a caller who
+also holds `core.identity.user.read`. The approval mail lists it too and marks an unconfirmed address. It is cleared
+when the account is approved or rejected, and an account an approval policy activates at once keeps none.
+
+### An address another account holds
+
+A first sign-in whose address an account holds:
+
+- **Verified** (`email_verified: true`, or `trustEmail`): nothing is linked and nobody is signed in; the holder is mailed
+  a link to confirm ([below](#linking-a-provider-by-mail-confirmation)).
+- **Not verified**: the provider's word is not enough to bring a link with a token into anybody's mailbox (ADR-0059). A
+  new account is created **without** the address, exactly as for an address nobody holds (the browser learns nothing
+  about the holder), and the holder gets the mail `identity.oidc-address-in-use`: no token, the provider's name, and
+  "if this was you, sign in and add the provider on your profile page". The approvers see that the address belongs to
+  another account.
+
+### Taking an identity over from a duplicate account
+
+A person who signs in at a provider before adding it to the account they have gets a new, pending account that holds
+the identity. When they then add the provider from the profile of their real account, the link **takes the identity
+over** from that duplicate if it is `pending` or `rejected` and the identity is its only way to sign in: in one
+transaction, with the rows locked, the auth method moves to the signed-in account, the duplicate is soft-deleted and
+`rejected` (purged later by the cleanup job), its review data and open mail tokens are deleted, and
+`identity.authMethod.linked@1` and `identity.authMethod.moved@1` are emitted. An approval of the duplicate at the same
+moment and the takeover: one wins. An identity is never taken from an account that is `active` or `deactivated` (deleted
+or not), or that has another way to sign in; that stays a 409. It is safe because the link needs the signed-in,
+recently authenticated session of the receiving account and a complete sign-in at the provider in the same browser: the
+person has just proved they control the identity, and the duplicate was never approved and holds nothing.
 
 ### Linking a provider by mail confirmation
 
@@ -186,7 +255,7 @@ right password) to wait; signing in does not tell whether a username exists.
 3. The account holder opens the link (`<ORIGIN><BASE_PATH>/link-sign-in#token=…`; the page is M5's), signs in to their account if they are not, and the page posts the token to `POST /account/oidc-link/confirm`. The call needs a **session of that account** (another account's session gets 400 and leaves the link usable; an access token 403), and a **recent authentication** (ADR-0025). One conditional update claims the token for that account, and the identity is added in the same transaction: two requests with the link link once. 409 if the identity belongs to an account already.
 4. An account that has **no password** (it signs in only at providers) confirms the same way: it signs in at a provider it already has, which is the recent authentication.
 
-There is no setting that trusts a provider's `email_verified` for linking. Linking from the profile (`POST …/link`) is unchanged: signed in and recently authenticated.
+Only an address the provider vouches for starts this, or one from a provider with `trustEmail` ([Claim mapping](#claim-mapping)). Linking from the profile (`POST …/link`) is unchanged: signed in and recently authenticated.
 
 ### Claiming a migrated account
 
@@ -279,16 +348,17 @@ username with a taken address is the same 409. The details:
 Eight templates of the registry `notify.template` (`service/mail-templates.ts`), each in English and German, built on the shared layout of
 core.notifications:
 
-| Template                        | To                                 | When                                            | Flags                     |
-| ------------------------------- | ---------------------------------- | ----------------------------------------------- | ------------------------- |
-| `identity.welcome`              | the person who registered          | register (pending review, or active at once)    | category `account`        |
-| `identity.registration-request` | every active administrator         | register, when the account waits for review     | category `administration` |
-| `identity.approved`             | the person                         | approval (with a sign-in link)                  | category `account`        |
-| `identity.rejected`             | the person                         | rejection (with the instance's contact address) | category `account`        |
-| `identity.password-reset`       | the account behind the address     | reset request                                   | `sensitive`, `mandatory`  |
-| `identity.email-verification`   | the address to confirm             | register, address change, resend                | `sensitive`, `mandatory`  |
-| `identity.register-attempt`     | the owner of a taken address       | register with a taken address                   | `mandatory`               |
-| `identity.oidc-link`            | the account that holds the address | a provider asserted its verified address        | `sensitive`, `mandatory`  |
+| Template                        | To                                 | When                                                                         | Flags                     |
+| ------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------- | ------------------------- |
+| `identity.welcome`              | the person who registered          | register (pending review, or active at once)                                 | category `account`        |
+| `identity.registration-request` | every active administrator         | register, when the account waits for review                                  | category `administration` |
+| `identity.approved`             | the person                         | approval (with a sign-in link)                                               | category `account`        |
+| `identity.rejected`             | the person                         | rejection (with the instance's contact address)                              | category `account`        |
+| `identity.password-reset`       | the account behind the address     | reset request                                                                | `sensitive`, `mandatory`  |
+| `identity.email-verification`   | the address to confirm             | register, address change, resend, a first sign-in with an unverified address | `sensitive`, `mandatory`  |
+| `identity.register-attempt`     | the owner of a taken address       | register with a taken address                                                | `mandatory`               |
+| `identity.oidc-link`            | the account that holds the address | a provider asserted its verified address                                     | `sensitive`, `mandatory`  |
+| `identity.oidc-address-in-use`  | the account that holds the address | a provider sent it, unverified, at a first sign-in                           | `mandatory`               |
 
 An account with no address gets no mail. Every mail is queued inside the transaction of the work (register, approve, reject, reset request,
 verification request, address change), with a rollback test for each. Adding a template: contribute an entry built with `defineTemplate`
@@ -409,8 +479,9 @@ Approving flips the status and gives the role in the same transaction ([Roles](#
 ## Mails that also go to the inbox
 
 `identity-mail.ts` passes `inApp: true` (so `core.notifications` also writes an inbox item, in the same transaction, honouring the person's
-switches) for three templates, decided in M5 sprint 4 (`INBOX_TEMPLATES`): `identity.registration-request` (to each administrator, with the link to
-the pending page), `identity.approved` and `identity.register-attempt` (the notice to the holder of an address that somebody tried to register). The
+switches) for four templates, decided in M5 sprint 4 and ADR-0059 (`INBOX_TEMPLATES`): `identity.registration-request` (to each administrator, with the link to
+the pending page), `identity.approved`, `identity.register-attempt` (the notice to the holder of an address that somebody tried to register) and
+`identity.oidc-address-in-use` (the same for an address a provider sent without vouching for it). The
 welcome mail (the person cannot sign in yet), `identity.rejected` (the account is gone) and the three whose link is a credential (reset,
 verification, provider link; they are `sensitive`) never do. See "Which mails earn an inbox item" in the README of `core.notifications`.
 
