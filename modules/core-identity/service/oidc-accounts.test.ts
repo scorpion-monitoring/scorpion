@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { makeMember } from '../test/harness.ts';
 import { failOutbox, tokenFrom } from '../test/mail.ts';
 import { hashMailToken } from './mail-tokens.ts';
+import { ProviderUnavailable } from './oidc-errors.ts';
 import {
   count,
   flow,
@@ -407,6 +408,109 @@ describe('the first login (provisioning)', () => {
       expect(await rows(kernel, 'select review_claims from identity_auth_method')).toEqual([
         { review_claims: null },
       ]);
+    });
+
+    describe('userinfo', () => {
+      const withUserinfo = (over: Record<string, unknown> = {}) =>
+        mapped({ userinfo: true, ...over });
+      const onlyInUserinfo = (over: Record<string, unknown> = {}) =>
+        fresh({
+          preferredUsername: undefined,
+          email: undefined,
+          emailVerified: undefined,
+          claims: {},
+          userinfo: {
+            name: 'Grace Hopper',
+            email: 'grace@example.org',
+            voperson_id: 'gh@community.example.org',
+          },
+          ...over,
+        });
+
+      it('fills what the id_token lacks from userinfo at a first sign-in', async () => {
+        const { kernel, identity: id } = await start({ settings: withUserinfo() });
+        await expect(id.oidc.complete(await flow(id, onlyInUserinfo()))).rejects.toBeInstanceOf(
+          Forbidden,
+        );
+        const [user] = await rows(
+          kernel,
+          'select username, display_name, email, email_verified_at from identity_user',
+        );
+        expect(user).toEqual({
+          username: 'grace-hopper',
+          display_name: 'Grace Hopper',
+          email: 'grace@example.org',
+          email_verified_at: null,
+        });
+        expect(idp.requests.userinfo).toBeGreaterThan(0);
+      });
+
+      it('keeps the id_token value when both send a claim', async () => {
+        const { kernel, identity: id } = await start({ settings: withUserinfo() });
+        await expect(
+          id.oidc.complete(await flow(id, onlyInUserinfo({ claims: { name: 'Token Name' } }))),
+        ).rejects.toBeInstanceOf(Forbidden);
+        expect(await rows(kernel, 'select display_name from identity_user')).toEqual([
+          { display_name: 'Token Name' },
+        ]);
+      });
+
+      it('refuses the sign-in when userinfo names another subject [ASVS-10.5.2]', async () => {
+        const { kernel, identity: id } = await start({ settings: withUserinfo() });
+        idp.faults = { userinfoSubject: 'somebody-else' };
+        try {
+          await expect(id.oidc.complete(await flow(id, onlyInUserinfo()))).rejects.toMatchObject({
+            reason: 'userinfo-subject',
+          });
+        } finally {
+          idp.faults = {};
+        }
+        expect(await count(kernel, 'identity_user')).toBe(0);
+      });
+
+      it.each([
+        ['userinfo fails', () => (idp.fail.userinfo = true)],
+        ['the answer is a signed JWT', () => (idp.faults = { userinfoAsJwt: true })],
+        ['the provider names no userinfo endpoint', () => (idp.offerUserinfo = false)],
+      ])('is a ProviderUnavailable when %s, and creates nothing', async (_name, fault) => {
+        const { kernel, identity: id } = await start({ settings: withUserinfo() });
+        fault();
+        try {
+          await expect(id.oidc.complete(await flow(id, onlyInUserinfo()))).rejects.toBeInstanceOf(
+            ProviderUnavailable,
+          );
+        } finally {
+          idp.fail.userinfo = false;
+          idp.faults = {};
+          idp.offerUserinfo = true;
+        }
+        expect(await count(kernel, 'identity_user')).toBe(0);
+      });
+
+      it('does not ask userinfo for an identity that is known, nor when the setting is off', async () => {
+        const { kernel, identity: id } = await start({ settings: withUserinfo() });
+        const user = await makeMember(kernel.pool);
+        await makeAuthMethod(kernel.pool, user, { provider: 'stub', subject: 'known-sub' });
+        const before = idp.requests.userinfo;
+        await id.oidc.complete(await flow(id, fresh({ subject: 'known-sub' })));
+        expect(idp.requests.userinfo).toBe(before);
+
+        const off = await start({ settings: mapped() });
+        await expect(
+          off.identity.oidc.complete(await flow(off.identity, onlyInUserinfo())),
+        ).rejects.toBeInstanceOf(Forbidden);
+        expect(idp.requests.userinfo).toBe(before);
+      });
+    });
+
+    it('reaches a provider whose discovery answers with a same-origin redirect', async () => {
+      const { identity: id } = await start({ settings: mapped() });
+      idp.redirectDiscovery = true;
+      try {
+        await expect(id.oidc.complete(await flow(id, sparse()))).rejects.toBeInstanceOf(Forbidden);
+      } finally {
+        idp.redirectDiscovery = false;
+      }
     });
 
     it('does not tell a holder whose account is closed', async () => {

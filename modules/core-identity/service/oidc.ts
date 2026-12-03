@@ -26,8 +26,13 @@ import {
 import { BadRequest, InvalidIdToken, ProviderUnavailable } from './oidc-errors.ts';
 import type { LoginErrorCode } from '../problem-types.ts';
 import type { ClientSecretLookup } from './oidc-secret.ts';
-import type { ProviderClient } from './oidc-provider.ts';
-import { CLOCK_SKEW_SECONDS, verifyIdToken, type IdentityClaims } from './oidc-token.ts';
+import type { Discovery, ProviderClient } from './oidc-provider.ts';
+import {
+  CLOCK_SKEW_SECONDS,
+  mergeUserinfo,
+  verifyIdToken,
+  type IdentityClaims,
+} from './oidc-token.ts';
 import { requireSession } from './require-user.ts';
 import { grantDefaultRole } from './roles.ts';
 import type { SessionService } from './sessions.ts';
@@ -103,6 +108,12 @@ export interface OidcService {
 }
 
 type Reason = string;
+
+/** What the code exchange gave besides the id_token: for the userinfo request (ADR 0059). */
+interface TokenExchange {
+  discovery: Discovery;
+  accessToken: string | undefined;
+}
 
 export interface OidcDeps {
   authz: AuthzService;
@@ -345,12 +356,47 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
     throw new Conflict('Could not create an account for this sign-in. Try again.');
   }
 
-  async function login(
+  /**
+   * The claims with the userinfo answer added, for a provider that asks for it (ADR 0059). Its `sub`
+   * must be the id_token's (OIDC Core 5.3.2), or the sign-in is refused.
+   */
+  async function withUserinfo(
     provider: OidcProvider,
     claims: IdentityClaims,
+    exchange: TokenExchange,
+  ): Promise<IdentityClaims> {
+    if (provider.userinfo !== true) return claims;
+    if (exchange.accessToken === undefined || exchange.discovery.userinfoEndpoint === undefined) {
+      refuse(provider.id, 'userinfo-unavailable');
+      throw new ProviderUnavailable();
+    }
+    let answer: Record<string, unknown>;
+    try {
+      answer = await providers.userinfo(exchange.discovery, exchange.accessToken);
+    } catch (error) {
+      if (error instanceof ProviderUnavailable) refuse(provider.id, 'userinfo-unavailable');
+      throw error;
+    }
+    if (answer.sub !== claims.subject) {
+      refuse(provider.id, 'userinfo-subject');
+      throw new InvalidIdToken('userinfo-subject');
+    }
+    const merged = mergeUserinfo(claims, answer);
+    ctx.log.info(
+      { provider: provider.id, userinfo: Object.keys(answer).slice(0, 100) },
+      'oidc userinfo claims received',
+    );
+    return merged;
+  }
+
+  async function login(
+    provider: OidcProvider,
+    idTokenClaims: IdentityClaims,
     previousSessionId: string | undefined,
     clientIp: string | undefined,
+    exchange: TokenExchange,
   ): Promise<CompletedLogin> {
+    let claims = idTokenClaims;
     const [known] = await ctx.db
       .select({ userId: authMethod.userId })
       .from(authMethod)
@@ -363,6 +409,8 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
       if (!account) throw new Unauthorized(GENERIC_REFUSAL);
       assertMaySignIn(account);
     } else {
+      // Only a first sign-in needs more than the id_token says: the identity is not known yet.
+      claims = await withUserinfo(provider, claims, exchange);
       const mapped = mapClaims(provider, claims);
       // The names only, never the values: what a provider sends, for the operator who maps it.
       ctx.log.info({ provider: provider.id, idToken: claims.received }, 'oidc claims received');
@@ -522,6 +570,7 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
       // log explains without the value), not something to report as a failed sign-in.
       const client = await clientFor(provider, true);
       let idToken: string;
+      let accessToken: string | undefined;
       try {
         const tokens = await withTimeout(
           client.validateAuthorizationCode(discovery.tokenEndpoint, input.code, input.verifier),
@@ -531,6 +580,11 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
           idToken = tokens.idToken();
         } catch {
           throw new InvalidIdToken('missing');
+        }
+        try {
+          accessToken = tokens.accessToken();
+        } catch {
+          accessToken = undefined; // only the userinfo request needs it, and it says so
         }
       } catch (error) {
         if (error instanceof InvalidIdToken || error instanceof ProviderUnavailable) {
@@ -586,7 +640,10 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
         await link(provider, claims, stored.linkUserId!);
         return { kind: 'linked' };
       }
-      return login(provider, claims, input.previousSessionId, input.clientIp);
+      return login(provider, claims, input.previousSessionId, input.clientIp, {
+        discovery,
+        accessToken,
+      });
     },
   };
 }

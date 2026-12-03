@@ -327,3 +327,81 @@ describe('keys', () => {
     );
   });
 });
+
+describe('userinfo', () => {
+  const USERINFO = `${ISSUER}/userinfo`;
+  const discovery = {
+    authorizationEndpoint: '',
+    tokenEndpoint: '',
+    jwksUri: `${ISSUER}/certs`,
+    userinfoEndpoint: USERINFO,
+  };
+
+  it('is read from the discovery document when the provider names it', async () => {
+    const { fetch } = stub({ [DISCOVERY]: json(document({ userinfo_endpoint: USERINFO })) });
+    expect((await createProviderClient({ fetch }).discovery(provider)).userinfoEndpoint).toBe(
+      USERINFO,
+    );
+    const none = stub({ [DISCOVERY]: json(document()) });
+    expect(
+      (await createProviderClient({ fetch: none.fetch }).discovery(provider)).userinfoEndpoint,
+    ).toBeUndefined();
+  });
+
+  it('refuses a discovery document with a userinfo endpoint over http on another host', async () => {
+    const { fetch } = stub({
+      [DISCOVERY]: json(document({ userinfo_endpoint: 'http://idp.example.org/userinfo' })),
+    });
+    await expect(createProviderClient({ fetch }).discovery(provider)).rejects.toBeInstanceOf(
+      ProviderUnavailable,
+    );
+  });
+
+  it('asks with the access token, follows no redirect, and returns the JSON object', async () => {
+    const { fetch, calls } = stub({
+      [USERINFO]: () =>
+        new Response(JSON.stringify({ sub: 's-1', name: 'Ada' }), {
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        }),
+    });
+    const answer = await createProviderClient({ fetch }).userinfo(discovery, 'at-123');
+    expect(answer).toEqual({ sub: 's-1', name: 'Ada' });
+    expect(calls[0]!.init).toMatchObject({
+      redirect: 'error',
+      headers: { authorization: 'Bearer at-123' },
+    });
+  });
+
+  it.each([
+    [
+      'a signed answer (application/jwt)',
+      () => new Response('eyJ.x.y', { headers: { 'content-type': 'application/jwt' } }),
+    ],
+    ['an answer without a content type', () => new Response(JSON.stringify({ sub: 's' }))],
+    ['an answer without sub', json({ name: 'Ada' })],
+    ['an answer with a number for sub', json({ sub: 1 })],
+    ['a JSON array', json([])],
+    ['a 401', json({ error: 'invalid_token' }, 401)],
+    ['a redirect', () => new Response(null, { status: 302, headers: { location: USERINFO } })],
+    [
+      'an answer over the size limit',
+      () =>
+        new Response(`{"sub":"s","x":"${'x'.repeat(2 * 1024 * 1024)}"}`, {
+          headers: { 'content-type': 'application/json' },
+        }),
+    ],
+  ])('is a ProviderUnavailable for %s', async (_name, route) => {
+    const { fetch } = stub({ [USERINFO]: route });
+    await expect(
+      createProviderClient({ fetch }).userinfo(discovery, 'at-123'),
+    ).rejects.toBeInstanceOf(ProviderUnavailable);
+  });
+
+  it('is a ProviderUnavailable when the provider names no endpoint', async () => {
+    const { fetch, calls } = stub({});
+    await expect(
+      createProviderClient({ fetch }).userinfo({ ...discovery, userinfoEndpoint: undefined }, 'at'),
+    ).rejects.toBeInstanceOf(ProviderUnavailable);
+    expect(calls).toHaveLength(0);
+  });
+});

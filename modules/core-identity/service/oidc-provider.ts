@@ -29,19 +29,29 @@ const discoverySchema = z.object({
   authorization_endpoint: endpoint,
   token_endpoint: endpoint,
   jwks_uri: endpoint,
+  userinfo_endpoint: endpoint.optional(),
 });
+const userinfoSchema = z.looseObject({ sub: z.string().min(1).max(255) });
 const jwksSchema = z.object({ keys: z.array(z.record(z.string(), z.unknown())).max(100) });
 
 export interface Discovery {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   jwksUri: string;
+  /** Absent when the provider names none. */
+  userinfoEndpoint?: string;
 }
 
 export interface ProviderClient {
   discovery(provider: OidcProvider): Promise<Discovery>;
   /** The provider's keys; `refresh` re-reads them (allowed once per cooldown). */
   keys(provider: OidcProvider, discovery: Discovery, refresh?: boolean): Promise<JSONWebKeySet>;
+  /**
+   * The userinfo answer for an access token (ADR 0059): a JSON object with a string `sub`. Not cached,
+   * no redirects, the same timeout and size limit; a signed or encrypted answer (`application/jwt`) is
+   * refused. Every failure is a `ProviderUnavailable`; the token is never logged or repeated.
+   */
+  userinfo(discovery: Discovery, accessToken: string): Promise<Record<string, unknown>>;
 }
 
 export interface ProviderClientOptions {
@@ -75,13 +85,17 @@ export function createProviderClient(options: ProviderClientOptions = {}): Provi
   }
 
   /** One GET; with `follow`, same-origin redirects are followed by hand, up to `maxHops`. */
-  async function get(url: string, follow: FollowRedirects | undefined): Promise<Response> {
+  async function get(
+    url: string,
+    follow: FollowRedirects | undefined,
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
     const seen = new Set<string>();
     let current = url;
     for (let hop = 0; ; hop++) {
       seen.add(current);
       const response = await doFetch(current, {
-        headers: { accept: 'application/json' },
+        headers: { accept: 'application/json', ...headers },
         redirect: follow ? 'manual' : 'error',
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -98,10 +112,21 @@ export function createProviderClient(options: ProviderClientOptions = {}): Provi
     }
   }
 
-  async function getJson(url: string, follow?: FollowRedirects): Promise<unknown> {
+  async function getJson(
+    url: string,
+    follow?: FollowRedirects,
+    options: { headers?: Record<string, string>; jsonOnly?: boolean } = {},
+  ): Promise<unknown> {
     try {
-      const response = await get(url, follow);
+      const response = await get(url, follow, options.headers);
       if (!response.ok || response.body === null) throw new Error(`status ${response.status}`);
+      if (options.jsonOnly) {
+        const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+        if (type !== 'application/json') {
+          await response.body.cancel();
+          throw new Error('not JSON');
+        }
+      }
       const reader = response.body.getReader();
       const chunks: Uint8Array[] = [];
       let size = 0;
@@ -139,6 +164,9 @@ export function createProviderClient(options: ProviderClientOptions = {}): Provi
           authorizationEndpoint: parsed.data.authorization_endpoint,
           tokenEndpoint: parsed.data.token_endpoint,
           jwksUri: parsed.data.jwks_uri,
+          ...(parsed.data.userinfo_endpoint === undefined
+            ? {}
+            : { userinfoEndpoint: parsed.data.userinfo_endpoint }),
         };
         discoveries.set(keyOf(provider), { value, at: now() });
         return value;
@@ -160,6 +188,18 @@ export function createProviderClient(options: ProviderClientOptions = {}): Provi
         keySets.set(keyOf(provider), { value, at: now() });
         return value;
       });
+    },
+
+    async userinfo(discovery, accessToken) {
+      if (discovery.userinfoEndpoint === undefined) throw new ProviderUnavailable();
+      const parsed = userinfoSchema.safeParse(
+        await getJson(discovery.userinfoEndpoint, undefined, {
+          headers: { authorization: `Bearer ${accessToken}` },
+          jsonOnly: true,
+        }),
+      );
+      if (!parsed.success) throw new ProviderUnavailable();
+      return parsed.data;
     },
   };
 }

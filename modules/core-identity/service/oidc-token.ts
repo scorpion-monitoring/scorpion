@@ -175,3 +175,24 @@ export async function verifyIdToken(
     received: Object.keys(claims).slice(0, 100),
   };
 }
+
+/**
+ * The claims of a sign-in with the userinfo answer added (ADR 0059). The caller has checked that the
+ * answer's `sub` is the id_token's. The id_token wins: userinfo only fills what it lacks. The address
+ * and whether it is verified come from the same source, so an id_token address is never made
+ * verified by userinfo.
+ */
+export function mergeUserinfo(
+  claims: IdentityClaims,
+  userinfo: Record<string, unknown>,
+): IdentityClaims {
+  const fromUserinfo = claims.email === undefined ? text(userinfo.email, 254) : undefined;
+  return {
+    ...claims,
+    email: claims.email ?? fromUserinfo,
+    emailVerified:
+      fromUserinfo === undefined ? claims.emailVerified : userinfo.email_verified === true,
+    preferredUsername: claims.preferredUsername ?? text(userinfo.preferred_username, 200),
+    raw: { ...rawClaims(userinfo), ...claims.raw },
+  };
+}
