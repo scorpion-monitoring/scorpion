@@ -1,6 +1,15 @@
 import { makeSessionsStale, linkIn, mailTo } from './support/db.ts';
 import { approve, providerButton, useStubProvider } from './support/oidc.ts';
-import { createUser, expect, person, signInThroughPage, test } from './support/fixtures.ts';
+import {
+  admin,
+  createUser,
+  expect,
+  person,
+  saveSettings,
+  signIn,
+  signInThroughPage,
+  test,
+} from './support/fixtures.ts';
 
 // Sign-in at a provider, with a provider that runs on a local port (no third party is called): a new
 // account waits for approval, an address that an account holds is not signed in but mailed, the mailed
@@ -163,5 +172,54 @@ test.describe('a sign-in at a provider', () => {
     await expect(page).toHaveURL(new RegExp(`${at('/')}$`));
     await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
     expect(idp.lastAuthorization!.get('state')).toBeTruthy();
+  });
+
+  test('[ASVS-10.5.3] reaches a provider whose discovery redirects on its own origin, and shows approvers what a provider with few claims sent', async ({
+    page,
+    request,
+    at,
+  }) => {
+    const tag = Date.now().toString(36);
+    // Its own provider id, so no discovery document cached for the stub provider is reused.
+    const csrf = await signIn(request, at, admin);
+    await saveSettings(request, at, csrf, 'core.identity', (values) => ({
+      ...values,
+      oidcProviders: [
+        {
+          ...idp.provider('mapped'),
+          displayName: 'Mapped provider',
+          usernameClaim: 'name',
+          displayNameClaims: ['name'],
+          reviewClaims: ['voperson_id'],
+        },
+      ],
+    }));
+    // No preferred_username and no email_verified: the claims of the mapping only.
+    signInAs({
+      subject: `sub-mapped-${tag}`,
+      email: `mapped-${tag}@example.org`,
+      claims: { name: `Ada ${tag}`, voperson_id: `${tag}@community.example.org` },
+    });
+    idp.redirectDiscovery = true;
+    try {
+      await page.goto(at('/login'));
+      await page.getByRole('button', { name: 'Sign in with Mapped provider' }).click();
+      await expect(page).toHaveURL(/\/login\?error=account-pending$/);
+      const notice = page.getByRole('region', { name: 'Your account is waiting for approval' });
+      await expect(notice).toContainText('You signed in, but an administrator');
+      await expect(notice).toContainText('add this sign-in provider on your profile page instead');
+    } finally {
+      idp.redirectDiscovery = false;
+    }
+
+    await signInThroughPage(page, at, admin);
+    await page.goto(at('/admin/users/pending'));
+    const row = page.getByRole('row').filter({ hasText: `ada-${tag}` });
+    await expect(row).toContainText(`mapped-${tag}@example.org`);
+    await expect(row).toContainText('not confirmed');
+    await expect(row).toContainText('Mapped provider');
+    await expect(row).toContainText(`Ada ${tag}`);
+    await expect(row).toContainText('voperson_id');
+    await expect(row).toContainText(`${tag}@community.example.org`);
   });
 });

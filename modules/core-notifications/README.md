@@ -45,9 +45,10 @@ dropdown with the latest items, "Mark all read" and a link to the inbox, kept up
 ### Which mails earn an inbox item
 
 A template earns an item when the caller of `enqueueTemplate` passes `inApp: true`, the template is not `sensitive` and the person has not
-switched the category off in-app. `core.identity` passes it for three of its mails (decided in M5 sprint 4): `identity.registration-request`
-(to each administrator, with the link to the pending page), `identity.approved` (the first thing a person finds after signing in) and
-`identity.register-attempt` (a security notice for the holder of an address that somebody tried to register). It does not for the welcome
+switched the category off in-app. `core.identity` passes it for four of its mails (decided in M5 sprint 4, the fourth with ADR-0059):
+`identity.registration-request` (to each administrator, with the link to the pending page), `identity.approved` (the first thing a person
+finds after signing in), `identity.register-attempt` (a security notice for the holder of an address that somebody tried to register) and
+`identity.oidc-address-in-use` (the same for an address a provider sent at a first sign-in, without vouching for it). It does not for the welcome
 mail (the person cannot sign in yet), `identity.rejected` (the account is gone) and the three mails whose link is a credential (reset,
 verification, provider link), which are `sensitive`.
 

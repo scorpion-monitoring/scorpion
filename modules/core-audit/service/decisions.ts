@@ -87,6 +87,9 @@ export const EVENT_DECISIONS: Readonly<Record<string, EventDecision>> = {
   // A provider asserted the address of this account at a first sign-in; its holder was mailed a link (ADR 0026).
   // The person is not signed in: the account is the subject, not the actor.
   'identity.authMethod.linkRequested@1': log(true, anonymous, subjectOf('user', 'userId')),
+  // The profile link took an identity over from a duplicate account nobody approved (ADR 0059): the person who linked is
+  // the actor, the withdrawn account the subject (the link itself is its own `linked` entry for the receiving account).
+  'identity.authMethod.moved@1': log(true, userBy('userId'), subjectOf('user', 'fromUserId')),
   // Asked by somebody who is not signed in: the account is the subject, not the actor.
   'identity.password.resetRequested@1': log(true, anonymous, subjectOf('user', 'userId')),
   'identity.password.reset@1': log(true, anonymous, subjectOf('user', 'userId')),

@@ -7,12 +7,15 @@ import type { AuthzService } from '@scorpion/core-authz/public';
 import type { ModuleContext } from '@scorpion/kernel';
 import { authMethod } from '../db/schema.ts';
 import { claimAccount } from './account-claim.ts';
-import { addIdentityIn } from './identity-link.ts';
+import { linkFromProfileIn } from './identity-link.ts';
 import type { OidcLinkService } from './oidc-link.ts';
 import type { User, UserService } from '../public.ts';
 import { APPROVAL_POLICY_REGISTRY, type ApprovalPolicyEntry } from './approval-policy.ts';
 import type { IdentityMail } from './identity-mail.ts';
+import type { MailBudget } from './mail-budget.ts';
 import type { MailLinks } from './mail-links.ts';
+import { mapClaims, type MappedClaims } from './oidc-claims.ts';
+import type { RecoveryService } from './recovery.ts';
 import { mailAdministrators } from './registration-notice.ts';
 import {
   challengeOf,
@@ -23,8 +26,13 @@ import {
 import { BadRequest, InvalidIdToken, ProviderUnavailable } from './oidc-errors.ts';
 import type { LoginErrorCode } from '../problem-types.ts';
 import type { ClientSecretLookup } from './oidc-secret.ts';
-import type { ProviderClient } from './oidc-provider.ts';
-import { CLOCK_SKEW_SECONDS, verifyIdToken, type IdentityClaims } from './oidc-token.ts';
+import type { Discovery, ProviderClient } from './oidc-provider.ts';
+import {
+  CLOCK_SKEW_SECONDS,
+  mergeUserinfo,
+  verifyIdToken,
+  type IdentityClaims,
+} from './oidc-token.ts';
 import { requireSession } from './require-user.ts';
 import { grantDefaultRole } from './roles.ts';
 import type { SessionService } from './sessions.ts';
@@ -101,6 +109,12 @@ export interface OidcService {
 
 type Reason = string;
 
+/** What the code exchange gave besides the id_token: for the userinfo request (ADR 0059). */
+interface TokenExchange {
+  discovery: Discovery;
+  accessToken: string | undefined;
+}
+
 export interface OidcDeps {
   authz: AuthzService;
   users: UserService;
@@ -113,7 +127,10 @@ export interface OidcDeps {
   linking: Pick<OidcLinkService, 'request'>;
   /** For the mail to the administrators when a first sign-in creates an account that waits for review. */
   mail: IdentityMail;
-  links: Pick<MailLinks, 'review'>;
+  links: Pick<MailLinks, 'review' | 'signIn' | 'profile'>;
+  /** The verification mail for an address the provider did not vouch for (ADR 0059). */
+  recovery: Pick<RecoveryService, 'startVerificationIn'>;
+  budget: MailBudget;
   exchangeTimeoutMs?: number;
 }
 
@@ -128,7 +145,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcService {
-  const { authz, users, sessions, settings, states, providers, mail, links } = deps;
+  const { authz, users, sessions, settings, states, providers, mail, links, recovery, budget } =
+    deps;
   const exchangeTimeoutMs = deps.exchangeTimeoutMs ?? TOKEN_EXCHANGE_TIMEOUT_MS;
 
   const redirectUri = (providerId: string): string => {
@@ -225,41 +243,97 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
     return created;
   }
 
-  async function addIdentity(found: User, provider: string, subject: string, via: 'profile') {
-    await ctx.db.tx((tx) => addIdentityIn(ctx, tx, found, provider, subject, via));
-  }
-
-  async function provision(provider: OidcProvider, claims: IdentityClaims): Promise<User> {
-    const email = claims.emailVerified ? claims.email : undefined;
+  /**
+   * Creates the account of a first sign-in (ADR 0059). The address goes with it verified when the
+   * provider vouched for it (or is trusted), unverified with a verification mail when no account
+   * holds it, and not at all when another account holds it: that account's holder gets a notice
+   * without a token instead. `holder` is the account that holds the address, if any.
+   */
+  async function provision(
+    provider: OidcProvider,
+    claims: IdentityClaims,
+    mapped: MappedClaims,
+    holder: User | undefined,
+  ): Promise<User> {
+    const addressInUse = mapped.email !== undefined && holder !== undefined;
+    const email = addressInUse ? undefined : mapped.email;
+    const emailVerified = email !== undefined && mapped.emailVerified;
     const { approvalPolicy } = await settings.get();
-    const base = usernameBase({ preferredUsername: claims.preferredUsername, email });
+    const base = usernameBase({
+      mapped: mapped.usernameSource,
+      preferredUsername: claims.preferredUsername,
+      email: mapped.email,
+    });
     const policy = policyFor(approvalPolicy);
     if (!policy) {
       ctx.log.warn({ policy: approvalPolicy }, 'the configured approval policy is not installed');
     }
+    const review = {
+      ...(mapped.displayName === undefined ? {} : { displayName: mapped.displayName }),
+      ...(mapped.email === undefined ? {} : { email: mapped.email }),
+      emailVerified: mapped.emailVerified,
+      claims: mapped.review,
+    };
+    // Spent once, before the loop: the mail goes out at most once whichever name is taken.
+    const mayVerify = email !== undefined && !emailVerified && (await budget.spend(email));
+    const notifyHolder =
+      addressInUse &&
+      holder.email !== null &&
+      holder.deletedAt === null &&
+      holder.status !== 'rejected' &&
+      holder.status !== 'deactivated' &&
+      (await budget.spend(holder.email));
 
     for (const candidate of usernameCandidates(base, provider.id, claims.subject)) {
       if (await users.findByUsername(candidate)) continue;
       const decision = (await policy?.decide({
         username: candidate,
         email,
-        emailVerified: email !== undefined,
+        emailVerified,
         provider: provider.id,
       })) ?? { status: 'pending' as const };
       try {
-        // The user, its auth method, the administrators' mail and the event are one write. The mails
-        // are queued before the event so a failing outbox rolls them back with the rest.
+        // The user, its auth method, the mails and the event are one write. The mails are queued
+        // before the event so a failing outbox rolls them back with the rest.
         return await ctx.db.tx(async (tx) => {
           const created = await users.createUser({
             username: candidate,
             email,
-            emailVerified: email !== undefined,
+            emailVerified,
             status: decision.status,
-            auth: { provider: provider.id, subject: claims.subject },
+            ...(mapped.displayName === undefined ? {} : { displayName: mapped.displayName }),
+            // Only an account that waits for a decision keeps what the approvers need.
+            auth: {
+              provider: provider.id,
+              subject: claims.subject,
+              ...(decision.status === 'pending' ? { review } : {}),
+            },
           });
           await grantDefaultRole(authz, tx, created);
+          if (email !== undefined && !emailVerified) {
+            await recovery.startVerificationIn(tx, created.id, email, {
+              send: mayVerify,
+              budgetSpent: true,
+            });
+          }
+          if (notifyHolder) {
+            await mail.send(
+              tx,
+              'identity.oidc-address-in-use',
+              {
+                providerName: provider.displayName,
+                signInUrl: links.signIn(),
+                profileUrl: links.profile(),
+              },
+              { address: holder.email!, userId: holder.id },
+              await mail.preferredLocale(holder.id),
+            );
+          }
           if (created.status === 'pending') {
-            await mailAdministrators(tx, { authz, mail, links }, created);
+            await mailAdministrators(tx, { authz, mail, links }, created, {
+              providerName: provider.displayName,
+              review,
+            });
           }
           await ctx.events.emit('identity.user.registered@1', {
             userId: created.id,
@@ -271,18 +345,58 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
       } catch (error) {
         // Somebody took this name between the check and the insert: try the next one.
         if (error instanceof Conflict && (await users.findByUsername(candidate))) continue;
+        // Somebody took the address between the check and the insert: the account goes without it.
+        if (error instanceof Conflict && email !== undefined && !addressInUse) {
+          const taken = await users.findByEmail(email);
+          if (taken) return provision(provider, claims, mapped, taken);
+        }
         throw error;
       }
     }
     throw new Conflict('Could not create an account for this sign-in. Try again.');
   }
 
-  async function login(
+  /**
+   * The claims with the userinfo answer added, for a provider that asks for it (ADR 0059). Its `sub`
+   * must be the id_token's (OIDC Core 5.3.2), or the sign-in is refused.
+   */
+  async function withUserinfo(
     provider: OidcProvider,
     claims: IdentityClaims,
+    exchange: TokenExchange,
+  ): Promise<IdentityClaims> {
+    if (provider.userinfo !== true) return claims;
+    if (exchange.accessToken === undefined || exchange.discovery.userinfoEndpoint === undefined) {
+      refuse(provider.id, 'userinfo-unavailable');
+      throw new ProviderUnavailable();
+    }
+    let answer: Record<string, unknown>;
+    try {
+      answer = await providers.userinfo(exchange.discovery, exchange.accessToken);
+    } catch (error) {
+      if (error instanceof ProviderUnavailable) refuse(provider.id, 'userinfo-unavailable');
+      throw error;
+    }
+    if (answer.sub !== claims.subject) {
+      refuse(provider.id, 'userinfo-subject');
+      throw new InvalidIdToken('userinfo-subject');
+    }
+    const merged = mergeUserinfo(claims, answer);
+    ctx.log.info(
+      { provider: provider.id, userinfo: Object.keys(answer).slice(0, 100) },
+      'oidc userinfo claims received',
+    );
+    return merged;
+  }
+
+  async function login(
+    provider: OidcProvider,
+    idTokenClaims: IdentityClaims,
     previousSessionId: string | undefined,
     clientIp: string | undefined,
+    exchange: TokenExchange,
   ): Promise<CompletedLogin> {
+    let claims = idTokenClaims;
     const [known] = await ctx.db
       .select({ userId: authMethod.userId })
       .from(authMethod)
@@ -295,8 +409,13 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
       if (!account) throw new Unauthorized(GENERIC_REFUSAL);
       assertMaySignIn(account);
     } else {
-      const sameEmail =
-        claims.emailVerified && claims.email ? await users.findByEmail(claims.email) : undefined;
+      // Only a first sign-in needs more than the id_token says: the identity is not known yet.
+      claims = await withUserinfo(provider, claims, exchange);
+      const mapped = mapClaims(provider, claims);
+      // The names only, never the values: what a provider sends, for the operator who maps it.
+      ctx.log.info({ provider: provider.id, idToken: claims.received }, 'oidc claims received');
+      const holder = mapped.email ? await users.findByEmail(mapped.email) : undefined;
+      const sameEmail = mapped.emailVerified ? holder : undefined;
       if (sameEmail) {
         // The one exception: an account created by the migration with an open claim, which nobody has
         // ever signed in to, and whose claim this sign-in meets in every point (ADR 0053).
@@ -313,7 +432,7 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
           return { kind: 'check-mail' };
         }
       } else {
-        account = await provision(provider, claims);
+        account = await provision(provider, claims, mapped, holder);
       }
       assertMaySignIn(account);
     }
@@ -333,7 +452,11 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
     if (!found || found.deletedAt !== null || found.status !== 'active') {
       throw new Unauthorized(GENERIC_REFUSAL);
     }
-    await addIdentity(found, provider.id, claims.subject, 'profile');
+    // Takes the identity over from a duplicate account a first sign-in created (ADR 0059).
+    const outcome = await ctx.db.tx((tx) =>
+      linkFromProfileIn(ctx, tx, found, provider.id, claims.subject),
+    );
+    if (outcome === 'moved') ctx.log.info({ provider: provider.id }, 'oidc identity taken over');
   }
 
   /**
@@ -447,6 +570,7 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
       // log explains without the value), not something to report as a failed sign-in.
       const client = await clientFor(provider, true);
       let idToken: string;
+      let accessToken: string | undefined;
       try {
         const tokens = await withTimeout(
           client.validateAuthorizationCode(discovery.tokenEndpoint, input.code, input.verifier),
@@ -456,6 +580,11 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
           idToken = tokens.idToken();
         } catch {
           throw new InvalidIdToken('missing');
+        }
+        try {
+          accessToken = tokens.accessToken();
+        } catch {
+          accessToken = undefined; // only the userinfo request needs it, and it says so
         }
       } catch (error) {
         if (error instanceof InvalidIdToken || error instanceof ProviderUnavailable) {
@@ -511,7 +640,10 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
         await link(provider, claims, stored.linkUserId!);
         return { kind: 'linked' };
       }
-      return login(provider, claims, input.previousSessionId, input.clientIp);
+      return login(provider, claims, input.previousSessionId, input.clientIp, {
+        discovery,
+        accessToken,
+      });
     },
   };
 }

@@ -49,6 +49,10 @@ const accountMessages: UiMessages = {
     'pending.title': 'Your account is waiting for approval',
     'pending.body':
       'The password is right, but an administrator has not approved your account yet. You can sign in as soon as they have; you will be told by mail.',
+    'pending.bodyProvider':
+      'You signed in, but an administrator has not approved your account yet. You can sign in as soon as they have; you will be told by mail if your provider gave us an address.',
+    'pending.otherAccount':
+      'Already have an account here? Sign in with it and add this sign-in provider on your profile page instead. This request is then withdrawn.',
     'pending.contact': 'Questions? Write to {contact}.',
     'pending.home': 'Go to the start page',
 
@@ -318,6 +322,10 @@ const accountMessages: UiMessages = {
     'pending.title': 'Ihr Konto wartet auf Freigabe',
     'pending.body':
       'Das Passwort ist richtig, aber ein Administrator hat Ihr Konto noch nicht freigegeben. Sie können sich anmelden, sobald das geschehen ist; Sie erfahren es per E-Mail.',
+    'pending.bodyProvider':
+      'Sie haben sich angemeldet, aber ein Administrator hat Ihr Konto noch nicht freigegeben. Sie können sich anmelden, sobald das geschehen ist; Sie erfahren es per E-Mail, wenn Ihr Anmeldedienst uns eine Adresse übermittelt hat.',
+    'pending.otherAccount':
+      'Sie haben hier bereits ein Konto? Melden Sie sich damit an und fügen Sie diesen Anmeldedienst stattdessen auf Ihrer Profilseite hinzu. Diese Anfrage wird dann zurückgezogen.',
     'pending.contact': 'Fragen? Schreiben Sie an {contact}.',
     'pending.home': 'Zur Startseite',
 

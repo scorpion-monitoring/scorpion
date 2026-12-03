@@ -18,10 +18,18 @@ export function cleanUsername(raw: string): string {
     .replace(/^[-_]+|[-_]+$/g, '');
 }
 
-/** The name to try first: `preferred_username`, else the part of the verified address before `@`, else `user`. */
-export function usernameBase(claims: { preferredUsername?: string; email?: string }): string {
+/**
+ * The name to try first: the provider's username claim (ADR 0059), else `preferred_username`, else the
+ * part of the address before `@`, else `user`. The address need not be verified: a username grants
+ * nothing.
+ */
+export function usernameBase(claims: {
+  mapped?: string | undefined;
+  preferredUsername?: string | undefined;
+  email?: string | undefined;
+}): string {
   const fromEmail = claims.email?.split('@')[0];
-  for (const raw of [claims.preferredUsername, fromEmail]) {
+  for (const raw of [claims.mapped, claims.preferredUsername, fromEmail]) {
     const cleaned = raw === undefined ? '' : cleanUsername(raw.slice(0, 200));
     if (cleaned.length > 0) return pad(cleaned);
   }

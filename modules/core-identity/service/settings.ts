@@ -17,6 +17,43 @@ export function isSecureUrl(value: string): boolean {
   }
 }
 
+/**
+ * Claims that are about the token, not the person: never a source of a username, a name or review
+ * data.
+ */
+export const PROTOCOL_CLAIMS: ReadonlySet<string> = new Set([
+  'iss',
+  'sub',
+  'aud',
+  'exp',
+  'iat',
+  'nbf',
+  'jti',
+  'nonce',
+  'azp',
+  'at_hash',
+  'c_hash',
+  'auth_time',
+  'acr',
+  'amr',
+  'sid',
+]);
+
+const CLAIM_NAME = /^[A-Za-z][A-Za-z0-9_.:-]{0,99}$/;
+/** The name of a claim a provider sends about the person. */
+export const claimName = z
+  .string()
+  .regex(CLAIM_NAME, 'is not a claim name')
+  .refine((name) => !PROTOCOL_CLAIMS.has(name), 'is a protocol claim, not one about the person');
+
+/** One claim, or two joined by a space (`given_name family_name`). */
+const displayNameSource = z.string().refine((value) => {
+  const parts = value.split(' ');
+  return (
+    parts.length <= 2 && parts.every((part) => CLAIM_NAME.test(part) && !PROTOCOL_CLAIMS.has(part))
+  );
+}, 'must be a claim name, or two joined by one space');
+
 /** One OIDC provider. The client secret is not here: it is in the secrets store (`oidc-secret.ts`). */
 export const oidcProviderSchema = z.strictObject({
   /** Lower-case letters, digits and "-"; in the callback URL and in `identity_auth_method.provider`. */
@@ -46,6 +83,34 @@ export const oidcProviderSchema = z.strictObject({
     .max(20)
     .default(['openid', 'email', 'profile'])
     .refine((scopes) => scopes.includes('openid'), 'must include "openid"'),
+  // How the claims of a provider become an account (ADR 0059). Optional without a schema default, so
+  // stored settings and code that builds a provider stay as they are; the code reads an absent one
+  // as the default named in its description.
+  usernameClaim: claimName.optional().meta({
+    title: 'Username claim',
+    description:
+      'The claim the username of a new account is made from. Empty: preferred_username. For a value with "@" only the part before it is used.',
+  }),
+  displayNameClaims: z.array(displayNameSource).max(3).optional().meta({
+    title: 'Display name claims',
+    description:
+      'The display name of a new account: the first of these claims that has a value. Two claims joined by a space are joined, as in "given_name family_name". Empty: no display name.',
+  }),
+  trustEmail: z.boolean().optional().meta({
+    title: 'Trust the address',
+    description:
+      'Treat the address this provider sends as verified even when it does not say so (email_verified). It can then start the linking of an existing account by mail and counts as verified for the approval policy. Off by default.',
+  }),
+  reviewClaims: z.array(claimName).max(10).optional().meta({
+    title: 'Claims shown to approvers',
+    description:
+      'Claims shown with a new account on the pending list and in the mail to the approvers, such as a community identifier or the home organisation.',
+  }),
+  userinfo: z.boolean().optional().meta({
+    title: 'Read userinfo',
+    description:
+      'At a first sign-in, also read the userinfo endpoint, for providers that send some claims only there. Off by default.',
+  }),
 });
 
 export type OidcProvider = z.infer<typeof oidcProviderSchema>;

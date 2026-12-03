@@ -8,6 +8,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -83,6 +84,11 @@ export const authMethod = pgTable(
     subject: text().notNull(),
     /** argon2id, `local` only. */
     passwordHash: text('password_hash'),
+    /**
+     * What the provider sent about the person at the sign-in that created the account, for the
+     * approvers (ADR 0059; `ReviewData` in validation.ts). Cleared once the account is decided on.
+     */
+    reviewClaims: jsonb('review_claims'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     lastLoginAt: timestamptz('last_login_at'),
   },
@@ -99,6 +105,10 @@ export const authMethod = pgTable(
     check(
       'identity_auth_method_password_only_local',
       sql`(${table.provider} = 'local') = (${table.passwordHash} is not null)`,
+    ),
+    check(
+      'identity_auth_method_review_claims_size',
+      sql`${table.reviewClaims} is null or octet_length(${table.reviewClaims}::text) <= 4096`,
     ),
   ],
 );

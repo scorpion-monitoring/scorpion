@@ -60,6 +60,8 @@ export interface MakeAuthMethod {
   subject?: string;
   /** Only for `local`. The default is a placeholder, not a hash of any password. */
   passwordHash?: string;
+  /** What the provider sent, for the approvers (ADR 0059). Default none. */
+  reviewClaims?: Record<string, unknown>;
 }
 
 export function makeAuthMethod(
@@ -78,6 +80,9 @@ export function makeAuthMethod(
       subject: overrides.subject ?? (provider === 'local' ? user.id : `sub-${next()}`),
       password_hash:
         provider === 'local' ? (overrides.passwordHash ?? '$argon2id$placeholder') : null,
+      ...(overrides.reviewClaims === undefined
+        ? {}
+        : { review_claims: JSON.stringify(overrides.reviewClaims) }),
     },
   );
 }

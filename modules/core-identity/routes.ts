@@ -160,12 +160,29 @@ export const meRoute = createRoute({
   },
 });
 
+const pendingSignInSchema = z
+  .object({
+    provider: z.string(),
+    providerName: z.string(),
+    displayName: z.string().optional(),
+    email: z.string().optional(),
+    emailVerified: z.boolean(),
+    addressInUse: z.boolean(),
+    addressHeldBy: z.string().optional(),
+    claims: z.array(z.object({ name: z.string(), value: z.string() })),
+  })
+  .meta({
+    description:
+      'What the OIDC provider sent at the sign-in that created the account (ADR 0059). `addressInUse`: another account holds the address, so this one was created without it; `addressHeldBy` names that account for a caller who also holds `core.identity.user.read`.',
+  });
+
 const pendingUserSchema = z.object({
   id: z.string(),
   username: z.string(),
   email: z.string().nullable(),
   createdAt: z.iso.datetime(),
   avatarHash: avatarHashSchema,
+  signIn: pendingSignInSchema.nullable(),
 });
 
 export const listPendingRoute = createRoute({

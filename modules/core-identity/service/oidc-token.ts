@@ -4,6 +4,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createLocalJWKSet, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from 'jose';
 import { InvalidIdToken } from './oidc-errors.ts';
+import { PROTOCOL_CLAIMS } from './settings.ts';
 import { SUBJECT_MAX } from '../validation.ts';
 
 /** Signature algorithms we accept. Never `none`, never the HMAC family (that is algorithm confusion). */
@@ -33,6 +34,46 @@ export interface IdentityClaims {
   preferredUsername: string | undefined;
   /** When the person authenticated at the provider (seconds since the epoch), if the id_token says. */
   authTime: number | undefined;
+  /**
+   * The claims about the person that are text: a string, or a list of strings. Bounded (`rawClaims`),
+   * and never the protocol claims. The claim mapping of a provider reads from here (ADR 0059).
+   */
+  raw: RawClaims;
+  /** The names of every claim the token carried (at most 100), for the log; never the values. */
+  received: string[];
+}
+
+export type RawClaims = Record<string, string | string[]>;
+
+const RAW_MAX_CLAIMS = 100;
+const RAW_MAX_LENGTH = 500;
+const RAW_MAX_ITEMS = 20;
+
+/**
+ * The text claims of a token or a userinfo answer: at most 100, each a string of at most 500
+ * characters or a list of at most 20 of them. Anything else (numbers, objects, longer values) is left
+ * out, as are the protocol claims.
+ */
+export function rawClaims(source: Record<string, unknown>): RawClaims {
+  const raw: RawClaims = {};
+  let count = 0;
+  for (const [name, value] of Object.entries(source)) {
+    if (count >= RAW_MAX_CLAIMS) break;
+    if (PROTOCOL_CLAIMS.has(name) || name.length > 100) continue;
+    if (typeof value === 'string' && value.length > 0 && value.length <= RAW_MAX_LENGTH) {
+      raw[name] = value;
+      count++;
+    } else if (
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.length <= RAW_MAX_ITEMS &&
+      value.every((item) => typeof item === 'string' && item.length <= RAW_MAX_LENGTH)
+    ) {
+      raw[name] = value as string[];
+      count++;
+    }
+  }
+  return raw;
 }
 
 const text = (value: unknown, max: number): string | undefined =>
@@ -130,5 +171,28 @@ export async function verifyIdToken(
     emailVerified: claims.email_verified === true,
     preferredUsername: text(claims.preferred_username, 200),
     authTime,
+    raw: rawClaims(claims),
+    received: Object.keys(claims).slice(0, 100),
+  };
+}
+
+/**
+ * The claims of a sign-in with the userinfo answer added (ADR 0059). The caller has checked that the
+ * answer's `sub` is the id_token's. The id_token wins: userinfo only fills what it lacks. The address
+ * and whether it is verified come from the same source, so an id_token address is never made
+ * verified by userinfo.
+ */
+export function mergeUserinfo(
+  claims: IdentityClaims,
+  userinfo: Record<string, unknown>,
+): IdentityClaims {
+  const fromUserinfo = claims.email === undefined ? text(userinfo.email, 254) : undefined;
+  return {
+    ...claims,
+    email: claims.email ?? fromUserinfo,
+    emailVerified:
+      fromUserinfo === undefined ? claims.emailVerified : userinfo.email_verified === true,
+    preferredUsername: claims.preferredUsername ?? text(userinfo.preferred_username, 200),
+    raw: { ...rawClaims(userinfo), ...claims.raw },
   };
 }

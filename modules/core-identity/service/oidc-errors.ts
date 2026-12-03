@@ -35,7 +35,9 @@ export type IdTokenFailure =
   | 'nonce'
   | 'auth-time-missing'
   | 'auth-time-stale'
-  | 'missing';
+  | 'missing'
+  /** The userinfo answer names another subject than the id_token (OIDC Core 5.3.2; ADR 0059). */
+  | 'userinfo-subject';
 
 /** 401: the id_token failed a check. The reason is for the log; the caller is told only that it failed. */
 export class InvalidIdToken extends Unauthorized {
