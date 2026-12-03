@@ -3648,6 +3648,20 @@ export interface paths {
                                 /** Format: date-time */
                                 createdAt: string;
                                 avatarHash: string | null;
+                                /** @description What the OIDC provider sent at the sign-in that created the account (ADR 0059). `addressInUse`: another account holds the address, so this one was created without it; `addressHeldBy` names that account for a caller who also holds `core.identity.user.read`. */
+                                signIn: {
+                                    provider: string;
+                                    providerName: string;
+                                    displayName?: string;
+                                    email?: string;
+                                    emailVerified: boolean;
+                                    addressInUse: boolean;
+                                    addressHeldBy?: string;
+                                    claims: {
+                                        name: string;
+                                        value: string;
+                                    }[];
+                                } | null;
                             }[];
                         };
                     };

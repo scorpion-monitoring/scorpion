@@ -368,6 +368,47 @@ describe('the first login (provisioning)', () => {
       expect(await mail.of('identity.email-verification')).toHaveLength(1); // the free address only
     });
 
+    it('tells the approvers what the provider sent, with the address marked as not confirmed', async () => {
+      const { kernel, identity: id, mail } = await start({ settings: mapped() });
+      const admin = await makeUser(kernel.pool, {
+        username: 'root',
+        email: 'root@example.org',
+        status: 'active',
+      });
+      await makeRoleAssignment(kernel.pool, admin, 'admin');
+      await expect(
+        id.oidc.complete(await flow(id, sparse({ email: 'ada@example.org' }))),
+      ).rejects.toBeInstanceOf(Forbidden);
+      const [request] = await mail.of('identity.registration-request');
+      expect(request!.text).toContain('ada-lovelace (ada@example.org, not confirmed) registered');
+      expect(request!.text).toContain('They signed in with Stub provider, which sent:');
+      expect(request!.text).toContain('Name: Ada Lovelace');
+      expect(request!.text).toContain('voperson_id: ab12cd@community.example.org');
+      expect(request!.text).toContain('schac_home_organization: example.edu');
+    });
+
+    it('keeps nothing for the approvers when the approval policy activates the account at once', async () => {
+      const policy = {
+        id: 'test.auto',
+        version: '1.0.0',
+        contributes: {
+          'auth.approvalPolicy': [{ id: 'auto', decide: () => ({ status: 'active' }) }],
+        },
+      };
+      const { kernel, identity: id } = await start({
+        settings: settingsWith({
+          approvalPolicy: 'auto',
+          oidcProviders: [{ ...idp.provider(), reviewClaims: ['voperson_id'] }],
+        }),
+        extraModule: { id: 'test.auto', manifest: policy },
+      });
+      const done = await id.oidc.complete(await flow(id, sparse({ email: 'quick@example.org' })));
+      expect(done).toMatchObject({ kind: 'login' });
+      expect(await rows(kernel, 'select review_claims from identity_auth_method')).toEqual([
+        { review_claims: null },
+      ]);
+    });
+
     it('does not tell a holder whose account is closed', async () => {
       const { kernel, identity: id, mail } = await start({ settings: mapped() });
       await makeUser(kernel.pool, {

@@ -36,7 +36,7 @@ const accountMessages: UiMessages = {
     'login.notice.passwordChanged': 'Your password was changed. Sign in again with the new one.',
     'login.notice.signedOut': 'You were signed out.',
     'login.oidcError.account-pending':
-      'Your account is waiting for approval. You are told by mail when an administrator has looked at it.',
+      'Your account is waiting for approval. You are told by mail when an administrator has looked at it. If you already have an account here, sign in with it and add this sign-in provider on your profile page instead; this request is then withdrawn.',
     'login.oidcError.state-invalid': 'This sign-in link is not valid or has expired. Start again.',
     'login.oidcError.provider-denied': 'The sign-in at the provider was not completed. Try again.',
     'login.oidcError.provider-unavailable':
@@ -303,7 +303,7 @@ const accountMessages: UiMessages = {
       'Ihr Passwort wurde geändert. Melden Sie sich mit dem neuen Passwort erneut an.',
     'login.notice.signedOut': 'Sie wurden abgemeldet.',
     'login.oidcError.account-pending':
-      'Ihr Konto wartet auf Freigabe. Sie erfahren per E-Mail, wenn eine Administratorin oder ein Administrator es geprüft hat.',
+      'Ihr Konto wartet auf Freigabe. Sie erfahren per E-Mail, wenn eine Administratorin oder ein Administrator es geprüft hat. Wenn Sie hier bereits ein Konto haben, melden Sie sich stattdessen damit an und fügen Sie diesen Anmeldedienst auf Ihrer Profilseite hinzu; diese Anfrage wird dann zurückgezogen.',
     'login.oidcError.state-invalid':
       'Dieser Anmeldelink ist ungültig oder abgelaufen. Beginnen Sie von vorn.',
     'login.oidcError.provider-denied':

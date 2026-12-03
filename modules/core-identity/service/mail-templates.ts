@@ -71,9 +71,20 @@ export const registrationRequest = defineTemplate({
   // To every administrator: somebody registered and waits for a decision.
   schema: z.strictObject({
     applicantUsername: name,
-    // Absent for an account without an address (an OIDC sign-in whose provider did not vouch for one).
+    // Absent for an account without an address (an OIDC sign-in whose provider sent none).
     applicantEmail: z.string().min(1).max(254).optional(),
     reviewUrl: url,
+    // A first OIDC sign-in (ADR 0059): what the provider sent, so the approver can tell who asks.
+    providerName: name.optional(),
+    applicantDisplayName: z.string().min(1).max(100).optional(),
+    // False when the provider did not vouch for the address.
+    applicantEmailVerified: z.boolean().optional(),
+    providerClaims: z
+      .array(
+        z.strictObject({ name: z.string().min(1).max(100), value: z.string().min(1).max(200) }),
+      )
+      .max(10)
+      .optional(),
   }),
   category: 'administration',
   categoryDescription: CATEGORY_ADMINISTRATION,
@@ -83,6 +94,10 @@ export const registrationRequest = defineTemplate({
       heading: 'A registration waits for review',
       body: '{username} ({email}) registered on {instance} and waits for approval.',
       bodyNoEmail: '{username} registered on {instance} and waits for approval.',
+      unconfirmed: '{email}, not confirmed',
+      provider: 'They signed in with {provider}, which sent:',
+      name: 'Name: {value}',
+      claim: '{name}: {value}',
       action: 'Review registrations',
     },
     de: {
@@ -90,20 +105,35 @@ export const registrationRequest = defineTemplate({
       heading: 'Eine Registrierung wartet auf Prüfung',
       body: '{username} ({email}) hat sich bei {instance} registriert und wartet auf Freigabe.',
       bodyNoEmail: '{username} hat sich bei {instance} registriert und wartet auf Freigabe.',
+      unconfirmed: '{email}, nicht bestätigt',
+      provider: 'Die Anmeldung erfolgte mit {provider}, übermittelt wurde:',
+      name: 'Name: {value}',
+      claim: '{name}: {value}',
       action: 'Registrierungen prüfen',
     },
   },
   content: (data, { t, branding }) => {
+    const address = data.applicantEmail ?? '';
     const vars = {
       instance: branding.instanceName,
       username: data.applicantUsername,
-      email: data.applicantEmail ?? '',
+      email: data.applicantEmailVerified === false ? t('unconfirmed', { email: address }) : address,
     };
+    const sent = [
+      ...(data.applicantDisplayName ? [t('name', { value: data.applicantDisplayName })] : []),
+      ...(data.providerClaims ?? []).map((claim) => t('claim', claim)),
+    ];
     return {
       subject: t('subject', vars),
       heading: t('heading'),
       blocks: [
         { kind: 'text', text: t(data.applicantEmail ? 'body' : 'bodyNoEmail', vars) },
+        ...(data.providerName && sent.length > 0
+          ? [
+              { kind: 'text' as const, text: t('provider', { provider: data.providerName }) },
+              { kind: 'list' as const, items: sent },
+            ]
+          : []),
         { kind: 'action', label: t('action'), url: data.reviewUrl },
       ],
     };

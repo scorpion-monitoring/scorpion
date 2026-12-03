@@ -26,6 +26,10 @@ const samples: Record<string, (text: string) => unknown> = {
     applicantUsername: text,
     applicantEmail: text,
     reviewUrl: 'https://example.org/admin/users/pending',
+    providerName: text,
+    applicantDisplayName: text,
+    applicantEmailVerified: false,
+    providerClaims: [{ name: 'voperson_id', value: text }],
   }),
   'identity.approved': (text) => ({ username: text, signInUrl: 'https://example.org/login' }),
   'identity.rejected': (text) => ({ username: text }),
@@ -102,7 +106,16 @@ describe('the identity templates', () => {
   it("names the applicant's address in the registration request, and leaves it out when there is none", () => {
     const request = IDENTITY_TEMPLATES.find((e) => e.key === 'identity.registration-request')!;
     const data = samples['identity.registration-request']!('Ada') as Record<string, unknown>;
-    expect(request.render(data as never, 'en', BRANDING).text).toContain('Ada (Ada) registered');
+    const plain = { ...data };
+    for (const key of [
+      'providerName',
+      'applicantDisplayName',
+      'applicantEmailVerified',
+      'providerClaims',
+    ]) {
+      delete plain[key];
+    }
+    expect(request.render(plain as never, 'en', BRANDING).text).toContain('Ada (Ada) registered');
     const withoutEmail = { ...data };
     delete withoutEmail.applicantEmail;
     expect(request.schema.safeParse(withoutEmail).success).toBe(true);
@@ -111,6 +124,22 @@ describe('the identity templates', () => {
       expect(text).toMatch(/Ada (registered|hat sich)/);
       expect(text).not.toContain('()');
     }
+  });
+
+  it('lists what the provider sent, and marks an address it did not vouch for (ADR 0059)', () => {
+    const request = IDENTITY_TEMPLATES.find((e) => e.key === 'identity.registration-request')!;
+    const data = samples['identity.registration-request']!('Ada') as Record<string, unknown>;
+    const en = request.render(data as never, 'en', BRANDING).text;
+    expect(en).toContain('Ada (Ada, not confirmed) registered');
+    expect(en).toContain('They signed in with Ada, which sent:');
+    expect(en).toContain('voperson_id: Ada');
+    const de = request.render(data as never, 'de', BRANDING).text;
+    expect(de).toContain('Ada (Ada, nicht bestätigt) hat sich');
+    expect(de).toContain('übermittelt wurde:');
+    // Nothing sent but the provider's name: no empty list.
+    const bare = { ...data, providerClaims: [] };
+    delete (bare as Record<string, unknown>).applicantDisplayName;
+    expect(request.render(bare as never, 'en', BRANDING).text).not.toContain('which sent');
   });
 
   it('names the contact address in the rejected mail, or the administrators when there is none', () => {

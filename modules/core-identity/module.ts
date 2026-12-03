@@ -513,7 +513,14 @@ export function createIdentityModule(options: IdentityModuleOptions = {}) {
           passwords: policy,
           throttle,
         }),
-        approval: createApprovalService(ctx, { sessions, authz, mail, links, avatarHashOf }),
+        approval: createApprovalService(ctx, {
+          sessions,
+          authz,
+          mail,
+          links,
+          avatarHashOf,
+          settings,
+        }),
         userAdmin,
       };
     },

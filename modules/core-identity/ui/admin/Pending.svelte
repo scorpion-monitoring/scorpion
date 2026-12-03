@@ -96,6 +96,41 @@
     </span>
   {/snippet}
   {#snippet requested(row: PendingUser)}<Time iso={row.createdAt} />{/snippet}
+  {#snippet address(row: PendingUser)}
+    {#if row.email}
+      {row.email}
+      {#if row.signIn && !row.signIn.emailVerified}
+        <span class="badge badge-ghost badge-sm">{t('admin.pending.unconfirmed')}</span>
+      {/if}
+    {:else if row.signIn?.email}
+      <span class="opacity-70">{row.signIn.email}</span>
+    {/if}
+  {/snippet}
+  {#snippet signIn(row: PendingUser)}
+    {#if row.signIn}
+      <div class="flex flex-col gap-1 text-sm">
+        <span class="font-medium">{row.signIn.providerName}</span>
+        {#if row.signIn.displayName}<span>{row.signIn.displayName}</span>{/if}
+        {#if row.signIn.addressInUse}
+          <span class="text-warning">
+            {row.signIn.addressHeldBy
+              ? t('admin.pending.addressHeldBy', { name: row.signIn.addressHeldBy })
+              : t('admin.pending.addressInUse')}
+          </span>
+        {/if}
+        {#if row.signIn.claims.length > 0}
+          <dl class="grid grid-cols-[auto_1fr] gap-x-2 opacity-80">
+            {#each row.signIn.claims as claim (claim.name)}
+              <dt class="font-mono text-xs">{claim.name}</dt>
+              <dd class="break-all">{claim.value}</dd>
+            {/each}
+          </dl>
+        {/if}
+      </div>
+    {:else}
+      <span class="opacity-70">{t('admin.pending.password')}</span>
+    {/if}
+  {/snippet}
   {#snippet actions(row: PendingUser)}
     <button
       type="button"
@@ -124,7 +159,14 @@
       {
         key: 'email',
         header: t('admin.users.email'),
-        value: (row: PendingUser) => row.email ?? '',
+        value: (row: PendingUser) => row.email ?? row.signIn?.email ?? '',
+        cell: address,
+      },
+      {
+        key: 'signIn',
+        header: t('admin.pending.signIn'),
+        value: (row: PendingUser) => row.signIn?.providerName ?? '',
+        cell: signIn,
       },
       { key: 'createdAt', header: t('admin.pending.requested'), cell: requested },
     ] satisfies Column<PendingUser>[]}

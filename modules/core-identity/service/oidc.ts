@@ -295,7 +295,12 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
             emailVerified,
             status: decision.status,
             ...(mapped.displayName === undefined ? {} : { displayName: mapped.displayName }),
-            auth: { provider: provider.id, subject: claims.subject, review },
+            // Only an account that waits for a decision keeps what the approvers need.
+            auth: {
+              provider: provider.id,
+              subject: claims.subject,
+              ...(decision.status === 'pending' ? { review } : {}),
+            },
           });
           await grantDefaultRole(authz, tx, created);
           if (email !== undefined && !emailVerified) {
@@ -318,7 +323,10 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
             );
           }
           if (created.status === 'pending') {
-            await mailAdministrators(tx, { authz, mail, links }, created);
+            await mailAdministrators(tx, { authz, mail, links }, created, {
+              providerName: provider.displayName,
+              review,
+            });
           }
           await ctx.events.emit('identity.user.registered@1', {
             userId: created.id,

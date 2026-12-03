@@ -38,6 +38,19 @@ export interface PendingUser {
   createdAt: string;
   /** The profile picture's SHA-256, or `null`. */
   avatarHash: string | null;
+  /** What the OIDC provider sent at the sign-in that created the account (ADR 0059). */
+  signIn: PendingSignIn | null;
+}
+
+export interface PendingSignIn {
+  provider: string;
+  providerName: string;
+  displayName?: string;
+  email?: string;
+  emailVerified: boolean;
+  addressInUse: boolean;
+  addressHeldBy?: string;
+  claims: { name: string; value: string }[];
 }
 
 export interface RoleOption {
