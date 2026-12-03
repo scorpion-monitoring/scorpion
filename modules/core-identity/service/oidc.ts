@@ -7,7 +7,7 @@ import type { AuthzService } from '@scorpion/core-authz/public';
 import type { ModuleContext } from '@scorpion/kernel';
 import { authMethod } from '../db/schema.ts';
 import { claimAccount } from './account-claim.ts';
-import { addIdentityIn } from './identity-link.ts';
+import { linkFromProfileIn } from './identity-link.ts';
 import type { OidcLinkService } from './oidc-link.ts';
 import type { User, UserService } from '../public.ts';
 import { APPROVAL_POLICY_REGISTRY, type ApprovalPolicyEntry } from './approval-policy.ts';
@@ -232,10 +232,6 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
     return created;
   }
 
-  async function addIdentity(found: User, provider: string, subject: string, via: 'profile') {
-    await ctx.db.tx((tx) => addIdentityIn(ctx, tx, found, provider, subject, via));
-  }
-
   /**
    * Creates the account of a first sign-in (ADR 0059). The address goes with it verified when the
    * provider vouched for it (or is trusted), unverified with a verification mail when no account
@@ -408,7 +404,11 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
     if (!found || found.deletedAt !== null || found.status !== 'active') {
       throw new Unauthorized(GENERIC_REFUSAL);
     }
-    await addIdentity(found, provider.id, claims.subject, 'profile');
+    // Takes the identity over from a duplicate account a first sign-in created (ADR 0059).
+    const outcome = await ctx.db.tx((tx) =>
+      linkFromProfileIn(ctx, tx, found, provider.id, claims.subject),
+    );
+    if (outcome === 'moved') ctx.log.info({ provider: provider.id }, 'oidc identity taken over');
   }
 
   /**

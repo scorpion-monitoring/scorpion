@@ -750,6 +750,199 @@ describe('linking from the profile', () => {
     ).rejects.toBeInstanceOf(Conflict);
   });
 
+  describe('taking the identity over from a duplicate account (ADR 0059)', () => {
+    /** A duplicate a first sign-in created: its only way in is the identity at the stub provider. */
+    async function duplicate(
+      kernel: { pool: Parameters<typeof makeUser>[0] },
+      over: Parameters<typeof makeUser>[1] = { status: 'pending' },
+    ) {
+      const dup = await makeUser(kernel.pool, { email: 'dup@example.org', ...over });
+      await makeAuthMethod(kernel.pool, dup, {
+        provider: 'stub',
+        subject: 'dup-sub',
+        reviewClaims: { emailVerified: false, claims: [] },
+      });
+      return dup;
+    }
+
+    it.each([
+      ['pending', { status: 'pending' }],
+      ['rejected', { status: 'rejected', deleted: true }],
+    ] as const)(
+      'moves the identity from a %s duplicate and withdraws it [ASVS-10.5.2]',
+      async (_name, over) => {
+        const { kernel, identity: id } = await start();
+        const dup = await duplicate(kernel, over);
+        const user = await makeMember(kernel.pool);
+        const done = await id.oidc.complete(
+          await flow(id, fresh({ subject: 'dup-sub' }), await sessionActorFor(id, user)),
+        );
+        expect(done).toEqual({ kind: 'linked' });
+        expect(
+          await rows(
+            kernel,
+            "select user_id, review_claims from identity_auth_method where provider = 'stub'",
+          ),
+        ).toEqual([{ user_id: user.id, review_claims: null }]);
+        const [withdrawn] = await rows(
+          kernel,
+          'select status, deleted_at from identity_user where id = $1',
+          [dup.id],
+        );
+        expect(withdrawn!.status).toBe('rejected');
+        expect(withdrawn!.deleted_at).toBeInstanceOf(Date);
+        expect(await rows(kernel, 'select name, payload from kernel_outbox order by id')).toEqual([
+          {
+            name: 'identity.authMethod.linked@1',
+            payload: { userId: user.id, username: user.username, provider: 'stub', via: 'profile' },
+          },
+          {
+            name: 'identity.authMethod.moved@1',
+            payload: {
+              userId: user.id,
+              username: user.username,
+              provider: 'stub',
+              fromUserId: dup.id,
+              fromUsername: dup.username,
+            },
+          },
+        ]);
+      },
+    );
+
+    it.each([
+      ['active', { status: 'active' }],
+      ['deactivated', { status: 'deactivated' }],
+      ['deleted while active', { status: 'active', deleted: true }],
+    ] as const)('never takes it from an account that is %s [ASVS-10.5.2]', async (_name, over) => {
+      const { kernel, identity: id } = await start();
+      const dup = await duplicate(kernel, over);
+      const user = await makeMember(kernel.pool);
+      await expect(
+        id.oidc.complete(
+          await flow(id, fresh({ subject: 'dup-sub' }), await sessionActorFor(id, user)),
+        ),
+      ).rejects.toBeInstanceOf(Conflict);
+      expect(
+        await rows(kernel, "select user_id from identity_auth_method where provider = 'stub'"),
+      ).toEqual([{ user_id: dup.id }]);
+      expect(await count(kernel, 'kernel_outbox')).toBe(0);
+    });
+
+    it.each([
+      ['a password', { provider: 'local' }],
+      ['another provider', { provider: 'other', subject: 'other-sub' }],
+    ])('never takes it from a duplicate that also has %s', async (_name, method) => {
+      const { kernel, identity: id } = await start();
+      const dup = await duplicate(kernel);
+      await makeAuthMethod(kernel.pool, dup, method);
+      const user = await makeMember(kernel.pool);
+      await expect(
+        id.oidc.complete(
+          await flow(id, fresh({ subject: 'dup-sub' }), await sessionActorFor(id, user)),
+        ),
+      ).rejects.toBeInstanceOf(Conflict);
+      const [kept] = await rows(kernel, 'select status from identity_user where id = $1', [dup.id]);
+      expect(kept!.status).toBe('pending');
+    });
+
+    it('is a 409 when the signed-in account already has a sign-in at that provider', async () => {
+      const { kernel, identity: id } = await start();
+      const dup = await duplicate(kernel);
+      const user = await makeMember(kernel.pool);
+      await makeAuthMethod(kernel.pool, user, { provider: 'stub', subject: 'own-sub' });
+      await expect(
+        id.oidc.complete(
+          await flow(id, fresh({ subject: 'dup-sub' }), await sessionActorFor(id, user)),
+        ),
+      ).rejects.toBeInstanceOf(Conflict);
+      const [kept] = await rows(kernel, 'select status from identity_user where id = $1', [dup.id]);
+      expect(kept!.status).toBe('pending');
+    });
+
+    it('races an approval of the duplicate: exactly one of them wins', async () => {
+      const { kernel, identity: id } = await start();
+      const admin = await makeMember(kernel.pool);
+      await makeRoleAssignment(kernel.pool, admin, 'admin');
+      const dup = await duplicate(kernel);
+      const user = await makeMember(kernel.pool);
+      const input = await flow(id, fresh({ subject: 'dup-sub' }), await sessionActorFor(id, user));
+      const adminActor = await sessionActorFor(id, admin);
+      const [link, approval] = await Promise.allSettled([
+        id.oidc.complete(input),
+        id.approval.approve(adminActor, dup.id),
+      ]);
+      expect([link.status, approval.status].filter((s) => s === 'fulfilled')).toHaveLength(1);
+      const [method] = await rows(
+        kernel,
+        "select user_id from identity_auth_method where provider = 'stub'",
+      );
+      const [after] = await rows(kernel, 'select status from identity_user where id = $1', [
+        dup.id,
+      ]);
+      if (link.status === 'fulfilled') {
+        expect(method!.user_id).toBe(user.id);
+        expect(after!.status).toBe('rejected');
+      } else {
+        expect(method!.user_id).toBe(dup.id);
+        expect(after!.status).toBe('active');
+      }
+    });
+
+    it('rolls back: the identity stays with the duplicate when the event cannot be written', async () => {
+      const { kernel, identity: id } = await start();
+      const dup = await duplicate(kernel);
+      const user = await makeMember(kernel.pool);
+      const input = await flow(id, fresh({ subject: 'dup-sub' }), await sessionActorFor(id, user));
+      await failOutbox(kernel);
+      await expect(id.oidc.complete(input)).rejects.toThrow();
+      expect(
+        await rows(kernel, "select user_id from identity_auth_method where provider = 'stub'"),
+      ).toEqual([{ user_id: dup.id }]);
+      const [kept] = await rows(
+        kernel,
+        'select status, deleted_at from identity_user where id = $1',
+        [dup.id],
+      );
+      expect(kept).toEqual({ status: 'pending', deleted_at: null });
+    });
+
+    it('lets a person who signed in first add the provider from their existing account, and sign in with it', async () => {
+      const { kernel, identity: id } = await start();
+      const user = await makeMember(kernel.pool);
+      // The first sign-in at the provider creates a pending duplicate.
+      await expect(
+        id.oidc.complete(
+          await flow(
+            id,
+            fresh({ subject: 'first-sub', email: 'mine@example.org', emailVerified: false }),
+          ),
+        ),
+      ).rejects.toBeInstanceOf(Forbidden);
+      expect(await count(kernel, 'identity_user')).toBe(2);
+      // Its unverified address has a verification token waiting.
+      expect(await count(kernel, 'identity_mail_token')).toBe(1);
+      // Signed in to the existing account, they add the provider.
+      expect(
+        await id.oidc.complete(
+          await flow(id, fresh({ subject: 'first-sub' }), await sessionActorFor(id, user)),
+        ),
+      ).toEqual({ kind: 'linked' });
+      // The duplicate's open tokens went with it.
+      expect(await count(kernel, 'identity_mail_token')).toBe(0);
+      const done = await id.oidc.complete(await flow(id, fresh({ subject: 'first-sub' })));
+      const resolved = await id.sessions.resolve((done as { sessionId: string }).sessionId);
+      expect(resolved?.userId).toBe(user.id);
+      // The duplicate left the pending list.
+      expect(
+        await rows(
+          kernel,
+          "select 1 from identity_user where status = 'pending' and deleted_at is null",
+        ),
+      ).toEqual([]);
+    });
+  });
+
   it('links nothing for a user who was deleted after starting', async () => {
     const { kernel, identity: id } = await start();
     const user = await makeMember(kernel.pool);

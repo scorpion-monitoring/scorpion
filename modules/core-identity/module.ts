@@ -303,6 +303,13 @@ export function createIdentityModule(options: IdentityModuleOptions = {}) {
         }),
         // A first sign-in at a provider found an account that holds the address; its holder was mailed a link (ADR 0026). Nothing was linked.
         'identity.authMethod.linkRequested@1': userEvent.extend({ provider: z.string() }),
+        // The profile link took an identity over from a duplicate account that a first sign-in created and nobody approved;
+        // that account (`fromUserId`) was withdrawn (ADR 0059). `userId` is the account that holds the identity now.
+        'identity.authMethod.moved@1': userEvent.extend({
+          provider: z.string(),
+          fromUserId: z.string(),
+          fromUsername: z.string(),
+        }),
         'identity.password.resetRequested@1': userEvent,
         'identity.password.reset@1': userEvent,
         'identity.password.changed@1': userEvent,
