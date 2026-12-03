@@ -295,7 +295,7 @@ describe('listPending', () => {
       ]);
     });
 
-    it('does not name the holder to an approver who may not read accounts', async () => {
+    it('does not name the holder to an approver who may not read accounts [ASVS-8.2.3]', async () => {
       const { kernel, identity: id } = await identity.start({ settings });
       const role = await makeRole(kernel.pool, {
         permissions: ['core.identity.user.list-pending'],
