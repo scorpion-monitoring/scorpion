@@ -53,6 +53,32 @@ describe('verifyIdToken', () => {
       email: 'a@example.org',
       emailVerified: true,
       preferredUsername: 'alice',
+      authTime: undefined,
+      raw: { email: 'a@example.org', preferred_username: 'alice' },
+    });
+  });
+
+  it('returns the text claims about the person, bounded, without the protocol claims', async () => {
+    const claims = await verifyIdToken(
+      await sign({
+        ...baseClaims(),
+        name: 'Alice Example',
+        entitlement: ['a', 'b'],
+        age: 42,
+        nested: { x: 1 },
+        long: 'x'.repeat(501),
+        mixed: ['a', 1],
+        empty: '',
+        acr: 'loa2',
+      }),
+      keys,
+      expected,
+    );
+    expect(claims.raw).toEqual({
+      email: 'a@example.org',
+      preferred_username: 'alice',
+      name: 'Alice Example',
+      entitlement: ['a', 'b'],
     });
   });
 
