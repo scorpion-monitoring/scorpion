@@ -55,6 +55,7 @@ describe('verifyIdToken', () => {
       preferredUsername: 'alice',
       authTime: undefined,
       raw: { email: 'a@example.org', preferred_username: 'alice' },
+      received: expect.arrayContaining(['sub', 'email', 'email_verified', 'nonce']) as unknown,
     });
   });
 

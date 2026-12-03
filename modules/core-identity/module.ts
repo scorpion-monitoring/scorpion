@@ -443,6 +443,16 @@ export function createIdentityModule(options: IdentityModuleOptions = {}) {
         budget,
         links,
       });
+      const recovery = createRecoveryService(ctx, {
+        sessions,
+        settings,
+        mail,
+        budget,
+        links,
+        authz,
+        policy,
+        throttle,
+      });
       const oidc = createOidcService(ctx, {
         authz,
         users,
@@ -458,17 +468,9 @@ export function createIdentityModule(options: IdentityModuleOptions = {}) {
         linking: oidcLink,
         mail,
         links,
-        exchangeTimeoutMs: options.oidcHttp?.exchangeTimeoutMs,
-      });
-      const recovery = createRecoveryService(ctx, {
-        sessions,
-        settings,
-        mail,
+        recovery,
         budget,
-        links,
-        authz,
-        policy,
-        throttle,
+        exchangeTimeoutMs: options.oidcHttp?.exchangeTimeoutMs,
       });
       const cleanup = createCleanupService(ctx, {
         authz,

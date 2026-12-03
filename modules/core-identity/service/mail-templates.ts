@@ -1,4 +1,4 @@
-// The eight mails of core.identity (M4 plan \u00A75 item 4, and the link mail of ADR 0026), as templates of the registry
+// The nine mails of core.identity (M4 plan \u00A75 item 4, the link mail of ADR 0026 and the address notice of ADR 0059), as templates of the registry
 // `notify.template`. Each has an English and a German catalogue; the layout, the instance name, the
 // logo, the contact address and the escaping come from core.notifications. A template holds no
 // address or token logic: the service passes ready links, and `sensitive` marks the two that carry a
@@ -350,6 +350,52 @@ export const oidcLink = defineTemplate({
   },
 });
 
+export const oidcAddressInUse = defineTemplate({
+  key: 'identity.oidc-address-in-use',
+  // To the holder of an address that a provider sent without vouching for it, at a first sign-in that
+  // created another account (ADR 0059). Holds no token: a provider's unverified word must not bring a
+  // link into anybody's mailbox. Adding the provider from the profile needs a sign-in there.
+  schema: z.strictObject({ providerName: name, signInUrl: url, profileUrl: url }),
+  mandatory: true,
+  category: 'security',
+  categoryDescription: CATEGORY_SECURITY,
+  catalogue: {
+    en: {
+      subject: 'Someone signed in to {instance} with {provider} and your address',
+      heading: 'A sign-in used your address',
+      body: 'Someone signed in to {instance} with {provider}, and {provider} gave this email address. You already have an account with this address. Nothing was linked to it and nothing was changed.',
+      you: 'If this was you and you want to sign in with {provider} from now on, sign in to your account and add {provider} on your profile page. The other account request is then withdrawn.',
+      signIn: 'Sign in',
+      profile: 'Open my profile',
+      ignore: 'If it was not you, ignore this email. Nobody gets access to your account this way.',
+    },
+    de: {
+      subject: 'Jemand hat sich bei {instance} mit {provider} und Ihrer Adresse angemeldet',
+      heading: 'Eine Anmeldung hat Ihre Adresse benutzt',
+      body: 'Jemand hat sich bei {instance} mit {provider} angemeldet, und {provider} hat diese E-Mail-Adresse übermittelt. Sie haben bereits ein Konto mit dieser Adresse. Es wurde nichts damit verknüpft und nichts geändert.',
+      you: 'Wenn Sie das waren und sich künftig mit {provider} anmelden möchten, melden Sie sich bei Ihrem Konto an und fügen Sie {provider} auf Ihrer Profilseite hinzu. Die andere Kontoanfrage wird dann zurückgezogen.',
+      signIn: 'Anmelden',
+      profile: 'Mein Profil öffnen',
+      ignore:
+        'Wenn Sie das nicht waren, ignorieren Sie diese E-Mail. Niemand erhält auf diese Weise Zugang zu Ihrem Konto.',
+    },
+  },
+  content: (data, { t, branding }) => {
+    const vars = { instance: branding.instanceName, provider: data.providerName };
+    return {
+      subject: t('subject', vars),
+      heading: t('heading'),
+      blocks: [
+        { kind: 'text', text: t('body', vars) },
+        { kind: 'text', text: t('you', vars) },
+        { kind: 'action', label: t('signIn'), url: data.signInUrl },
+        { kind: 'action', label: t('profile'), url: data.profileUrl },
+        { kind: 'note', text: t('ignore') },
+      ],
+    };
+  },
+});
+
 export const IDENTITY_TEMPLATES = [
   welcome,
   registrationRequest,
@@ -359,6 +405,7 @@ export const IDENTITY_TEMPLATES = [
   emailVerification,
   registerAttempt,
   oidcLink,
+  oidcAddressInUse,
 ];
 
 /** The data each template takes, by key: what `IdentityMail.send` checks at compile time. */
@@ -371,4 +418,5 @@ export interface IdentityMailData {
   'identity.email-verification': z.input<typeof emailVerification.schema>;
   'identity.register-attempt': z.input<typeof registerAttempt.schema>;
   'identity.oidc-link': z.input<typeof oidcLink.schema>;
+  'identity.oidc-address-in-use': z.input<typeof oidcAddressInUse.schema>;
 }

@@ -43,10 +43,15 @@ const samples: Record<string, (text: string) => unknown> = {
     providerName: text,
     validForMinutes: 10,
   }),
+  'identity.oidc-address-in-use': (text) => ({
+    providerName: text,
+    signInUrl: 'https://scorpion.example.org/login',
+    profileUrl: 'https://scorpion.example.org/profile',
+  }),
 };
 
 describe('the identity templates', () => {
-  it('are the seven of the plan and the link mail of ADR 0026, each with a sample here', () => {
+  it('are the seven of the plan, the link mail of ADR 0026 and the address notice of ADR 0059, each with a sample here', () => {
     expect(IDENTITY_TEMPLATES.map((entry) => entry.key).sort()).toEqual(
       Object.keys(samples).sort(),
     );
@@ -118,7 +123,7 @@ describe('the identity templates', () => {
     expect(none.text).toContain('contact the administrators of Test Instance');
   });
 
-  it('only the reset, the verification and the link mail are sensitive; those three and the register notice are mandatory', () => {
+  it('only the reset, the verification and the link mail are sensitive; those three and the two notices are mandatory', () => {
     expect(
       IDENTITY_TEMPLATES.map((e) => [e.key, e.sensitive, e.mandatory, e.category]).sort(),
     ).toEqual(
@@ -126,6 +131,7 @@ describe('the identity templates', () => {
         ['identity.approved', false, false, 'account'],
         ['identity.email-verification', true, true, 'security'],
         ['identity.oidc-link', true, true, 'security'],
+        ['identity.oidc-address-in-use', false, true, 'security'],
         ['identity.password-reset', true, true, 'security'],
         ['identity.register-attempt', false, true, 'security'],
         ['identity.registration-request', false, false, 'administration'],

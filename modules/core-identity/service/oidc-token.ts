@@ -39,6 +39,8 @@ export interface IdentityClaims {
    * and never the protocol claims. The claim mapping of a provider reads from here (ADR 0059).
    */
   raw: RawClaims;
+  /** The names of every claim the token carried (at most 100), for the log; never the values. */
+  received: string[];
 }
 
 export type RawClaims = Record<string, string | string[]>;
@@ -170,5 +172,6 @@ export async function verifyIdToken(
     preferredUsername: text(claims.preferred_username, 200),
     authTime,
     raw: rawClaims(claims),
+    received: Object.keys(claims).slice(0, 100),
   };
 }

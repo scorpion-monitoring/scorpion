@@ -4,10 +4,10 @@
 // the account but these values; the identity is always `(provider, sub)`.
 import type { IdentityClaims, RawClaims } from './oidc-token.ts';
 import type { OidcProvider } from './settings.ts';
+import { DISPLAY_NAME_MAX } from '../validation.ts';
 
 /** Bounds of the values shown to approvers. */
 export const REVIEW_VALUE_MAX = 200;
-export const DISPLAY_NAME_MAX = 100;
 
 export interface ReviewClaim {
   name: string;

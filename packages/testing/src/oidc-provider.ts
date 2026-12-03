@@ -26,6 +26,10 @@ export interface StubLogin {
    * single sign-on session). Without it no `auth_time` is sent for such a request.
    */
   authTime?: number;
+  /** More claims in the id_token, such as `name` or a community identifier (ADR 0059). */
+  claims?: Record<string, unknown>;
+  /** Claims the userinfo endpoint answers with, besides `sub` (ADR 0059). */
+  userinfo?: Record<string, unknown>;
 }
 
 export interface TokenFaults {
@@ -51,6 +55,10 @@ export interface TokenFaults {
   ignorePrompt?: boolean;
   /** The token endpoint answers without an `id_token`. */
   omitIdToken?: boolean;
+  /** Replaces the `sub` of the userinfo answer. */
+  userinfoSubject?: string;
+  /** The userinfo endpoint answers as a signed JWT (`application/jwt`) instead of JSON. */
+  userinfoAsJwt?: boolean;
 }
 
 export interface StubIdp {
@@ -60,10 +68,19 @@ export interface StubIdp {
   login: StubLogin;
   faults: TokenFaults;
   /** Make a document or endpoint fail. */
-  fail: { discovery: boolean; jwks: boolean; token: boolean };
+  fail: { discovery: boolean; jwks: boolean; token: boolean; userinfo: boolean };
+  /**
+   * Discovery answers `303` to another path on the same origin, which serves the document, as some
+   * providers do (ADR 0059).
+   */
+  redirectDiscovery: boolean;
+  /** Whether the discovery document names a userinfo endpoint (default true). */
+  offerUserinfo: boolean;
   /** Milliseconds the token endpoint waits before answering. */
   tokenDelayMs: number;
-  requests: { discovery: number; jwks: number; token: number };
+  requests: { discovery: number; jwks: number; token: number; userinfo: number };
+  /** Every access token the token endpoint issued, to check that none reaches a log. */
+  accessTokens: string[];
   /** The query of the last authorisation request, to check PKCE and nonce. */
   lastAuthorization: URLSearchParams | undefined;
   /** Plays the browser at the authorisation endpoint; returns where the provider sends it back. */
@@ -116,10 +133,13 @@ export async function startStubIdp(
     clientSecret,
     login: { subject: 'subject-1', email: 'person@example.org', emailVerified: true },
     faults: {},
-    fail: { discovery: false, jwks: false, token: false },
+    fail: { discovery: false, jwks: false, token: false, userinfo: false },
+    redirectDiscovery: false,
+    offerUserinfo: true,
     tokenDelayMs: 0,
-    requests: { discovery: 0, jwks: 0, token: 0 },
+    requests: { discovery: 0, jwks: 0, token: 0, userinfo: 0 },
     lastAuthorization: undefined,
+    accessTokens: [],
     async authorize(authorizationUrl, loginOverride) {
       pendingLogin = { ...state.login, ...loginOverride };
       const response = await fetch(authorizationUrl, { redirect: 'manual' });
@@ -144,6 +164,8 @@ export async function startStubIdp(
     stop: () => new Promise((resolve) => server.close(() => resolve())),
   };
   let pendingLogin: StubLogin = state.login;
+  /** Who each access token was issued to, for the userinfo endpoint. */
+  const accessTokens = new Map<string, StubLogin>();
 
   async function idToken(code: CodeRecord): Promise<string> {
     const f = state.faults;
@@ -157,6 +179,7 @@ export async function startStubIdp(
       email: code.login.email,
       email_verified: code.login.emailVerified,
       preferred_username: code.login.preferredUsername,
+      ...code.login.claims,
     };
     if (code.authTime !== undefined) claims.auth_time = code.authTime + (f.authTimeOffset ?? 0);
     if (f.nonce !== null) claims.nonce = f.nonce ?? code.nonce;
@@ -184,7 +207,13 @@ export async function startStubIdp(
         response.end(JSON.stringify(body));
       };
       try {
-        if (url.pathname === '/.well-known/openid-configuration') {
+        const discovery = '/.well-known/openid-configuration';
+        const moved = '/profile/oidc/configuration';
+        if (url.pathname === discovery && state.redirectDiscovery) {
+          response.writeHead(303, { location: moved });
+          return void response.end();
+        }
+        if (url.pathname === discovery || (url.pathname === moved && state.redirectDiscovery)) {
           state.requests.discovery++;
           if (state.fail.discovery) return json(500, { error: 'server_error' });
           return json(200, {
@@ -192,7 +221,27 @@ export async function startStubIdp(
             authorization_endpoint: `${state.issuer}/authorize`,
             token_endpoint: `${state.issuer}/token`,
             jwks_uri: `${state.issuer}/jwks`,
+            ...(state.offerUserinfo ? { userinfo_endpoint: `${state.issuer}/userinfo` } : {}),
           });
+        }
+        if (url.pathname === '/userinfo') {
+          state.requests.userinfo++;
+          if (state.fail.userinfo) return json(500, { error: 'server_error' });
+          const bearer = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+          const login = bearer === undefined ? undefined : accessTokens.get(bearer);
+          if (!login) return json(401, { error: 'invalid_token' });
+          const body = {
+            sub: state.faults.userinfoSubject ?? login.subject,
+            ...login.userinfo,
+          };
+          if (state.faults.userinfoAsJwt) {
+            const jwt = await new SignJWT(body)
+              .setProtectedHeader({ alg: 'RS256', kid })
+              .sign(key.privateKey);
+            response.writeHead(200, { 'content-type': 'application/jwt' });
+            return void response.end(jwt);
+          }
+          return json(200, body);
         }
         if (url.pathname === '/jwks') {
           state.requests.jwks++;
@@ -256,9 +305,12 @@ export async function startStubIdp(
           ) {
             return json(400, { error: 'invalid_grant' });
           }
+          const accessToken = randomBytes(24).toString('base64url');
+          accessTokens.set(accessToken, record.login);
+          state.accessTokens.push(accessToken);
           return json(200, {
             token_type: 'Bearer',
-            access_token: 'stub-access-token',
+            access_token: accessToken,
             expires_in: 300,
             ...(state.faults.omitIdToken ? {} : { id_token: await idToken(record) }),
           });

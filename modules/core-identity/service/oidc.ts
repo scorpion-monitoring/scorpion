@@ -12,7 +12,10 @@ import type { OidcLinkService } from './oidc-link.ts';
 import type { User, UserService } from '../public.ts';
 import { APPROVAL_POLICY_REGISTRY, type ApprovalPolicyEntry } from './approval-policy.ts';
 import type { IdentityMail } from './identity-mail.ts';
+import type { MailBudget } from './mail-budget.ts';
 import type { MailLinks } from './mail-links.ts';
+import { mapClaims, type MappedClaims } from './oidc-claims.ts';
+import type { RecoveryService } from './recovery.ts';
 import { mailAdministrators } from './registration-notice.ts';
 import {
   challengeOf,
@@ -113,7 +116,10 @@ export interface OidcDeps {
   linking: Pick<OidcLinkService, 'request'>;
   /** For the mail to the administrators when a first sign-in creates an account that waits for review. */
   mail: IdentityMail;
-  links: Pick<MailLinks, 'review'>;
+  links: Pick<MailLinks, 'review' | 'signIn' | 'profile'>;
+  /** The verification mail for an address the provider did not vouch for (ADR 0059). */
+  recovery: Pick<RecoveryService, 'startVerificationIn'>;
+  budget: MailBudget;
   exchangeTimeoutMs?: number;
 }
 
@@ -128,7 +134,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcService {
-  const { authz, users, sessions, settings, states, providers, mail, links } = deps;
+  const { authz, users, sessions, settings, states, providers, mail, links, recovery, budget } =
+    deps;
   const exchangeTimeoutMs = deps.exchangeTimeoutMs ?? TOKEN_EXCHANGE_TIMEOUT_MS;
 
   const redirectUri = (providerId: string): string => {
@@ -229,35 +236,87 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
     await ctx.db.tx((tx) => addIdentityIn(ctx, tx, found, provider, subject, via));
   }
 
-  async function provision(provider: OidcProvider, claims: IdentityClaims): Promise<User> {
-    const email = claims.emailVerified ? claims.email : undefined;
+  /**
+   * Creates the account of a first sign-in (ADR 0059). The address goes with it verified when the
+   * provider vouched for it (or is trusted), unverified with a verification mail when no account
+   * holds it, and not at all when another account holds it: that account's holder gets a notice
+   * without a token instead. `holder` is the account that holds the address, if any.
+   */
+  async function provision(
+    provider: OidcProvider,
+    claims: IdentityClaims,
+    mapped: MappedClaims,
+    holder: User | undefined,
+  ): Promise<User> {
+    const addressInUse = mapped.email !== undefined && holder !== undefined;
+    const email = addressInUse ? undefined : mapped.email;
+    const emailVerified = email !== undefined && mapped.emailVerified;
     const { approvalPolicy } = await settings.get();
-    const base = usernameBase({ preferredUsername: claims.preferredUsername, email });
+    const base = usernameBase({
+      mapped: mapped.usernameSource,
+      preferredUsername: claims.preferredUsername,
+      email: mapped.email,
+    });
     const policy = policyFor(approvalPolicy);
     if (!policy) {
       ctx.log.warn({ policy: approvalPolicy }, 'the configured approval policy is not installed');
     }
+    const review = {
+      ...(mapped.displayName === undefined ? {} : { displayName: mapped.displayName }),
+      ...(mapped.email === undefined ? {} : { email: mapped.email }),
+      emailVerified: mapped.emailVerified,
+      claims: mapped.review,
+    };
+    // Spent once, before the loop: the mail goes out at most once whichever name is taken.
+    const mayVerify = email !== undefined && !emailVerified && (await budget.spend(email));
+    const notifyHolder =
+      addressInUse &&
+      holder.email !== null &&
+      holder.deletedAt === null &&
+      holder.status !== 'rejected' &&
+      holder.status !== 'deactivated' &&
+      (await budget.spend(holder.email));
 
     for (const candidate of usernameCandidates(base, provider.id, claims.subject)) {
       if (await users.findByUsername(candidate)) continue;
       const decision = (await policy?.decide({
         username: candidate,
         email,
-        emailVerified: email !== undefined,
+        emailVerified,
         provider: provider.id,
       })) ?? { status: 'pending' as const };
       try {
-        // The user, its auth method, the administrators' mail and the event are one write. The mails
-        // are queued before the event so a failing outbox rolls them back with the rest.
+        // The user, its auth method, the mails and the event are one write. The mails are queued
+        // before the event so a failing outbox rolls them back with the rest.
         return await ctx.db.tx(async (tx) => {
           const created = await users.createUser({
             username: candidate,
             email,
-            emailVerified: email !== undefined,
+            emailVerified,
             status: decision.status,
-            auth: { provider: provider.id, subject: claims.subject },
+            ...(mapped.displayName === undefined ? {} : { displayName: mapped.displayName }),
+            auth: { provider: provider.id, subject: claims.subject, review },
           });
           await grantDefaultRole(authz, tx, created);
+          if (email !== undefined && !emailVerified) {
+            await recovery.startVerificationIn(tx, created.id, email, {
+              send: mayVerify,
+              budgetSpent: true,
+            });
+          }
+          if (notifyHolder) {
+            await mail.send(
+              tx,
+              'identity.oidc-address-in-use',
+              {
+                providerName: provider.displayName,
+                signInUrl: links.signIn(),
+                profileUrl: links.profile(),
+              },
+              { address: holder.email!, userId: holder.id },
+              await mail.preferredLocale(holder.id),
+            );
+          }
           if (created.status === 'pending') {
             await mailAdministrators(tx, { authz, mail, links }, created);
           }
@@ -271,6 +330,11 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
       } catch (error) {
         // Somebody took this name between the check and the insert: try the next one.
         if (error instanceof Conflict && (await users.findByUsername(candidate))) continue;
+        // Somebody took the address between the check and the insert: the account goes without it.
+        if (error instanceof Conflict && email !== undefined && !addressInUse) {
+          const taken = await users.findByEmail(email);
+          if (taken) return provision(provider, claims, mapped, taken);
+        }
         throw error;
       }
     }
@@ -295,8 +359,11 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
       if (!account) throw new Unauthorized(GENERIC_REFUSAL);
       assertMaySignIn(account);
     } else {
-      const sameEmail =
-        claims.emailVerified && claims.email ? await users.findByEmail(claims.email) : undefined;
+      const mapped = mapClaims(provider, claims);
+      // The names only, never the values: what a provider sends, for the operator who maps it.
+      ctx.log.info({ provider: provider.id, idToken: claims.received }, 'oidc claims received');
+      const holder = mapped.email ? await users.findByEmail(mapped.email) : undefined;
+      const sameEmail = mapped.emailVerified ? holder : undefined;
       if (sameEmail) {
         // The one exception: an account created by the migration with an open claim, which nobody has
         // ever signed in to, and whose claim this sign-in meets in every point (ADR 0053).
@@ -313,7 +380,7 @@ export function createOidcService(ctx: ModuleContext, deps: OidcDeps): OidcServi
           return { kind: 'check-mail' };
         }
       } else {
-        account = await provision(provider, claims);
+        account = await provision(provider, claims, mapped, holder);
       }
       assertMaySignIn(account);
     }

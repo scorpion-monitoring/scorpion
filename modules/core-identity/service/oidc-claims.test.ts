@@ -21,6 +21,7 @@ const claims = (
   preferredUsername: undefined,
   authTime: undefined,
   raw,
+  received: Object.keys(raw),
   ...over,
 });
 

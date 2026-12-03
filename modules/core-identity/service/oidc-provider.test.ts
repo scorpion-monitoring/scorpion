@@ -227,7 +227,9 @@ describe('discovery redirects', () => {
     const cases = [
       stub({ [DISCOVERY]: () => new Response(null, { status: 303 }) }),
       stub({ [DISCOVERY]: redirect(MOVED), [MOVED]: redirect(DISCOVERY) }),
-      stub({ [DISCOVERY]: () => new Response(null, { status: 304, headers: { location: MOVED } }) }),
+      stub({
+        [DISCOVERY]: () => new Response(null, { status: 304, headers: { location: MOVED } }),
+      }),
     ];
     for (const { fetch } of cases) {
       await expect(createProviderClient({ fetch }).discovery(provider)).rejects.toBeInstanceOf(
