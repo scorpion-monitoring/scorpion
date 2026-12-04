@@ -97,6 +97,17 @@ export function rowRange(
   return { from: Math.min(from, total), to: Math.min(total, (page + 1) * pageSize) };
 }
 
+/**
+ * What a column shows and sorts by for a row: its `value`, or else the row's field named by its `key`, so a
+ * column of a plain field (`{ key: 'name', header }`) needs neither `value` nor `cell`.
+ */
+export function columnValue<Row>(column: Column<Row>, row: Row): unknown {
+  if (column.value) return column.value(row);
+  return row !== null && typeof row === 'object'
+    ? (row as Record<string, unknown>)[column.key]
+    : undefined;
+}
+
 /** A column of `DataTable`. */
 export interface Column<Row> {
   /** The key of the sort (`sort=<key>` in the API) and the column's identity. */
@@ -104,7 +115,10 @@ export interface Column<Row> {
   /** The heading, already translated. */
   header: string;
   sortable?: boolean;
-  /** The text of the cell, and what a table that sorts by itself compares. */
+  /**
+   * The text of the cell, and what a table that sorts by itself compares. Without it (and without `cell`),
+   * the cell shows the row's field named by `key`.
+   */
   value?: (row: Row) => unknown;
   /** The cell as markup instead of `value` (a link, a badge, a time). */
   cell?: Snippet<[Row]>;

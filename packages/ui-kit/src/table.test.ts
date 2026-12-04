@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  columnValue,
   ariaSort,
   clampPage,
   nextSort,
@@ -32,6 +33,27 @@ describe('ariaSort', () => {
     [{ key: 'a', direction: 'asc' }, 'b', 'none'],
   ] as [Sort | undefined, string, string][])('%j for column %s is %s', (sort, key, expected) => {
     expect(ariaSort(sort, key)).toBe(expected);
+  });
+});
+
+describe('columnValue', () => {
+  const row = { id: 'r1', name: 'Test Provider', memberCount: 0, extra: null };
+  it.each([
+    [
+      'the value function when the column has one',
+      { key: 'name', header: 'Name', value: () => 'x' },
+      'x',
+    ],
+    [
+      'the field named by the key when it has none',
+      { key: 'name', header: 'Name' },
+      'Test Provider',
+    ],
+    ['a zero field, not an empty cell', { key: 'memberCount', header: 'Members' }, 0],
+    ['a null field as it is', { key: 'extra', header: 'Extra' }, null],
+    ['nothing for a key the row lacks', { key: 'missing', header: 'Missing' }, undefined],
+  ])('returns %s', (_title, column, expected) => {
+    expect(columnValue<typeof row>(column, row)).toBe(expected);
   });
 });
 
