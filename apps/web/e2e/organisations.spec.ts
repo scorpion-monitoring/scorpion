@@ -124,6 +124,10 @@ test.describe('journey 1: an Admin looks after the organisations', () => {
     await page.goto(at('/admin/organisations'));
     await page.getByLabel('Search by abbreviation or name').fill(provider.abbreviation);
     await page.getByRole('button', { name: 'Search' }).click();
+    // The admin table shows the name and the member count, not empty cells (0.20.1).
+    const providerRow = page.getByRole('row').filter({ hasText: provider.abbreviation });
+    await expect(providerRow.getByRole('cell', { name: provider.name, exact: true })).toBeVisible();
+    await expect(providerRow.getByRole('cell', { name: '0', exact: true })).toBeVisible();
     await page.getByRole('link', { name: provider.abbreviation }).click();
     await page.getByRole('link', { name: 'View the organisation page' }).click();
     await expect(page.getByRole('heading', { name: provider.name, level: 1 })).toBeVisible();

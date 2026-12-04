@@ -7,7 +7,7 @@
   import Alert from './Alert.svelte';
   import { getShell } from './context.ts';
   import Pagination from './Pagination.svelte';
-  import { ariaSort, nextSort, sortRows, type Column, type Sort } from './table.ts';
+  import { ariaSort, columnValue, nextSort, sortRows, type Column, type Sort } from './table.ts';
 
   let {
     columns,
@@ -62,7 +62,7 @@
   const shown = $derived.by(() => {
     if (onsort || !active) return [...rows];
     const column = columns.find((candidate) => candidate.key === active.key);
-    return sortRows(rows, active, (row) => column?.value?.(row), rowKey);
+    return sortRows(rows, active, (row) => (column ? columnValue(column, row) : undefined), rowKey);
   });
 
   function sortBy(key: string) {
@@ -153,11 +153,13 @@
             {#each columns as column (column.key)}
               {#if column.rowHeader}
                 <th scope="row" class={column.class}>
-                  {#if column.cell}{@render column.cell(row)}{:else}{column.value?.(row) ?? ''}{/if}
+                  {#if column.cell}{@render column.cell(row)}{:else}{columnValue(column, row) ??
+                      ''}{/if}
                 </th>
               {:else}
                 <td class={column.class}>
-                  {#if column.cell}{@render column.cell(row)}{:else}{column.value?.(row) ?? ''}{/if}
+                  {#if column.cell}{@render column.cell(row)}{:else}{columnValue(column, row) ??
+                      ''}{/if}
                 </td>
               {/if}
             {/each}

@@ -57,6 +57,10 @@ test.describe('J05: request membership in a provider', () => {
       await page.getByRole('button', { name: 'Search' }).click();
       await expect(page).not.toHaveURL(/page=/);
       await expect(page.getByRole('rowheader')).toHaveCount(1);
+      // The row shows the organisation's name next to its abbreviation (0.20.1: the column was empty).
+      await expect(
+        rowOfTable(page, target.abbreviation).getByRole('cell', { name: target.name, exact: true }),
+      ).toBeVisible();
       await docShot(page, 'j05', 'organisation-search');
     });
 
