@@ -52,6 +52,25 @@ differently or in addition:
 - **Branding guard:** `no-hardcoded-branding.test.ts` forbids "de.NBI" in code strings of modules (comments are fine): the
   module's display name is "Service Registration Platform sync".
 
+**The dry run against the real SRP (2026-12-08, sprint 1's "done when").** `scorpion srp-dry-run` with a read-only admin key
+and the header `Authorization: AdminKey <key>` (spec Q1: this scheme works), all mappings empty:
+
+| Count                                        | Value                                                                                                                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Submissions                                  | 175 on 9 pages; none of a wrong shape                                                                                                                             |
+| By status                                    | approved 147, under_review 22, submitted 4, deprecated 1, rejected 1. No status outside the defaults of `statusActions`                                           |
+| Categories                                   | 8 (ids 1 to 8); Toolbox is id 6 and gets no KPI set                                                                                                               |
+| Approved records with more than one category | 54: the cleanup list for the SRP coordinators once the categories are mapped                                                                                      |
+| Approved records with several licences       | 3                                                                                                                                                                 |
+| Host institute labels                        | 36 distinct labels on the 147 approved records. Several name one institution (spelling variants, typos, units of one university), one names two institutions      |
+| Service centers                              | 10                                                                                                                                                                |
+| Values this instance refuses                 | 19 contact addresses ("not a valid address") and 1 description longer than 4,000 characters as plain text                                                         |
+| Exact / close / no name matches              | **Not final.** The run was against a development database with 27 services (11 / 2 / 134); repeat it on a copy of the production data to size sprint 2's matching |
+
+The labels are a decision per label for whoever fills `institutes` (spec §5.2); the typos and the label naming two
+institutions are better fixed in the SRP (spec Q7). The 19 refused contact addresses are worth a look in the SRP before
+sprint 3: the report does not show the values, and those services would keep their current contact point.
+
 ## 2. Before sprint 1
 
 - [ ] D1 decided: milestone name and version.
