@@ -15,6 +15,7 @@
   "dependencies": {
     "@scorpion/contracts": "workspace:*",
     "@scorpion/core-authz": "workspace:*",
+    "@scorpion/core-identity": "workspace:*",
     "@scorpion/core-settings": "workspace:*",
     "@scorpion/integrations": "workspace:*",
     "@scorpion/kernel": "workspace:*",
@@ -27,7 +28,6 @@
   "devDependencies": {
     "@scorpion/core-audit": "workspace:*",
     "@scorpion/core-blob": "workspace:*",
-    "@scorpion/core-identity": "workspace:*",
     "@scorpion/core-notifications": "workspace:*",
     "@scorpion/testing": "workspace:*"
   }

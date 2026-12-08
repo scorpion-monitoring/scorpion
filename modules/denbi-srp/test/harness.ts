@@ -29,7 +29,8 @@ import {
   type StartedPostgres,
 } from '@scorpion/testing';
 import { afterAll, afterEach, beforeAll } from 'vitest';
-import { createSrpModule, MODULE_ID, type SrpService } from '../module.ts';
+import { createSrpModule, MODULE_ID, type SrpModuleService, type SrpService } from '../module.ts';
+import type { AccountService } from '../service/account.ts';
 import packageJson from '../package.json' with { type: 'json' };
 import type { ClientConfig } from '../service/dry-run.ts';
 import { API_KEY_SECRET } from '../service/permissions.ts';
@@ -50,6 +51,7 @@ export interface SrpStarted {
   kernel: Kernel;
   pool: Kernel['pool'];
   srp: SrpService;
+  account: AccountService;
   /** Runs a command of the profile and collects what it prints. */
   command: (
     name: string,
@@ -137,7 +139,8 @@ export function useSrp() {
       return {
         kernel,
         pool: kernel.pool,
-        srp: kernel.services.get(MODULE_ID) as SrpService,
+        srp: (kernel.services.get(MODULE_ID) as SrpModuleService).runs,
+        account: (kernel.services.get(MODULE_ID) as SrpModuleService).account,
         async command(name, args = []) {
           const out: string[] = [];
           const err: string[] = [];

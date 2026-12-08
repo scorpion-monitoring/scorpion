@@ -4,7 +4,7 @@ Keeps the services of a de.NBI instance in step with the de.NBI **Service Regist
 service's metadata, Scorpion its KPIs. Only in the profile `denbi`. Spec: [docs/srp-sync-spec.md](../../docs/srp-sync-spec.md);
 plan: [docs/srp-sync-plan.md](../../docs/srp-sync-plan.md).
 
-**Sprint 1 (this state):** the SRP adapter, the settings and the dry run. The module reads the SRP and reports what a sync
+**Sprint 1 (this state):** the SRP adapter, the settings, the dry run and the sync's account. The module reads the SRP and reports what a sync
 would do; it writes no service, organisation or KPI set. The link table and the matching page (sprint 2), the scheduled sync
 (sprint 3) and the mapping pickers (sprint 4) are not built yet.
 
@@ -92,7 +92,23 @@ The adapter (`packages/integrations/src/srp.ts`) keeps only the fields of spec Â
 The key goes only into the `Authorization` header; a `next` link is followed only on the same origin and path, and no
 redirect is followed, so it never reaches another host. Runs older than `runRetentionDays` (90) are deleted at the next run.
 
-## Writing as an account
+## The sync's account
 
-Scorpion has no system actor. The sync of sprint 3 will write through `registry.services` and `kpi.framework` as an account
-of its own, as the legacy migration does (ADR-0052). The dry run needs none: it only reads.
+Scorpion has no system actor. The sync of sprint 3 writes through `registry.services` and `kpi.framework` as an account of
+its own, as the legacy migration does (ADR-0052 decision 5), so every write passes the same permission check as a request and
+the audit trail names the sync. Create it once:
+
+```bash
+pnpm scorpion srp-account
+```
+
+It finds the account `srp-sync` or creates it as `create-admin` makes the first administrator: active, with the **Admin**
+role, in one transaction, with a random password shown nowhere, so nobody signs in as it. It never gives a role to an account
+it finds: an account of that name without Admin is reported (exit code 1) and the services would refuse its first write with
+nothing written; a deactivated one is reported too. Running it again changes nothing.
+
+Why Admin (plan decision D2, 2026-12-08): the sync needs `registry.services.service.create` and `.manage` (any provider, any
+service), `.publish` when new services are made public, `kpi.framework.service.kpis.edit` and `kpi.framework.set.read`, and
+`registry.organisations.organisation.read`. A module cannot contribute a role of its own yet: core.authz seeds three fixed roles,
+and `authz.defaultRole` only adds permissions to them, so a narrow role needs a change to core.authz (backlog). The dry run
+needs no account: it only reads.

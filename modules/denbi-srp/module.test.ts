@@ -5,11 +5,11 @@ import manifest, { settingsSchema } from './module.ts';
 import { DEFAULT_STATUS_ACTIONS } from './settings-schema.ts';
 
 describe('the manifest', () => {
-  it('is valid, has the default table prefix and the dry-run command', () => {
+  it('is valid, has the default table prefix and its two commands', () => {
     const valid = validateManifest(manifest, 'denbi-srp');
     expect(valid.id).toBe('denbi.srp');
     expect(valid.tablePrefix).toBeUndefined();
-    expect(valid.commands?.map((command) => command.name)).toEqual(['srp-dry-run']);
+    expect(valid.commands?.map((command) => command.name)).toEqual(['srp-dry-run', 'srp-account']);
     expect(Object.keys(valid.permissions ?? {})).toEqual(['denbi.srp.admin']);
     expect(Object.keys(valid.events?.emits ?? {})).toEqual(['denbi.srp.run.finished@1']);
   });

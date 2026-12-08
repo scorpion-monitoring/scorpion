@@ -1,6 +1,7 @@
 // The CLI commands of denbi.srp. Entry points like routes: they call the module's service and hold no logic of their own.
 // Nothing here prints the SRP key: the service reads it from the secrets store and hands it only to the adapter.
 import type { CommandDef } from '@scorpion/kernel';
+import type { AccountService } from './account.ts';
 import type { SrpService } from './dry-run.ts';
 import { API_KEY_SECRET } from './permissions.ts';
 import { formatDryRun } from './report.ts';
@@ -31,6 +32,42 @@ export function createDryRunCommand(service: () => SrpService): CommandDef {
       }
       for (const line of formatDryRun(report)) io.out(line);
       return 0;
+    },
+  };
+}
+
+export function createAccountCommand(accounts: () => AccountService): CommandDef {
+  return {
+    name: 'srp-account',
+    usage: 'srp-account',
+    description:
+      'Find or create the account the SRP sync writes as (srp-sync, with the Admin role). Never gives a role to an account it finds.',
+    async run(args, io) {
+      if (args.length > 0) {
+        io.err('Usage: scorpion srp-account (it takes no arguments)');
+        return 2;
+      }
+      const result = await accounts().ensureAccountAsSystem();
+      switch (result.state) {
+        case 'created':
+          io.out(
+            `Created the account "${result.username}" with the Admin role. Its password is random and shown nowhere: nobody signs in as it.`,
+          );
+          return 0;
+        case 'found':
+          io.out(`The account "${result.username}" exists, is active and holds Admin: ready.`);
+          return 0;
+        case 'found-without-admin':
+          io.err(
+            `The account "${result.username}" exists but does not hold Admin, so the sync's writes would be refused. Nothing was changed: give it the role in the administration of users, or remove the account and run this again.`,
+          );
+          return 1;
+        case 'found-inactive':
+          io.err(
+            `The account "${result.username}" exists but is deactivated or deleted, so it cannot write. Nothing was changed.`,
+          );
+          return 1;
+      }
     },
   };
 }
