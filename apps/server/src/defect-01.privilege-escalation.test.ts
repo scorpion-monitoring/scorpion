@@ -1792,3 +1792,18 @@ describe('defect 1: the publication routes', () => {
     expect((await s.kernel.pool.query('select 1 from biblio_service_retrieval')).rows).toEqual([]);
   });
 });
+
+describe('defect 1: the SRP sync routes', () => {
+  // denbi.srp (the `denbi` profile, docs/srp-sync-plan.md) registers no route in sprint 1: its dry run is a CLI command. The
+  // matching page and the report of sprint 2 add routes behind `denbi.srp.admin`; each gets a row here.
+  const SRP_SAMPLES: Record<string, never> = {};
+
+  it('has a decision for every route of denbi.srp, and for nothing else (the walker) [ASVS-8.2.1]', async () => {
+    const { kernel } = await app.start({ srp: true });
+    const live = kernel.routes
+      .filter((entry) => entry.module === 'denbi.srp')
+      .map((entry) => `${entry.route.method.toUpperCase()} ${entry.route.path}`)
+      .sort();
+    expect(live).toEqual(Object.keys(SRP_SAMPLES).sort());
+  });
+});

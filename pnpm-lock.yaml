@@ -148,6 +148,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@scorpion/denbi-srp':
+        specifier: workspace:*
+        version: link:../../modules/denbi-srp
       '@scorpion/testing':
         specifier: workspace:*
         version: link:../../packages/testing

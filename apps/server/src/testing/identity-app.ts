@@ -34,6 +34,8 @@ import {
   type BibliometricsOptions,
 } from '@scorpion/bibliometrics/module';
 import bibliometricsPackage from '@scorpion/bibliometrics/package.json' with { type: 'json' };
+import { createSrpModule, type SrpOptions } from '@scorpion/denbi-srp/module';
+import srpPackage from '@scorpion/denbi-srp/package.json' with { type: 'json' };
 import matomoModule from '@scorpion/matomo/module';
 import matomoPackage from '@scorpion/matomo/package.json' with { type: 'json' };
 import publicApiModule from '@scorpion/public-api/module';
@@ -153,6 +155,11 @@ export interface AppOptionsForTest extends IdentityModuleOptions {
    * depends on; an object passes the module's options (its DOI resolver).
    */
   bibliometrics?: boolean | BibliometricsOptions;
+  /**
+   * Loads denbi.srp, the SRP sync of the `denbi` profile (needs the registry modules, which are on by default); an object passes
+   * the module's options (its SRP adapter). Its adapter is the stub under `NODE_ENV=test`, so the network is never reached.
+   */
+  srp?: boolean | SrpOptions;
   /** Job tuning: how often workers poll and the cron schedule is checked. */
   jobs?: { pollingIntervalSeconds?: number; cronIntervalSeconds?: number };
 }
@@ -249,6 +256,7 @@ export function useIdentityApp(options: { shared?: boolean } = {}) {
             ...(options.publicApi ? ['public-api'] : []),
             ...(options.matomo ? ['matomo'] : []),
             ...(options.bibliometrics ? ['bibliometrics'] : []),
+            ...(options.srp ? ['denbi.srp'] : []),
             ...(options.extraModules ?? []).map((extra) => extra.id),
           ] as never,
         },
@@ -320,6 +328,14 @@ export function useIdentityApp(options: { shared?: boolean } = {}) {
                 },
               ]
             : []),
+          ...(options.srp
+            ? [
+                {
+                  manifest: createSrpModule(typeof options.srp === 'object' ? options.srp : {}),
+                  packageJson: srpPackage,
+                },
+              ]
+            : []),
           ...(options.extraModules ?? []).map((extra) => ({
             manifest: extra.manifest,
             packageJson: {
@@ -348,6 +364,7 @@ export function useIdentityApp(options: { shared?: boolean } = {}) {
           'public-api': '@scorpion/public-api',
           matomo: '@scorpion/matomo',
           bibliometrics: '@scorpion/bibliometrics',
+          'denbi.srp': '@scorpion/denbi-srp',
           ...Object.fromEntries(
             (options.extraModules ?? []).map((extra) => [
               extra.id,
