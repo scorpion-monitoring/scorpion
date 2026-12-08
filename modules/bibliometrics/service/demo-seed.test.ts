@@ -73,7 +73,7 @@ describe('the demo seed', () => {
       DEMO_PUBLICATIONS.map((item) => ({ doi: item.doi, title: item.metadata.title })),
     );
 
-    // Two snapshots a week apart per publication: the history has two points, the list the latest.
+    // Two snapshots per publication, in the previous month and now: the history has two points, the list the latest.
     expect(await countRows(s.pool, 'biblio_citation_snapshot')).toBe(6);
     const first = DEMO_PUBLICATIONS[0]!;
     const service = (
