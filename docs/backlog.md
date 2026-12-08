@@ -1380,3 +1380,28 @@ Anaconda APIs return per version; then the ADR.
 
 **Parked:** real subservices (components with their own description and KPI set); other dimensions (country, institution, platform);
 breakdowns of non-additive indicators; merging versions through the API.
+
+## SRP sync follow-ups (sprint 1 of docs/srp-sync-plan.md)
+
+What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 to 4 of the plan are not listed here.
+
+- **A narrow role for the sync's account.** `srp-account` gives `srp-sync` the Admin role (plan decision D2, 2026-12-08)
+  because a module cannot contribute a role: core.authz seeds `admin`, `reviewer` and `user`, and `authz.defaultRole` only
+  adds permissions to those. A registry in core.authz through which a module contributes a role with its permissions (an ADR,
+  and a V8 assessment change) would let the sync hold only `registry.services.service.create`, `.manage`, `.publish`,
+  `kpi.framework.service.kpis.edit`, `kpi.framework.set.read` and `registry.organisations.organisation.read`. Then
+  `srp-account` gives that role to an account it creates; an existing `srp-sync` with Admin would need a decision.
+- **One copy of the adapters' HTTP helpers.** `packages/integrations/src/http.ts` holds the body cap and `Retry-After` for the
+  SRP adapter; the DOI and OpenAlex adapters still keep copies of their own. Move them onto it.
+- **A trusted read of every service.** `registry.services.listForPickerAsSystem` returns at most 200 rows. The SRP dry run
+  reads every service through the providers (`listProviderIdsAsSystem`, then `listByOrganisationAsSystem` per provider); a
+  paged trusted read would do it in one query.
+- **Check the SRP mappings when they are saved.** A mapping that names an organisation that does not exist or has the wrong
+  type, or a KPI set slug that does not exist, is reported by each run (`mapping-invalid`), not refused when it is saved. A
+  `settings.check` of `denbi.srp` would answer 422 instead (sprint 4's pickers may make it unnecessary).
+- **Long SRP descriptions.** A description longer than 4,000 characters as plain text is refused (`field-rejected`, the field
+  kept). Decide whether to cut it instead once the dry run against the real SRP shows how many there are.
+- **Out of scope of the SRP sync (spec §7 P2, plan §12):** read-only SRP fields in the service form and the KPI set step
+  (through a registry contribution); Markdown descriptions in `registry.services` (needs an ADR); EDAM operations in
+  schema.org (widen the allow-list); closing "create service" in the `denbi` profile; publications from `publication_pmids`;
+  OSIRIS.

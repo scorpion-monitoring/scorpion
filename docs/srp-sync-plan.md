@@ -24,6 +24,34 @@ The first day of sprint 1 re-checks each line on `dev` and writes what it found 
 | External adapters              | `packages/integrations` holds DOI, OpenAlex, SPDX, Pwned Passwords, each with a timeout, a capped retry, a shape check and a stub (ADR-0056 decision 6). The SRP client follows that pattern.                                                                                                                        |
 | The `denbi` profile            | Exists (ADR-0058).                                                                                                                                                                                                                                                                                                   |
 
+**Re-checked on 2026-12-08 on `feature/srp-dry-run` at `4134a37` (`dev` plus this plan).** Every row holds. What was found
+differently or in addition:
+
+- **Writing without a user:** a module also cannot _contribute_ a role. core.authz seeds three fixed roles (`admin`,
+  `reviewer`, `user`) and nothing creates another; `authz.defaultRole` only adds permissions to those three (an entry naming
+  another role is logged and skipped). So D2's narrow role needs a change to core.authz; the maintainer chose Admin (§10).
+- **Setting a service's KPI set:** `serviceKpis.set` takes `{ setId, extras }` with the set's **id**, not its slug, and
+  **replaces** the extras (one left out is removed). The setting `categorySets` names slugs, so sprint 3 resolves a slug with
+  `sets.list(actor, …)` as the sync's account (there is no trusted read of a set by slug) and passes the service's current
+  extras along.
+- **Reading every service:** `listForPickerAsSystem` returns at most 200 rows (`Math.min(limit, 200)`), which does not cover the
+  reverse list of sprint 2. The dry run reads every service through `listProviderIdsAsSystem` and
+  `listByOrganisationAsSystem(id, PROVIDER_ROLE)` (a provider is required, so that is every service); sprint 2 can do the same.
+- **Description:** the Markdown renderer is `renderMarkdown` in `packages/sanitize/src/markdown.ts` (`html.ts` holds
+  `sanitizeHtml`). Sprint 1 added `markdownToText` next to it (D5).
+- **External adapters:** each adapter keeps its own copy of the body cap and `Retry-After` helpers, so there was nothing shared
+  to reuse (D4's reason). Sprint 1 put them in `packages/integrations/src/http.ts` for the SRP adapter (moving the DOI and
+  OpenAlex adapters onto them is in the backlog), and added `zod`, already a workspace dependency, to `packages/integrations`
+  for the per-record shape check.
+- **The secret's name:** `set-secret` accepts lower case only (`^[a-z][a-z0-9._-]*$`), so `srp.apiKey` (§3) is refused; and a
+  module's secrets start with its id. The secret is `denbi.srp.api-key`.
+- **The `denbi` profile:** `profiles/profiles.test.ts` held `denbi` and `nfdi` to "`full` without `bibliometrics`". With
+  `denbi.srp` the two diverge on purpose, as ADR-0058 foresees; the test now says so.
+- **Settings form:** a Zod record (a map) is drawn as an opaque field that is kept but never edited. The mappings are
+  therefore lists of pairs (`{ label, organisationId }`, …), which the form edits today; sprint 2's JSON entries are not needed.
+- **Branding guard:** `no-hardcoded-branding.test.ts` forbids "de.NBI" in code strings of modules (comments are fine): the
+  module's display name is "Service Registration Platform sync".
+
 ## 2. Before sprint 1
 
 - [ ] D1 decided: milestone name and version.
@@ -107,6 +135,20 @@ the command against a Testcontainers database with the stub; the account command
 exact / close / no name matches, records with several categories, the host institute labels seen. Those numbers size
 sprint 2's manual work and fill the first mappings.
 
+**As built (2026-12-08), where it differs from §4 and the items above:**
+
+- `denbi_srp_record` has `srp_updated_at` (seen by the last run) and `synced_hash` and `synced_srp_updated_at` (set only by the
+  sync, sprint 3), instead of one `updated_at` and `hash`. Every run, dry or not, writes the records it saw, so the matching
+  page of sprint 2 can list them; a dry run never sets the sync's columns, so it never makes the sync skip a record.
+- `denbi_srp_run` also has `error` (the adapter's reason code when the SRP could not be read) and `summary` (statuses, name
+  matches, the categories, labels and centres seen). `denbi_srp_problem.srp_id` is null for a problem of the settings
+  (`mapping-invalid`: a mapping names an organisation that does not exist or has the wrong type).
+- The status actions are `update`, `hold`, `report` (keep and report: the default of `rejected`, spec Q4) and `terminate`.
+- Two settings more than §4 lists: `authScheme` (`AdminKey` or `ApiKey`, spec Q1) and the mappings as lists of pairs (§1).
+- `denbi.srp.run.finished@1` is emitted by the dry run too, with `mode: 'dry'`.
+- The dry run maps only the records the sync would write (now or after the matching); a draft or a submitted record is counted,
+  not checked.
+
 ## 7. Sprint 2: matching
 
 **Work items**
@@ -182,6 +224,10 @@ valid setting and a plain user gets 403; the notice is sent once per change.
 | D3  | Module id                                       | `denbi.srp`; the `denbi.` prefix groups de.NBI-only modules (OSIRIS next).                                                                                                                                                                                                                                     |
 | D4  | Where the SRP adapter lives                     | `packages/integrations`, as the other external adapters, so an OSIRIS module can reuse its retry and shape-check helpers.                                                                                                                                                                                      |
 | D5  | Markdown to plain text without a new dependency | Render with the existing Markdown pipeline and take the text content; no new runtime dependency.                                                                                                                                                                                                               |
+
+**Decided on 2026-12-08:** D2 Admin for now, as ADR-0052 did, because a module cannot contribute a role yet (§1); the narrow
+role, which needs a role registry in core.authz (an ADR and a V8 change), is in the backlog. D3, D4 and D5 as recommended.
+D1 is open.
 
 ## 11. Risks
 
