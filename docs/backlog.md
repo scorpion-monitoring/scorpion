@@ -1405,3 +1405,9 @@ What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 t
   (through a registry contribution); Markdown descriptions in `registry.services` (needs an ADR); EDAM operations in
   schema.org (widen the allow-list); closing "create service" in the `denbi` profile; publications from `publication_pmids`;
   OSIRIS.
+- **Two bibliometrics tests fail from the 8th of a month on (found 2026-12-08, not caused by the SRP work).**
+  `apps/server/src/bibliometrics.contract.test.ts` ("answers the points of a publication, oldest first") stores snapshots
+  taken now and 7 days ago and expects two points, but the history keeps one point per month, so the two fall into one month
+  on days 8 to 31. `modules/bibliometrics/service/demo-seed.test.ts` ("stores the publications with their metadata") fails
+  the same way (`[44]` instead of `[41, 44]`). Both fail on `4134a37` too. Fix the tests' dates (a fixed clock, or snapshots
+  in two calendar months), not the history rule.
