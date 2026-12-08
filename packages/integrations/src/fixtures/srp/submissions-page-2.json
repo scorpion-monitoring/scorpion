@@ -1,0 +1,66 @@
+{
+  "count": 11,
+  "next": null,
+  "previous": "https://srp.example.org/api/v1/submissions/",
+  "results": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000007",
+      "service_name": "Invented Image Analyzer",
+      "service_description": "Analyses invented images.",
+      "website_url": "https://images.example.org",
+      "licenses": ["GPL-3.0-only"],
+      "service_categories": [{ "id": 7, "name": "Tools" }],
+      "host_institute": "Exampleton University Hospital",
+      "service_center": null,
+      "status": "rejected",
+      "updated_at": "2026-11-24T12:00:00Z"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000008",
+      "service_name": "Retired Example Database",
+      "service_description": "No longer offered.",
+      "website_url": "https://retired.example.org",
+      "licenses": ["CC0-1.0"],
+      "service_categories": [{ "id": 3, "name": "Data resources" }],
+      "host_institute": "Institute of Imaginary Biology",
+      "service_center": null,
+      "status": "deprecated",
+      "updated_at": "2026-11-23T12:00:00Z"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000009",
+      "service_name": "Specimen Annotation Service",
+      "service_description": "Annotates specimens.",
+      "licenses": ["MIT"],
+      "service_categories": [{ "id": 7, "name": "Tools" }],
+      "host_institute": "University of Exampleton",
+      "service_center": null,
+      "status": "archived",
+      "updated_at": "2026-11-22T12:00:00Z"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000010",
+      "service_name": "Unmapped Institute Tool",
+      "service_description": "A tool from an institute nobody mapped.",
+      "website_url": "ftp://files.example.org/tool",
+      "public_contact_email": "tool@example.org",
+      "licenses": ["BSD-3-Clause"],
+      "service_categories": [{ "id": 5, "name": "Training" }],
+      "host_institute": "Example Unknown Institute",
+      "service_center": {
+        "id": "c0000000-0000-4000-8000-000000000009",
+        "short_name": "UNK",
+        "full_name": "Unknown Example Center",
+        "website": null
+      },
+      "status": "approved",
+      "updated_at": "2026-11-21T12:00:00Z"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000011",
+      "service_name": 42,
+      "status": null,
+      "updated_at": "yesterday"
+    }
+  ]
+}
