@@ -26,7 +26,7 @@ import { ids, type DbTx, type ModuleContext } from '@scorpion/kernel';
 import { MAX_EXTRAS, type KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { OrganisationsPublic } from '@scorpion/registry-organisations/public';
 import { PROVIDER_ROLE, type ServicesPublic } from '@scorpion/registry-services/public';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { description, edamTerm, link, record, syncExtra } from '../db/schema.ts';
 import type { SrpSettings } from '../settings-schema.ts';
 import type { AccountService } from './account.ts';
@@ -607,19 +607,27 @@ export function createSyncService(
         throw new Conflict('The record was decided or created meanwhile.');
       const view = await deps.services.create(actor, input);
       const decidedAt = clock();
-      await tx
-        .insert(link)
-        .values({
-          srpId: item.id,
-          decision: 'new',
-          serviceId: view.id,
-          decidedBy: actor.userId,
-          decidedAt,
-        })
-        .onConflictDoUpdate({
-          target: link.srpId,
-          set: { serviceId: view.id, decidedBy: actor.userId, decidedAt },
-        });
+      // Only into an open record or a `new` one without a service: a run at the same time that got there first makes this
+      // one fail, and the service it created rolls back with it.
+      const stored =
+        current === undefined
+          ? await tx
+              .insert(link)
+              .values({
+                srpId: item.id,
+                decision: 'new',
+                serviceId: view.id,
+                decidedBy: actor.userId,
+                decidedAt,
+              })
+              .onConflictDoNothing()
+              .returning({ srpId: link.srpId })
+          : await tx
+              .update(link)
+              .set({ serviceId: view.id, decidedBy: actor.userId, decidedAt })
+              .where(and(eq(link.srpId, item.id), eq(link.decision, 'new'), isNull(link.serviceId)))
+              .returning({ srpId: link.srpId });
+      if (stored.length === 0) throw new Conflict('The record was decided or created meanwhile.');
       await ctx.audit({
         action: AUDIT_DECIDED,
         outcome: 'ok',

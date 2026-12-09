@@ -981,3 +981,16 @@ describe('the sprint’s "done when", over the stub', () => {
     ]);
   });
 });
+
+describe('two runs at once', () => {
+  it('create one service for a new record, never two', async () => {
+    const { s } = await start({ records: [rec(1), rec(2)] });
+    const [a, b] = await Promise.all([s.sync.syncAsSystem(), s.sync.syncAsSystem()]);
+    expect(a.status).toBe('ok');
+    expect(b.status).toBe('ok');
+    expect(await rows(s.pool, 'select id from svc_service')).toHaveLength(2);
+    expect(
+      await rows(s.pool, 'select srp_id from denbi_srp_link where service_id is not null'),
+    ).toHaveLength(2);
+  });
+});
