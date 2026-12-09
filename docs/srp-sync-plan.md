@@ -259,6 +259,41 @@ script.
 **Done when:** on the test instance, with `autoCreate` on, a full run creates, updates and terminates as the SRP says, and a
 second run reports everything as kept.
 
+**As built (2026-12-09), where it differs from the items above:**
+
+- **"Done when" over the stub.** No test instance with the real SRP was at hand: `service/sync.test.ts` ("the sprint's done
+  when") proves it with the stubbed SRP: the first run creates, updates and terminates, the second reports every record as
+  kept, writes nothing and emits no event but its own `denbi.srp.run.finished`. The run against the real SRP is still to do.
+- **Tables.** `denbi_srp_description` and `denbi_srp_edam_term` as in §4; `denbi_srp_sync_extra` (`service_id`,
+  `indicator_id`) for D6; `denbi_srp_record.synced_logo_url`. The check of `denbi_srp_link` now lets `new` hold a service: the
+  sync stores the service it created there (decision `new`, by the account, with an audit entry), so `new` with a service
+  counts as linked in the sync and the dry run, and deciding `new` again keeps it.
+- **D6 in detail.** The sync stores as its own only the category extras the service did not already have, so an extra a
+  provider chose that is also a category extra stays when the category goes. A record without a mapped category keeps its
+  KPI set **and** its extras. Extras are compared after removing the set's own indicators, as `kpi.framework` drops them.
+- **Writers.** `ServicesPublic` widens by `get` (to send only what differs, the contact point included), `setIcon` and
+  `setPublication`; each checks the caller's permission as a request does (ADR-0052 decision 4's argument). `kpi.framework`
+  exports `MAX_EXTRAS`.
+- **A create carries its KPI set** through kpi.framework's field of the create wizard (`kpiSet`), in the record's
+  transaction: `serviceKpis.set` checks the service outside the caller's transaction and would not find a service created in
+  it. For the same reason the publication of a created service and every logo are written after the record's transaction
+  (`setIcon` reads the service the same way); a logo that fails is tried again at the next run.
+- **Stage of a terminated service** is a setting, `terminatedStage`, default `TERM` (the stage vocabulary's key; rule 8),
+  not the literal `terminated` of §8.
+- **The account** is checked before the SRP is read: missing, deactivated or without Admin stops the run with that reason
+  (`no-account`, `account-inactive`, `account-without-admin`), stored and shown on the run report. A run that cannot read the
+  SRP is stored with the adapter's reason. In both cases the job attempt fails, so pg-boss retries. Without the key: no
+  request, no run row, one log line at info.
+- **The logo fetch** is `fetchPublicFile` in `packages/integrations` (a pinned https GET, at most three redirects, each
+  checked again; 10 s; capped at core.blob's `MAX_UPLOAD_BYTES`). core.notifications' address-range table moved to
+  `packages/integrations/src/address-range.ts`, and the webhook reads it from there.
+- **Problem kinds** added: `logo-failed`, `too-many-extras`, `write-failed`; a KPI set slug that names no set is a
+  `mapping-invalid` line, and its category counts as unmapped.
+- **No retry without a refused field.** The mapping already leaves out what registry.services' own parsers refuse (spec §6,
+  "that field kept"); what `update` still refuses fails the record as `write-failed`.
+- **Two runs at once** create one service: the link is written only into an open record (or a `new` one without a service),
+  else the record's transaction rolls back with its service.
+
 ## 9. Sprint 4: mapping pickers, EDAM, release
 
 **Work items**
