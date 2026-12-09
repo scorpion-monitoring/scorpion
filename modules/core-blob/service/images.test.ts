@@ -239,6 +239,20 @@ describe('hostile uploads', () => {
       return text((await stored(kernel.pool))[0]!.data);
     };
 
+    it('stores an SVG whose namespace is a prefix (ElementTree), with its styling as attributes', async () => {
+      const out = await storedSvg(
+        bytesOf(
+          '<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><ns0:style>.st1 {fill:#5e686c}</ns0:style>' +
+            '<ns0:rect class="st1" width="8" height="8"/><ns0:circle r="3" style="fill:#c00;stroke:url(https://evil.example/s)"/>' +
+            '<ns0:script>alert(1)</ns0:script></ns0:svg>',
+        ),
+      );
+      expect(out).toMatch(/^<svg\b[^>]*\sxmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+      expect(out).toMatch(/<rect[^>]*fill="#5e686c"/);
+      expect(out).toMatch(/<circle[^>]*fill="#c00"/);
+      expect(out).not.toMatch(/ns0|style|script|alert|evil\.example/i);
+    });
+
     it('removes a script element', async () => {
       const out = await storedSvg(svg('<script>alert(1)</script><rect width="8" height="8"/>'));
       expect(out).not.toMatch(/script|alert/i);

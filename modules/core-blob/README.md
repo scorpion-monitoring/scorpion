@@ -52,11 +52,16 @@ A route that stores an upload needs its own permission (`core.identity.avatar.up
    decompression bomb), and a file that merely starts like an image is refused when the decoder disagrees.
 4. **SVG** is parsed by DOMPurify: `script`, `foreignObject`, `style`, animations, `image`, `use`, links, event handlers and
    every reference that does not point inside the file are removed; the XML prolog and doctype (entities) are dropped;
-   the result always has an `<svg>` root and the namespace.
+   the result always has an `<svg>` root and the namespace. Styling survives as presentation attributes: a `style`
+   attribute and the plain class rules (`.st1 { … }`) of a `<style>` element become `fill`, `stroke`, `font-size`, … from
+   an allowlist of drawing properties, and only plain values (no `url()` outside the file, no escapes, no at-rules); the
+   `style` attribute and element themselves are still removed. A root whose namespace is a prefix (`<ns0:svg
+xmlns:ns0="http://www.w3.org/2000/svg">`, as Python's ElementTree writes it) is read as `<svg>`, and a prefix bound to
+   xlink as `xlink:`.
 5. The result is stored under the SHA-256 of **what is stored**. The same content is stored once.
 
-Tests with hostile inputs (`service/images.test.ts`): SVG with script, `foreignObject`, handlers, external references and
-an entity; PNG and JPEG with a script and a ZIP appended; EXIF with a copyright and a note; a GIF header with a script; a
+Tests with hostile inputs (`service/images.test.ts`): SVG with script, `foreignObject`, handlers, external references,
+an entity, and a prefixed namespace with styling; PNG and JPEG with a script and a ZIP appended; EXIF with a copyright and a note; a GIF header with a script; a
 decompression bomb; cut-off files; crossed signatures; HTML, PDF, ZIP, ELF and data URLs; a wrong declared type.
 
 ## Serving
