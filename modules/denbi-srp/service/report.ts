@@ -65,7 +65,9 @@ export function formatDryRun(report: DryRunReport & { status: 'ok' }): string[] 
       ),
     );
   out.push('');
-  out.push('Categories (setting "Categories and KPI sets")');
+  out.push(
+    `Categories (setting "Categories and KPI sets"). The mapped category with the lowest id gives the KPI set; the other mapped categories add their indicators as extras (${summary.withExtras} records).`,
+  );
   out.push(
     ...table(
       ['id', 'records', 'KPI set', 'name'],

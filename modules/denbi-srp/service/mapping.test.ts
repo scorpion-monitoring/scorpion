@@ -53,11 +53,10 @@ describe('mapRecord', () => {
     expect(mapped.markdown).toContain('**invented**');
     expect(mapped.provider).toBe(PROVIDER);
     expect(mapped.consortia).toEqual([CONSORTIUM]);
-    // Categories 7 and 3, both mapped: 3, and the record is on the cleanup list.
+    // Categories 7 and 3, both mapped: the set of 3, and the indicators of 7's set as extras. No problem.
     expect(mapped.kpiSet).toBe('data');
-    expect(mapped.problems).toEqual([
-      { kind: 'several-categories', detail: '7 Tools, 3 Data resources; used 3' },
-    ]);
+    expect(mapped.extraSets).toEqual(['tools']);
+    expect(mapped.problems).toEqual([]);
   });
 
   it('uses an alias label, the first of several licences and the one mapped category beside Toolbox', () => {
@@ -65,6 +64,7 @@ describe('mapRecord', () => {
     expect(mapped.provider).toBe(OTHER_PROVIDER);
     expect(mapped.fields.license).toBe('Apache-2.0');
     expect(mapped.kpiSet).toBe('training');
+    expect(mapped.extraSets).toEqual([]);
     expect(mapped.fields.sameAs).toEqual(['https://catalogue.example.org/demo-genome-browser']);
     expect(mapped.problems).toEqual([
       { kind: 'several-licences', detail: 'Apache-2.0, GPL-3.0-only' },

@@ -1402,6 +1402,10 @@ What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 t
   `settings.check` of `denbi.srp` would answer 422 instead (sprint 4's pickers may make it unnecessary).
 - **Long SRP descriptions.** A description longer than 4,000 characters as plain text is refused (`field-rejected`, the field
   kept). Decide whether to cut it instead once the dry run against the real SRP shows how many there are.
+- **SRP extras keep no necessity.** A service in several SRP categories gets the indicators of its other categories as extras
+  (spec §5.1, 2026-12-09), and an extra is always `optional`: an indicator another category requires is optional for that
+  service. A per-service necessity of an extra would need a change to `kpi-framework` (see "The extras of a service are not
+  checked against the set's necessity").
 - **SRP matching: the Playwright journey** (plan §7's "an admin links one record, decides new for another, sees the reverse list
   shrink; a plain user gets 403"). Not built in sprint 2: the e2e stack runs the `full` profile only and `denbi.srp` is in
   `denbi` alone. Waiting for the maintainer's choice between a `denbi` stack for these specs and `denbi.srp` in `full`.

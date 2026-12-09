@@ -1,5 +1,5 @@
 // The field mapping of spec §5, pure: one SRP record → the fields of a `registry.services` create or update, the provider,
-// the consortia and the KPI set, with the problems found on the way. Every value goes through the same parsers the service
+// the consortia, the KPI set and the sets that give its extras, with the problems found on the way. Every value goes through the same parsers the service
 // form uses (registry.organisations' field rules, through its public.ts), so a value Scorpion would refuse is reported here
 // and left out, not sent to the service layer to fail there.
 //
@@ -13,7 +13,7 @@ import {
   parseUrl,
 } from '@scorpion/registry-organisations/public';
 import { markdownToText } from '@scorpion/sanitize';
-import { firstCategory } from './category.ts';
+import { categorySets } from './category.ts';
 import type { ProblemKind } from './problems.ts';
 
 /** The `sameAs` sources of a record, in the order they are written. */
@@ -53,6 +53,8 @@ export interface MappedRecord {
   provider: string | undefined;
   consortia: string[];
   kpiSet: string | undefined;
+  /** The KPI sets of the record's other mapped categories, whose indicators join the service as extras (spec §5.1). */
+  extraSets: string[];
   /** The SRP's Markdown, kept for a later Markdown description (spec §9); `description` gets the plain text. */
   markdown: string | null;
   problems: { kind: ProblemKind; detail: string }[];
@@ -134,7 +136,7 @@ export function mapRecord(record: SrpSubmission, context: MappingContext): Mappe
       });
   }
 
-  const category = firstCategory(record.service_categories, context.categorySets);
+  const category = categorySets(record.service_categories, context.categorySets);
   if (category.kpiSet === undefined)
     problems.push({
       kind: 'no-mapped-category',
@@ -143,11 +145,14 @@ export function mapRecord(record: SrpSubmission, context: MappingContext): Mappe
           ? 'no category'
           : record.service_categories.map((c) => `${c.id} ${c.name}`).join(', '),
     });
-  else if (category.several)
-    problems.push({
-      kind: 'several-categories',
-      detail: `${record.service_categories.map((c) => `${c.id} ${c.name}`).join(', ')}; used ${category.categoryId}`,
-    });
 
-  return { fields, provider, consortia, kpiSet: category.kpiSet, markdown, problems };
+  return {
+    fields,
+    provider,
+    consortia,
+    kpiSet: category.kpiSet,
+    extraSets: category.extraSets,
+    markdown,
+    problems,
+  };
 }

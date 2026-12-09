@@ -57,12 +57,12 @@ stored with it), 2 no key stored or a wrong argument. A dry run never makes the 
 All mappings are settings, so no institute, category, centre or status is in the code. They are lists of pairs (the settings
 form edits lists, not maps), and a key may appear once per list.
 
-| Setting          | Pair                                                 | Rule                                                                                                                      |
-| ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `statusActions`  | SRP status → `update`, `hold`, `report`, `terminate` | Defaults as in spec §3; `report` keeps a linked service and lists it (`rejected`). A status not listed: nothing, reported |
-| `categorySets`   | SRP category id → KPI set slug                       | The mapped category with the **lowest id** wins; leave out Toolbox. More than one mapped: "several categories"            |
-| `institutes`     | SRP host institute label → provider                  | Exact label (trimmed). Several labels may name one provider. Unknown: never guessed, reported                             |
-| `serviceCenters` | SRP service center id → consortium                   | Unknown: the service is written without that consortium, reported                                                         |
+| Setting          | Pair                                                 | Rule                                                                                                                                                   |
+| ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `statusActions`  | SRP status → `update`, `hold`, `report`, `terminate` | Defaults as in spec §3; `report` keeps a linked service and lists it (`rejected`). A status not listed: nothing, reported                              |
+| `categorySets`   | SRP category id → KPI set slug                       | The mapped category with the **lowest id** gives the KPI set; every other mapped category adds its indicators as extras (spec §5.1). Leave out Toolbox |
+| `institutes`     | SRP host institute label → provider                  | Exact label (trimmed). Several labels may name one provider. Unknown: never guessed, reported                                                          |
+| `serviceCenters` | SRP service center id → consortium                   | Unknown: the service is written without that consortium, reported                                                                                      |
 
 The organisation of a mapping must exist and have the right type (provider, consortium); an entry that does not is ignored
 and reported once as `mapping-invalid`. Until the pickers of sprint 4, the organisation id is the UUID in the organisation's
@@ -80,7 +80,6 @@ page address.
 | `unknown-host-institute` | The label has no provider                                                            |
 | `unknown-service-center` | The center has no consortium                                                         |
 | `no-mapped-category`     | None of its categories gives a KPI set                                               |
-| `several-categories`     | More than one mapped category (cleanup list for the SRP coordinators)                |
 | `several-licences`       | More than one licence; the first is used (cleanup list)                              |
 | `field-rejected`         | A value this instance's field rules refuse; that field is left out                   |
 | `mapping-invalid`        | A mapping names an organisation that does not exist or has the wrong type            |

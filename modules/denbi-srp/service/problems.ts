@@ -11,7 +11,6 @@ export const PROBLEM_KINDS = [
   'unknown-host-institute',
   'unknown-service-center',
   'no-mapped-category',
-  'several-categories',
   'several-licences',
   'field-rejected',
   'mapping-invalid',
@@ -47,8 +46,6 @@ export function actionOf(kind: ProblemKind, outcome: Outcome | undefined): strin
       return 'written without that consortium';
     case 'no-mapped-category':
       return creating ? 'no KPI set' : 'KPI set kept';
-    case 'several-categories':
-      return 'the mapped category with the lowest id used';
     case 'several-licences':
       return 'the first licence used';
     case 'field-rejected':

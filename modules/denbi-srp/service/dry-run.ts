@@ -62,6 +62,8 @@ export interface DryRunSummary {
   decisions: Record<LinkDecision | 'open', number>;
   statuses: { status: string; records: number; action: string | null }[];
   matches: Record<MatchClass, number>;
+  /** Mapped records with more than one KPI set: the first is the service's set, the others give its extras (spec §5.1). */
+  withExtras: number;
   categories: { id: number; name: string; records: number; kpiSet: string | null }[];
   institutes: { label: string; records: number; provider: string | null }[];
   serviceCenters: {
@@ -301,6 +303,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
       const institutes = new Map<string, number>();
       const centers = new Map<string, { shortName: string | null; records: number }>();
       const matches: Record<MatchClass, number> = { exact: 0, close: 0, none: 0 };
+      let withExtras = 0;
       const matchRows: MatchRow[] = [];
 
       for (const bad of listed.invalid)
@@ -373,6 +376,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
         ) {
           const mapped = mapRecord(item, context);
           for (const found of mapped.problems) line(found.kind, found.detail);
+          if (mapped.extraSets.length > 0) withExtras += 1;
           // A service needs a name and a provider: without either it is not created.
           if (
             outcome === 'create' &&
@@ -424,6 +428,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
             action: statusAction(settings.statusActions, status) ?? null,
           })),
         matches,
+        withExtras,
         categories: [...categories]
           .sort((a, b) => a[0] - b[0])
           .map(([id, seen]) => ({ id, ...seen, kpiSet: setMap.get(id) ?? null })),

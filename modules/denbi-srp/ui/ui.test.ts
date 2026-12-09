@@ -172,13 +172,13 @@ describe('the loaders', () => {
     const api = apiOf({ '/denbi-srp/runs/{runId}/problems': list([], { run, kinds: [] }) }, seen);
     const data = await loadRun(context(api, 'kind=nonsense', { id: run.id }));
     expect(data.kind).toBeUndefined();
-    await loadRun(context(api, 'kind=several-categories&page=2', { id: run.id }));
+    await loadRun(context(api, 'kind=several-licences&page=2', { id: run.id }));
     expect(seen[1]).toEqual([
       '/denbi-srp/runs/{runId}/problems',
       {
         params: {
           path: { runId: run.id },
-          query: { kind: 'several-categories', page: '2', pageSize: '50' },
+          query: { kind: 'several-licences', page: '2', pageSize: '50' },
         },
       },
     ]);
