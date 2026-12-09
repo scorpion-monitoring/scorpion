@@ -24,6 +24,7 @@ describe('docs/security/authorization.md', () => {
       analytics: true,
       impact: true,
       bibliometrics: true,
+      srp: true,
     });
     const rows = kernel.routes
       .map(({ module, surface, route }) => ({

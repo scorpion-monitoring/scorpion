@@ -2,3 +2,4 @@
 export { sanitizeHtml } from './html.ts';
 export { InvalidSvg, sanitizeSvg } from './svg.ts';
 export { MAX_MARKDOWN_LENGTH, renderMarkdown } from './markdown.ts';
+export { markdownToText } from './plain-text.ts';

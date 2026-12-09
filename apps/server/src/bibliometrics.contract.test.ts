@@ -315,7 +315,7 @@ describe(`GET ${publicationHistoryRoute.path}`, () => {
          select gen_random_uuid(), 'schedule', 'openalex' from generate_series(1, 2) returning id
        ), numbered as (select id, row_number() over () as n from runs)
        insert into biblio_citation_snapshot (run_id, doi, source, cited_by_count, taken_at)
-       select id, $1, 'openalex', 10 + n, now() - make_interval(days => (2 - n)::int * 7) from numbered`,
+       select id, $1, 'openalex', 10 + n, now() - make_interval(months => (2 - n)::int) from numbered`,
       [row.doi],
     );
     const reply = await started.get(history(svc.id, row.id), session(people.stranger));

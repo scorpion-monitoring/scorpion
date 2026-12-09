@@ -1,0 +1,265 @@
+# Implementation plan: `denbi.srp`, sync of de.NBI services from the SRP
+
+Status: **draft, 2026-12-08**, for the maintainer's decisions in §10. Scope source: [srp-sync-spec.md](srp-sync-spec.md)
+(referred to as "the spec"). Not in the milestone plan: like the Matomo plan (M13b), it needs an entry in
+`implementation.md` §2 before sprint 1 (decision D1).
+
+Size M: **four sprints, one pull request each**. It adds **one module** (`modules/denbi-srp`, package `@scorpion/denbi-srp`,
+`denbi` profile only, table prefix `denbi_srp_`), **one adapter** in `packages/integrations` (the SRP API), **no runtime
+dependency**, **no public v1 route**, and **one ADR (ADR-0060)**. Sprints 1 to 3 build the spec's P0, sprint 4 its P1.
+
+## 1. What was found in the source (checked 2026-12-08 on `hotfix/0.20.1` at `41e1355`)
+
+The first day of sprint 1 re-checks each line on `dev` and writes what it found differently under this table.
+
+| Topic                          | Finding                                                                                                                                                                                                                                                                                                              |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Writing without a user         | **There is no system actor.** Trusted code writes through the services as a named account: the demo seed as `admin`/`user` (ADR-0046), the legacy migration as `legacy-migration` with the Admin role (ADR-0052, decision 5). The job does the same (decision D2).                                                   |
+| Creating and updating services | `ServicesPublic` exposes `create` and `update`, which check the caller's permission like a request (`modules/registry-services/public.ts`, ADR-0052 decision 4). No new writer is needed.                                                                                                                            |
+| Setting a service's KPI set    | `KpiFrameworkPublic` is the whole service, including `serviceKpis.set(actor, serviceId, input)`. It writes `kpif_service_kpi_history` in the same transaction (ADR-0041), so past months keep their set. No new writer is needed.                                                                                    |
+| One KPI set per service        | `kpif_service_set` has `service_id` as its primary key (M9 Decision 6). The spec's "first category only" fits it.                                                                                                                                                                                                    |
+| schema.org contributions       | The registry `service.profileContributor` (`registry-services/service/registries.ts`); the builder accepts only the allow-list in `service/schema-org.ts` (`serviceType`, `category`, `audience`, `areaServed`, `termsOfService`, `slogan`, `serviceOutput`). No module contributes today; no field sets `category`. |
+| Description                    | `svc_service.description` is plain text everywhere. Markdown is rendered and sanitised only for the legal texts (`packages/sanitize/src/html.ts`).                                                                                                                                                                   |
+| Provider and consortium        | Organisation roles `provider` (required field) and `consortium` (optional) in `svc_service_organisation`.                                                                                                                                                                                                            |
+| External adapters              | `packages/integrations` holds DOI, OpenAlex, SPDX, Pwned Passwords, each with a timeout, a capped retry, a shape check and a stub (ADR-0056 decision 6). The SRP client follows that pattern.                                                                                                                        |
+| The `denbi` profile            | Exists (ADR-0058).                                                                                                                                                                                                                                                                                                   |
+
+**Re-checked on 2026-12-08 on `feature/srp-dry-run` at `4134a37` (`dev` plus this plan).** Every row holds. What was found
+differently or in addition:
+
+- **Writing without a user:** a module also cannot _contribute_ a role. core.authz seeds three fixed roles (`admin`,
+  `reviewer`, `user`) and nothing creates another; `authz.defaultRole` only adds permissions to those three (an entry naming
+  another role is logged and skipped). So D2's narrow role needs a change to core.authz; the maintainer chose Admin (§10).
+- **Setting a service's KPI set:** `serviceKpis.set` takes `{ setId, extras }` with the set's **id**, not its slug, and
+  **replaces** the extras (one left out is removed). The setting `categorySets` names slugs, so sprint 3 resolves a slug with
+  `sets.list(actor, …)` as the sync's account (there is no trusted read of a set by slug) and passes the service's current
+  extras along.
+- **Reading every service:** `listForPickerAsSystem` returns at most 200 rows (`Math.min(limit, 200)`), which does not cover the
+  reverse list of sprint 2. The dry run reads every service through `listProviderIdsAsSystem` and
+  `listByOrganisationAsSystem(id, PROVIDER_ROLE)` (a provider is required, so that is every service); sprint 2 can do the same.
+- **Description:** the Markdown renderer is `renderMarkdown` in `packages/sanitize/src/markdown.ts` (`html.ts` holds
+  `sanitizeHtml`). Sprint 1 added `markdownToText` next to it (D5).
+- **External adapters:** each adapter keeps its own copy of the body cap and `Retry-After` helpers, so there was nothing shared
+  to reuse (D4's reason). Sprint 1 put them in `packages/integrations/src/http.ts` for the SRP adapter (moving the DOI and
+  OpenAlex adapters onto them is in the backlog), and added `zod`, already a workspace dependency, to `packages/integrations`
+  for the per-record shape check.
+- **The secret's name:** `set-secret` accepts lower case only (`^[a-z][a-z0-9._-]*$`), so `srp.apiKey` (§3) is refused; and a
+  module's secrets start with its id. The secret is `denbi.srp.api-key`.
+- **The `denbi` profile:** `profiles/profiles.test.ts` held `denbi` and `nfdi` to "`full` without `bibliometrics`". With
+  `denbi.srp` the two diverge on purpose, as ADR-0058 foresees; the test now says so.
+- **Settings form:** a Zod record (a map) is drawn as an opaque field that is kept but never edited. The mappings are
+  therefore lists of pairs (`{ label, organisationId }`, …), which the form edits today; sprint 2's JSON entries are not needed.
+- **Branding guard:** `no-hardcoded-branding.test.ts` forbids "de.NBI" in code strings of modules (comments are fine): the
+  module's display name is "Service Registration Platform sync".
+
+**The dry run against the real SRP (2026-12-08, sprint 1's "done when").** `scorpion srp-dry-run` with a read-only admin key
+and the header `Authorization: AdminKey <key>` (spec Q1: this scheme works), all mappings empty:
+
+| Count                                        | Value                                                                                                                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Submissions                                  | 175 on 9 pages; none of a wrong shape                                                                                                                             |
+| By status                                    | approved 147, under_review 22, submitted 4, deprecated 1, rejected 1. No status outside the defaults of `statusActions`                                           |
+| Categories                                   | 8 (ids 1 to 8); Toolbox is id 6 and gets no KPI set                                                                                                               |
+| Approved records with more than one category | 54: the cleanup list for the SRP coordinators once the categories are mapped                                                                                      |
+| Approved records with several licences       | 3                                                                                                                                                                 |
+| Host institute labels                        | 36 distinct labels on the 147 approved records. Several name one institution (spelling variants, typos, units of one university), one names two institutions      |
+| Service centers                              | 10                                                                                                                                                                |
+| Values this instance refuses                 | 19 contact addresses ("not a valid address") and 1 description longer than 4,000 characters as plain text                                                         |
+| Exact / close / no name matches              | **Not final.** The run was against a development database with 27 services (11 / 2 / 134); repeat it on a copy of the production data to size sprint 2's matching |
+
+The labels are a decision per label for whoever fills `institutes` (spec §5.2); the typos and the label naming two
+institutions are better fixed in the SRP (spec Q7). The 19 refused contact addresses are worth a look in the SRP before
+sprint 3: the report does not show the values, and those services would keep their current contact point.
+
+## 2. Before sprint 1
+
+- [ ] D1 decided: milestone name and version.
+- [ ] A **read-only SRP admin key** from the SRP admins (spec Q1), with the working header format confirmed by one `curl`.
+- [ ] Spec Q6 answered: the stage of a created service, and public or private.
+- [ ] A fixed **snapshot of real SRP responses** (a few pages) for the adapter's fixtures, with personal data removed
+      (`submitter_*`, `responsible_pis[]`). It lives under `packages/integrations/src/fixtures/srp/`.
+
+## 3. Cross-sprint rules
+
+- The module reads and writes only `denbi_srp_*`. Services, organisations and KPI sets change only through the public
+  services of `registry.services`, `registry.organisations` and `kpi.framework`, declared in `package.json`.
+- Every write of one SRP record runs in **one `ctx.db.tx()`**; one failed record never stops a run.
+- Mappings and `autoCreate` are settings of `core.settings`; the SRP key is a secret (`pnpm scorpion set-secret srp.apiKey`).
+  Never in a log line, a report, an error message or an API response.
+- Tests use the stubbed adapter, never the network.
+- A new module in a profile trips repo-wide tests: the module lists of the profiles, the authorization document
+  (`UPDATE_AUTHZ_DOC=1`, a `docs/security/**` change with its ASVS note), the ESLint boundary exceptions for `test/harness.ts`.
+  Sprint 1 handles them; every sprint runs the **full unit suite** before its pull request.
+- Each pull request: manifest and README in step, a changeset, `pnpm check`, the module's tests, the full unit suite.
+
+## 4. The model
+
+| Table                   | Holds                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `denbi_srp_record`      | One row per SRP submission seen: `srp_id` (unique), `service_name`, `status`, `updated_at` (SRP), `hash` of the mapped fields, `last_seen_run`.                                            |
+| `denbi_srp_link`        | `srp_id` (unique), `decision` (`linked`, `new`, `ignored`), `service_id` (unique, null unless linked), `decided_by`, `decided_at`. Set once; never recomputed by name.                     |
+| `denbi_srp_description` | `service_id` (primary key), the SRP Markdown. `svc_service.description` gets the plain text.                                                                                               |
+| `denbi_srp_edam_term`   | `(service_id, kind, uri)` primary key, `kind` `topic` or `operation`, `accession`, `label`.                                                                                                |
+| `denbi_srp_run`         | `id`, `started_at`, `finished_at`, `mode` (`dry` or `sync`), counts (seen, created, updated, kept, terminated, problems).                                                                  |
+| `denbi_srp_problem`     | `run_id` (cascade), `srp_id`, `service_name`, `kind` (the spec's §6 list, as text), `detail`, `action`. A run keeps its problems; runs older than a setting (default 90 days) are deleted. |
+
+`service_id` columns are plain `uuid`s checked through `registry.services`, never foreign keys into `svc_*` (as
+`bibliometrics` does).
+
+**Settings** (`core.settings`, validated by the manifest's schema): `baseUrl`, `autoCreate` (default `false`),
+`statusActions` (SRP status → `update`, `hold`, `terminate`; defaults as in spec §3), `categorySets` (SRP category id →
+KPI set slug), `institutes` (SRP label → provider organisation id, several labels per organisation), `serviceCenters`
+(SRP UUID → consortium organisation id), `contactType`, `newServiceStage`, `newServicePublic`, `runRetentionDays`.
+
+**Permissions:** `denbi.srp.admin` (the matching page, the mappings, the report, "run now" through the command). Held by
+Admin only.
+
+**Events:** `denbi.srp.run.finished` (counts, no personal data).
+
+## 5. Sprint overview
+
+| Sprint | Branch                         | Delivers                                                                                        | Ends with                                                   |
+| ------ | ------------------------------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| 1      | `feature/srp-dry-run`          | Module, SRP adapter, settings, the sync account, `srp-dry-run`: read, match, map, write nothing | A dry run against the real SRP and its numbers in this plan |
+| 2      | `feature/srp-matching`         | Link table, matching page, reverse list, stored runs and problems                               | Every real SRP record decided on a test instance            |
+| 3      | `feature/srp-sync`             | The scheduled job: status mapping, field mapping, provider, consortium, KPI set, logo           | Two runs in a row; the second writes nothing                |
+| 4      | `feature/srp-mapping-and-edam` | Unmapped-label pickers, EDAM in schema.org, provider notice, e2e, ADR, release                  | The release                                                 |
+
+Sprints 2 and 3 both need sprint 1; sprint 3 needs sprint 2's link table. A hackathon team of three can run the matching page
+(sprint 2) and the field mapping of sprint 3 side by side once sprint 1 is merged.
+
+## 6. Sprint 1: the module, the adapter and the dry run
+
+**Work items**
+
+1. **Adapter** `packages/integrations/src/srp.ts`: `listSubmissions()` walks the `page` links, Zod shape check per record
+   (the real response, not the outdated OpenAPI shapes), timeout 10 s per page, capped retry on 429 and 5xx with
+   `Retry-After`, a maximum body size, the key passed in by the caller. A stub reading the fixture snapshot.
+2. **Module skeleton** `modules/denbi-srp`: manifest (id, version, `tablePrefix`, permissions, settings schema, `env`
+   none), `public.ts`, README, the migration for `denbi_srp_record`, `denbi_srp_run`, `denbi_srp_problem`. Added to the
+   `denbi` profile; the repo-wide guards (§3) updated.
+3. **The sync account.** Command `srp-account`: finds or creates the account `srp-sync` as `create-admin` does, and never
+   gives a role to an account it found (ADR-0052 decision 5). The services refuse a write by an account without the needed
+   permissions, so a misconfigured account fails at the first write with nothing written. Role: decision D2.
+4. **Pure functions**, table-driven: the status action, the first category (lowest mapped id, Toolbox never mapped), the
+   name normalisation and similarity, the field mapping (spec §5) from an SRP record to a `create`/`update` input,
+   Markdown to plain text for `description`.
+5. **Command `srp-dry-run`:** reads the SRP, maps every record, suggests links by name, stores a run with mode `dry` and its
+   problems, prints the counts and the problems. Writes no service.
+
+**Tests:** the adapter against the stub (paging, a 429, an HTML error page, a record of a wrong shape); the pure functions;
+the command against a Testcontainers database with the stub; the account command (found, created, found without a role).
+
+**Done when:** the dry run has run against the real SRP with the key, and its counts are written under §1: approved records,
+exact / close / no name matches, records with several categories, the host institute labels seen. Those numbers size
+sprint 2's manual work and fill the first mappings.
+
+**As built (2026-12-08), where it differs from §4 and the items above:**
+
+- `denbi_srp_record` has `srp_updated_at` (seen by the last run) and `synced_hash` and `synced_srp_updated_at` (set only by the
+  sync, sprint 3), instead of one `updated_at` and `hash`. Every run, dry or not, writes the records it saw, so the matching
+  page of sprint 2 can list them; a dry run never sets the sync's columns, so it never makes the sync skip a record.
+- `denbi_srp_run` also has `error` (the adapter's reason code when the SRP could not be read) and `summary` (statuses, name
+  matches, the categories, labels and centres seen). `denbi_srp_problem.srp_id` is null for a problem of the settings
+  (`mapping-invalid`: a mapping names an organisation that does not exist or has the wrong type).
+- The status actions are `update`, `hold`, `report` (keep and report: the default of `rejected`, spec Q4) and `terminate`.
+- Two settings more than §4 lists: `authScheme` (`AdminKey` or `ApiKey`, spec Q1) and the mappings as lists of pairs (§1).
+- `denbi.srp.run.finished@1` is emitted by the dry run too, with `mode: 'dry'`.
+- The dry run maps only the records the sync would write (now or after the matching); a draft or a submitted record is counted,
+  not checked.
+
+## 7. Sprint 2: matching
+
+**Work items**
+
+1. Migration for `denbi_srp_link`. Service methods `decide(actor, srpId, decision, serviceId?)` and `undo(actor, srpId)`,
+   both behind `denbi.srp.admin`; `linked` refuses a service that another SRP record links to (409).
+2. **Matching page** through `ui.routes` (never a SvelteKit file route): unlinked SRP records with the best name
+   suggestions, the three decisions, a filter for "decided" and "open".
+3. **Reverse list** on the same page: Scorpion services that no SRP record links to, read through
+   `registry.services.listForPickerAsSystem` (without `memberOf` it lists every service, but it takes a `limit`: check that
+   it covers all services, or add a paged read), never `svc_*`.
+4. **Run report page:** the last runs with counts, the problems of one run, grouped by kind.
+5. Settings page entries for the mappings as JSON (the pickers come in sprint 4).
+
+**Tests:** `decide` and `undo` with a denied-permission case and the 409; the page's loaders throw, never return an error
+(defect list); Playwright: an admin links one record, decides "new" for another, and sees the reverse list shrink; a plain user
+gets 403.
+
+**Done when:** on a test instance with a copy of the production data, every approved SRP record has a decision.
+
+## 8. Sprint 3: the sync job
+
+**Work items**
+
+1. Migrations for `denbi_srp_description` and `denbi_srp_edam_term`.
+2. **Job** `denbi.srp.sync` (pg-boss, daily, retry 3 with backoff, timeout 30 min) and command `srp-sync` to run it at once.
+   Per record, in one transaction as the `srp-sync` account:
+   - skip when `updated_at` and the hash are unchanged;
+   - status action from the settings; unknown status: hold and report;
+   - linked + `update`: `registry.services.update` with the mapped fields, provider kept when the label is unmapped;
+   - not linked + approved: create only while `autoCreate` is on and the provider label is mapped, then store the link
+     with decision `new`;
+   - `terminate`: stage `terminated` through `update`, nothing deleted;
+   - the KPI set through `kpi.framework.serviceKpis.set` when the first category maps to a set and differs from the
+     current one;
+   - description Markdown and EDAM terms into the module's tables.
+3. **Logo:** fetched only when `logo_url` changed, `https` only, no private addresses, size limit, then core.blob's image
+   upload (re-encoding, SVG sanitising). A failure keeps the old icon and is reported.
+4. The run report as in spec §6; event `denbi.srp.run.finished`.
+
+**Tests:** every row of the spec's §3 status table; the spec's acceptance criteria (§7 P0) as integration tests; a rollback
+case (a record whose KPI set write fails leaves no service change); a second run over the same stub writes nothing and emits
+nothing; one failing record does not stop the others; the logo with a private address, an oversized file, an SVG with a
+script.
+
+**Done when:** on the test instance, with `autoCreate` on, a full run creates, updates and terminates as the SRP says, and a
+second run reports everything as kept.
+
+## 9. Sprint 4: mapping pickers, EDAM, release
+
+**Work items**
+
+1. **Unmapped labels:** the admin page lists the host institute labels and service centers of the last run without a
+   mapping, each with an organisation picker that writes the setting.
+2. **EDAM topics in schema.org:** one `service.profileContributor` entry that builds `category` from the topics as
+   `DefinedTerm`s (EDAM URI, label). Operations stay stored, not exposed.
+3. **Notice to the provider** when the sync changed a service's KPI set: a `notify.template` of the module.
+4. **ADR-0060** (the module, the sync account, the ownership split, first category only) and the entry in
+   `implementation.md`; spec and plan marked as built.
+5. Playwright: the journey "admin maps an institute, runs the sync, the service appears with its KPI set" in the `denbi`
+   profile.
+6. Release as decided in D1.
+
+**Tests:** the contributor's output against the schema.org builder (allowed property, not rejected); the picker writes a
+valid setting and a plain user gets 403; the notice is sent once per change.
+
+## 10. Decisions for the maintainer
+
+| #   | Question                                        | Recommendation                                                                                                                                                                                                                                                                                                 |
+| --- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Milestone and version                           | A milestone of its own, like M13b, released as the next minor version after the work in progress.                                                                                                                                                                                                              |
+| D2  | Which role the `srp-sync` account holds         | A role the module contributes with only the permissions it needs (create and edit services, set KPI sets, read organisations), not Admin: a leaked session of this account should not be an administrator's. Admin as ADR-0052 did is the fallback if the scoped permissions cannot be granted through a role. |
+| D3  | Module id                                       | `denbi.srp`; the `denbi.` prefix groups de.NBI-only modules (OSIRIS next).                                                                                                                                                                                                                                     |
+| D4  | Where the SRP adapter lives                     | `packages/integrations`, as the other external adapters, so an OSIRIS module can reuse its retry and shape-check helpers.                                                                                                                                                                                      |
+| D5  | Markdown to plain text without a new dependency | Render with the existing Markdown pipeline and take the text content; no new runtime dependency.                                                                                                                                                                                                               |
+
+**Decided on 2026-12-08:** D2 Admin for now, as ADR-0052 did, because a module cannot contribute a role yet (§1); the narrow
+role, which needs a role registry in core.authz (an ADR and a V8 change), is in the backlog. D3, D4 and D5 as recommended.
+D1 is open.
+
+## 11. Risks
+
+| Risk                                                             | Effect                                                    | Mitigation                                                                                         |
+| ---------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Name matching takes longer than planned                          | `autoCreate` stays off; new SRP services are not imported | The dry run in sprint 1 sizes it; the person who matches knows the de.NBI services.                |
+| The SRP response changes shape (the OpenAPI is already outdated) | Records fail the shape check                              | The check reports per record; the run goes on. Fixtures from real responses, not from the OpenAPI. |
+| The sync account's permissions are not enough or too broad       | First write fails, or a broad account                     | D2; the account command checks its role before the first run.                                      |
+| SRP coordinators do not clean up several categories              | Services report fewer KPIs than their categories imply    | The report lists them for the coordinators each run.                                               |
+| A free-typed host institute lands before the SRP closes the list | New services wait                                         | Sprint 4's picker; the report names every unknown label.                                           |
+
+## 12. Out of scope (goes to `docs/backlog.md`)
+
+Read-only SRP fields in Scorpion's forms; Markdown descriptions in `registry.services` (needs an ADR); EDAM operations in
+schema.org (widen the allow-list); closing "create service" in the `denbi` profile; publications from `publication_pmids`;
+OSIRIS. See the spec, §7 P2.

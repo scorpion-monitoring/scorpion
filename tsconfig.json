@@ -32,6 +32,9 @@
       "path": "./modules/core-ui-shell"
     },
     {
+      "path": "./modules/denbi-srp"
+    },
+    {
       "path": "./modules/kpi-analytics"
     },
     {

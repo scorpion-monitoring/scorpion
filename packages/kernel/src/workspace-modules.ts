@@ -9,6 +9,7 @@ export const WORKSPACE_MODULES = {
   'core.notifications': '@scorpion/core-notifications',
   'core.settings': '@scorpion/core-settings',
   'core.ui-shell': '@scorpion/core-ui-shell',
+  'denbi.srp': '@scorpion/denbi-srp',
   'kpi.analytics': '@scorpion/kpi-analytics',
   'kpi.framework': '@scorpion/kpi-framework',
   'kpi.impact': '@scorpion/kpi-impact',
