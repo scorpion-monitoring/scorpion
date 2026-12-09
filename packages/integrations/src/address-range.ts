@@ -1,7 +1,8 @@
-// Which IP addresses a webhook may be sent to (ADR 0020). Written in-house, no dependency. The rule
-// is "public unicast only": everything that is loopback, private, link-local, unique-local, shared,
-// multicast, documentation, reserved or a cloud metadata address is refused, in IPv4, IPv6 and the
-// IPv4 forms inside IPv6 (mapped, NAT64, 6to4, compatible). A form we cannot parse is refused.
+// Which IP addresses the server may connect to when the address comes from data it does not control: the webhook of
+// core.notifications (ADR 0020) and the logos the SRP sync fetches (`public-fetch.ts`). It moved here from core.notifications
+// so that both use one table. Written in-house, no dependency. The rule is "public unicast only": everything that is
+// loopback, private, link-local, unique-local, shared, multicast, documentation, reserved or a cloud metadata address is
+// refused, in IPv4, IPv6 and the IPv4 forms inside IPv6 (mapped, NAT64, 6to4, compatible). A form we cannot parse is refused.
 import { isIP } from 'node:net';
 
 export type RefusalReason =

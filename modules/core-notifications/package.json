@@ -17,6 +17,7 @@
     "@scorpion/contracts": "workspace:*",
     "@scorpion/core-authz": "workspace:*",
     "@scorpion/core-settings": "workspace:*",
+    "@scorpion/integrations": "workspace:*",
     "@scorpion/kernel": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "nodemailer": "^10.6.1",

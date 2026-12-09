@@ -16,7 +16,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import { WEBHOOK_SECRET } from '../../settings-schema.ts';
-import { classifyAddress } from '../address-range.ts';
+import { classifyAddress } from '@scorpion/integrations';
 import { TransportError, type OutgoingMessage, type TransportEntry } from './types.ts';
 
 export const WEBHOOK_TIMEOUT_MS = 5_000;

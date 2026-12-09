@@ -511,6 +511,9 @@ importers:
       '@scorpion/core-settings':
         specifier: workspace:*
         version: link:../core-settings
+      '@scorpion/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@scorpion/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
