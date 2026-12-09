@@ -337,14 +337,12 @@ export function createSyncService(
         if (options.signal?.aborted) break;
         const linkOf = links.get(item.id);
         const lines: ProblemLine[] = [];
-        const line = (kind: ProblemKind, detail: string, outcome: Outcome | undefined) =>
-          lines.push({
-            srpId: item.id,
-            serviceName: item.service_name,
-            kind,
-            detail,
-            action: actionOf(kind, outcome),
-          });
+        const line = (
+          kind: ProblemKind,
+          detail: string,
+          outcome: Outcome | undefined,
+          action = actionOf(kind, outcome),
+        ) => lines.push({ srpId: item.id, serviceName: item.service_name, kind, detail, action });
         const result = await (async (): Promise<Result | 'unchanged' | 'waiting'> => {
           if (linkOf?.decision === 'ignored') return 'kept';
           const serviceId = linkedServiceOf(linkOf);
@@ -430,8 +428,9 @@ export function createSyncService(
               } catch (error) {
                 line(
                   'write-failed',
-                  `created, but not published: ${reasonOf(error)}`,
+                  `not published: ${reasonOf(error)}`,
                   decision.outcome,
+                  'created, left private',
                 );
               }
             }
