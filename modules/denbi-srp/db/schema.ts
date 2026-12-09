@@ -1,10 +1,12 @@
 // The tables of denbi.srp (docs/srp-sync-plan.md §4). Names start with `denbi_srp_` (the default prefix of the id).
 // Create a migration after a change: `pnpm db:generate --filter @scorpion/denbi-srp`.
 //
-// Sprint 1 builds the record, run and problem tables; the link, description and EDAM tables come with sprints 2 and 3. No pg
-// enum: the mode is checked by a constraint, the problem kinds are text. No column refers to another module's tables.
+// Sprint 1 built the record, run and problem tables, sprint 2 the link table; the description and EDAM tables come with
+// sprint 3. No pg enum: the mode and the decision are checked by constraints, the problem kinds are text. No column refers to
+// another module's tables: a service id is a plain uuid checked through registry.services.
 import { sql } from 'drizzle-orm';
 import { check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { LINK_DECISIONS } from '../service/decisions.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -66,4 +68,34 @@ export const problem = pgTable(
     action: text().notNull(),
   },
   (table) => [index('denbi_srp_problem_run_idx').on(table.runId)],
+);
+
+/**
+ * The admin's decision for one SRP record (spec §4): `linked` to an existing service, `new` (the sync creates one), or
+ * `ignored`. Set by a person on the matching page (or, from sprint 3, `new` by the sync when it creates a service) and never
+ * recomputed by name. `service_id` is set only for `linked`, and a service is linked to one record at most.
+ */
+export const link = pgTable(
+  'denbi_srp_link',
+  {
+    srpId: text('srp_id')
+      .primaryKey()
+      .references(() => record.srpId),
+    decision: text().notNull(),
+    /** A service of registry.services, checked through its public service; no foreign key into `svc_*`. */
+    serviceId: uuid('service_id').unique('denbi_srp_link_service_unique'),
+    /** The user who decided; an opaque id, no foreign key (a purged account keeps its decisions). */
+    decidedBy: uuid('decided_by').notNull(),
+    decidedAt: timestamptz('decided_at').notNull(),
+  },
+  (table) => [
+    check(
+      'denbi_srp_link_decision',
+      sql.raw(`decision in (${LINK_DECISIONS.map((d) => `'${d}'`).join(', ')})`),
+    ),
+    check(
+      'denbi_srp_link_service',
+      sql`(${table.decision} = 'linked') = (${table.serviceId} is not null)`,
+    ),
+  ],
 );
