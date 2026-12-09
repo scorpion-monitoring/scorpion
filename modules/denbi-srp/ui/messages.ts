@@ -81,7 +81,7 @@ export const messages: UiMessages = {
     'admin.srp.runs.lead':
       'The runs of the sync and of the dry run, newest first. A dry run counts what a sync would do and writes no service. Open a run for its report.',
     'admin.srp.runs.none':
-      'No run is stored yet. Start the dry run on the server with the command srp-dry-run.',
+      'No run is stored yet. The sync runs every day once the SRP key is stored; on the server, srp-dry-run starts a dry run and srp-sync a sync at once.',
     'admin.srp.runs.col.started': 'Started',
     'admin.srp.runs.col.mode': 'Kind',
     'admin.srp.runs.col.seen': 'Records read',
@@ -95,7 +95,13 @@ export const messages: UiMessages = {
     'admin.srp.mode.sync': 'Sync',
 
     'admin.srp.run.title': 'SRP run report',
-    'admin.srp.run.error': 'The SRP could not be read',
+    'admin.srp.run.error': 'The run stopped before it wrote anything',
+    'admin.srp.reason.no-account':
+      'The account srp-sync does not exist. Create it on the server with the command srp-account.',
+    'admin.srp.reason.account-inactive':
+      'The account srp-sync is deactivated or deleted, so it cannot write.',
+    'admin.srp.reason.account-without-admin':
+      'The account srp-sync does not hold the Admin role, so its writes would be refused.',
     'admin.srp.run.dry':
       'A dry run: the counts say what a sync would have done; nothing was written to the services.',
     'admin.srp.run.problems': 'Problems',
@@ -118,6 +124,9 @@ export const messages: UiMessages = {
     'admin.srp.kind.no-mapped-category': 'No mapped category',
     'admin.srp.kind.several-licences': 'Several licences',
     'admin.srp.kind.field-rejected': 'Value refused by this instance',
+    'admin.srp.kind.logo-failed': 'Logo not fetched or refused',
+    'admin.srp.kind.too-many-extras': 'Too many extra indicators',
+    'admin.srp.kind.write-failed': 'Record not written',
     'admin.srp.kind.mapping-invalid': 'Invalid mapping',
   },
   de: {
@@ -199,7 +208,7 @@ export const messages: UiMessages = {
     'admin.srp.runs.lead':
       'Die Läufe des Abgleichs und des Probelaufs, die neuesten zuerst. Ein Probelauf zählt, was ein Abgleich täte, und schreibt keinen Dienst. Öffnen Sie einen Lauf für seinen Bericht.',
     'admin.srp.runs.none':
-      'Noch ist kein Lauf gespeichert. Starten Sie den Probelauf auf dem Server mit dem Befehl srp-dry-run.',
+      'Noch ist kein Lauf gespeichert. Der Abgleich läuft täglich, sobald der SRP-Schlüssel gespeichert ist; auf dem Server startet srp-dry-run sofort einen Probelauf und srp-sync einen Abgleich.',
     'admin.srp.runs.col.started': 'Begonnen',
     'admin.srp.runs.col.mode': 'Art',
     'admin.srp.runs.col.seen': 'Gelesene Einträge',
@@ -213,7 +222,13 @@ export const messages: UiMessages = {
     'admin.srp.mode.sync': 'Abgleich',
 
     'admin.srp.run.title': 'Bericht eines SRP-Laufs',
-    'admin.srp.run.error': 'Die SRP konnte nicht gelesen werden',
+    'admin.srp.run.error': 'Der Lauf brach ab, bevor er etwas schrieb',
+    'admin.srp.reason.no-account':
+      'Das Konto srp-sync gibt es nicht. Legen Sie es auf dem Server mit dem Befehl srp-account an.',
+    'admin.srp.reason.account-inactive':
+      'Das Konto srp-sync ist deaktiviert oder gelöscht und kann nicht schreiben.',
+    'admin.srp.reason.account-without-admin':
+      'Das Konto srp-sync hat die Rolle Admin nicht; seine Änderungen würden abgelehnt.',
     'admin.srp.run.dry':
       'Ein Probelauf: Die Zahlen sagen, was ein Abgleich getan hätte; an den Diensten wurde nichts geschrieben.',
     'admin.srp.run.problems': 'Probleme',
@@ -236,6 +251,9 @@ export const messages: UiMessages = {
     'admin.srp.kind.no-mapped-category': 'Keine zugeordnete Kategorie',
     'admin.srp.kind.several-licences': 'Mehrere Lizenzen',
     'admin.srp.kind.field-rejected': 'Wert von dieser Instanz abgelehnt',
+    'admin.srp.kind.logo-failed': 'Logo nicht geladen oder abgelehnt',
+    'admin.srp.kind.too-many-extras': 'Zu viele zusätzliche Indikatoren',
+    'admin.srp.kind.write-failed': 'Eintrag nicht geschrieben',
     'admin.srp.kind.mapping-invalid': 'Ungültige Zuordnung',
   },
 };
