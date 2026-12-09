@@ -1895,6 +1895,35 @@ describe('defect 1: the SRP sync routes', () => {
     expect(await links(s)).toEqual([]);
   });
 
+  it('opens the matching page, the run report and the mappings to an Admin only (spec §7: 403 for everyone else) [ASVS-8.2.1]', async () => {
+    const s = await startSrp();
+    const admin = await s.signedIn('admin-srp-pages', { roles: ['admin'] });
+    const plain = await s.signedIn('plain-srp-pages');
+    const pages = ['/admin/srp', '/admin/srp/runs', '/admin/srp/runs/:id'];
+    const navigation = async (who?: { cookie: string; csrf: string }) =>
+      (await s.get('/ui/navigation', who ? session(who) : {})).body as {
+        nav: { id: string }[];
+        routes: string[];
+      };
+    const forAdmin = await navigation(admin);
+    expect(forAdmin.routes).toEqual(expect.arrayContaining(pages));
+    expect(forAdmin.nav.map((entry) => entry.id)).toContain('admin.srp');
+    for (const who of [plain, undefined]) {
+      const shown = await navigation(who);
+      expect(shown.routes.filter((path) => path.startsWith('/admin/srp'))).toEqual([]);
+      expect(shown.nav.map((entry) => entry.id)).not.toContain('admin.srp');
+    }
+    // The mappings are settings of the module: a User may neither read nor change them.
+    expect((await s.get('/settings/denbi.srp', session(plain))).status).toBe(403);
+    const write = await s.call('PUT', '/settings/denbi.srp', {
+      ...session(plain),
+      body: { version: 0, values: { autoCreate: true } },
+    });
+    expect(write.status).toBe(403);
+    expect(problem(write)).toContain('application/problem+json');
+    expect((await s.get('/settings/denbi.srp', session(admin))).status).toBe(200);
+  });
+
   it('lets an Admin call every route (the samples are real requests)', async () => {
     const s = await startSrp();
     const run = await seed(s);
