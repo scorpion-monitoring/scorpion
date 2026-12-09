@@ -28,15 +28,14 @@ The module pulls from the SRP API on a schedule and writes only through Scorpion
 
 **Non-goals**
 
-| Out of scope                                                    | Why                                                                                                      |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Writing to the SRP                                              | The SRP owns the metadata; a one-way sync has no conflicts to resolve.                                   |
-| Locking SRP-owned fields as read-only in Scorpion               | Needs changes in `registry-services` and `kpi-framework` (§9). Until then the next run overwrites edits. |
-| Several KPI sets per service, or extras from further categories | Several categories are a data error in the SRP, to be fixed there.                                       |
-| Toolboxes (`is_toolbox`, `toolbox_name`, the category Toolbox)  | de.NBI has no consistent model for them yet.                                                             |
-| Matching people (PIs, ORCID) to Scorpion accounts               | Scorpion does not know ORCIDs; the provider's members submit the KPIs.                                   |
-| Publications (`publication_pmids`) and OSIRIS                   | Who owns a service's publications is not decided.                                                        |
-| Rendering Markdown descriptions on the service page             | An architecture change to `registry-services` that needs an ADR (§9).                                    |
+| Out of scope                                                   | Why                                                                                                      |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Writing to the SRP                                             | The SRP owns the metadata; a one-way sync has no conflicts to resolve.                                   |
+| Locking SRP-owned fields as read-only in Scorpion              | Needs changes in `registry-services` and `kpi-framework` (§9). Until then the next run overwrites edits. |
+| Toolboxes (`is_toolbox`, `toolbox_name`, the category Toolbox) | de.NBI has no consistent model for them yet.                                                             |
+| Matching people (PIs, ORCID) to Scorpion accounts              | Scorpion does not know ORCIDs; the provider's members submit the KPIs.                                   |
+| Publications (`publication_pmids`) and OSIRIS                  | Who owns a service's publications is not decided.                                                        |
+| Rendering Markdown descriptions on the service page            | An architecture change to `registry-services` that needs an ADR (§9).                                    |
 
 ## 2. The SRP API (read 2026-12-08)
 
@@ -122,17 +121,24 @@ The person who matches needs to know the de.NBI services, not only hold Scorpion
 `publication_pmids`, `kpi_monitoring`, `kpi_start_year`, `primary_maturity_tag`, `secondary_maturity_tags[]` (set by SRP
 admins on approved services), `associated_partner_note`, `biotoolsrecord.*`, `links.*`, `submitted_at`, `date_of_entry`.
 
-### 5.1 Category → KPI set
+### 5.1 Categories → KPI set and extras
 
 In Scorpion the SRP categories are the KPI sets ("categories" in the UI); a service has **exactly one** KPI set
-(`kpif_service_set`, primary key `service_id`).
+(`kpif_service_set`, primary key `service_id`) plus optional **extras** (single indicators, `kpif_service_extra_indicator`).
+
+**Decided on 2026-12-09:** a service in several SRP categories is valid and needed, not a data error. Its first category gives
+the KPI set; every other mapped category adds its indicators as extras.
 
 - A setting maps each SRP category id to a KPI set. The category Toolbox has no entry.
 - The **first category** is the mapped category with the **lowest SRP category id**. The array order of the API is not
   relied on: if it changed between runs, the KPI set would flip and every flip would write a history row.
-- The other categories are ignored, and the service is listed in the report as "several categories". No extras are added.
+- The **other mapped categories** add the indicators of their KPI sets to the service as **extras**: each indicator once,
+  none that the first set already holds, sorted, so the same categories always give the same list. A category whose set is
+  the first one's adds nothing. No problem line is reported for several categories.
+- Extras are `optional` in `kpi-framework` (`EXTRA_NECESSITY`): an indicator that another category's set marks as required or
+  recommended is optional for the service, since a service has one set's necessities.
 - No mapped category: the KPI set stays as it is, and the service is reported.
-- A changed KPI set is a normal change in `kpi-framework`: `kpif_service_kpi_history` closes the old state and opens a new
+- A changed KPI set or a changed list of extras is a normal change in `kpi-framework`: `kpif_service_kpi_history` closes the old state and opens a new
   one, and `kpisInPeriod` keeps answering past months with the set they had (ADR-0041). Two changes in one month leave the
   later one for that month.
 - Scorpion has no system actor. The job writes as a dedicated account, as the legacy migration does (ADR-0052), through
@@ -177,18 +183,17 @@ line has the SRP id, the service name, the problem and what the sync did.
 | Unknown host institute label            | not created / provider kept         | Scorpion admin (mapping)        |
 | Unknown service center                  | no consortium                       | Scorpion admin (mapping)        |
 | No mapped category                      | KPI set kept / none                 | Scorpion admin or SRP           |
-| Several categories                      | first one used                      | SRP coordinators                |
 | Several licences                        | first one used                      | SRP coordinators                |
 | Logo could not be fetched or re-encoded | icon kept                           | SRP submitter                   |
 | Field rejected by Scorpion's validation | that field kept, the others written | SRP submitter                   |
 
-The lines for "several categories" and "several licences" are the cleanup list for the SRP coordinators.
+The lines for "several licences" are the cleanup list for the SRP coordinators. Several categories are not a problem (§5.1).
 
 ## 7. Requirements
 
 ### P0: the hackathon result
 
-- [ ] **Module skeleton** `denbi.srp` in the `denbi` profile: manifest, `public.ts`, README, migrations for its tables.
+- [ ] **Module skeleton** `denbi.srp` in the `denbi` profile (and in `full`, for the e2e tests; ADR-0058 amended 2026-12-09): manifest, `public.ts`, README, migrations for its tables.
 - [ ] **SRP client** with paging, timeout and the admin key from the secrets store (`pnpm scorpion set-secret`). The key is
       never logged.
 - [ ] **Dry run command** (`pnpm scorpion srp-dry-run`): reads the SRP, matches and maps, writes nothing, prints the report.
@@ -208,7 +213,8 @@ Acceptance criteria:
   untouched.
 - Given an SRP record with an unknown status, then no service is created, updated or terminated.
 - Given a host institute label without a mapping, then no service is created for it and the report names the label.
-- Given categories 7 and 3, both mapped, then the KPI set of category 3 is used, and a second run with the order reversed
+- Given categories 7 and 3, both mapped, then the KPI set of category 3 is used and the indicators of category 7's set that
+  it lacks are the extras, and a second run with the order reversed
   changes nothing.
 - Given a run in which no SRP record changed, then nothing is written and no event is emitted.
 - Given one record that fails, then the other records of the run are still written and the failed one is reported.
@@ -240,7 +246,7 @@ Acceptance criteria:
 - The three mappings and `autoCreate` are **settings** of `core.settings`; the admin key is a **secret**. No hard-coded
   institute, category or status list.
 - **Tests:** an integration test per service method (Testcontainers) with a denied-permission case and a rollback case;
-  table-driven unit tests for the status mapping, the first category, the name normalisation and the field mapping; a
+  table-driven unit tests for the status mapping, the first category and the extras, the name normalisation and the field mapping; a
   stubbed SRP client (no network in tests).
 - A new module in a profile trips repo-wide tests (profile module lists, the authorization document, the ESLint boundary
   exceptions for a test harness). Run the full unit suite before the pull request.
@@ -283,5 +289,4 @@ Acceptance criteria:
 
 - After the matching: every approved SRP service linked to exactly one Scorpion service, no duplicates.
 - A change approved in the SRP is in Scorpion the next day.
-- The report's problem lines go down from run to run as the mappings fill and the SRP is cleaned up; "several categories"
-  reaches zero.
+- The report's problem lines go down from run to run as the mappings fill and the SRP is cleaned up.

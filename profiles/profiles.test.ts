@@ -54,20 +54,20 @@ describe('the denbi and nfdi profiles (ADR-0058)', () => {
   const modulesOf = async (name: string) =>
     ((await import(`./${name}.ts`)) as { default: { modules: string[] } }).default.modules;
 
-  it('nfdi is every module of full but bibliometrics, in the same order', async () => {
+  it('denbi is every module of full but bibliometrics, in the same order', async () => {
     const full = await modulesOf('full');
     expect(full).toContain('bibliometrics');
-    expect(await modulesOf('nfdi')).toEqual(full.filter((id) => id !== 'bibliometrics'));
+    expect(await modulesOf('denbi')).toEqual(full.filter((id) => id !== 'bibliometrics'));
   });
 
-  // denbi diverged on purpose (ADR-0058, "Consequences"): it adds the SRP sync, which is in no other profile.
-  it('denbi is every module of full but bibliometrics, in the same order, then denbi.srp', async () => {
+  // denbi.srp is in full so that the e2e stack covers its pages (ADR-0058, amended 2026-12-09); nfdi has no use for it.
+  it('nfdi is every module of full but bibliometrics and denbi.srp, in the same order', async () => {
     const full = await modulesOf('full');
-    expect(await modulesOf('denbi')).toEqual([
-      ...full.filter((id) => id !== 'bibliometrics'),
-      'denbi.srp',
-    ]);
-    for (const name of ['full', 'nfdi', 'registry', 'core-only'])
+    expect(full).toContain('denbi.srp');
+    expect(await modulesOf('nfdi')).toEqual(
+      full.filter((id) => id !== 'bibliometrics' && id !== 'denbi.srp'),
+    );
+    for (const name of ['registry', 'core-only'])
       expect(await modulesOf(name), name).not.toContain('denbi.srp');
   });
 });

@@ -150,6 +150,12 @@ the same file answers 401 and 403 on every non-public route.
 | `GET /ui/navigation`                                                           | core.ui-shell          | **public**                                   | default    | no             |
 | `POST /ui/dashboard/import`                                                    | core.ui-shell          | `core.ui-shell.dashboard.write`              | default    | yes            |
 | `PUT /ui/dashboard`                                                            | core.ui-shell          | `core.ui-shell.dashboard.write`              | default    | yes            |
+| `DELETE /denbi-srp/records/{srpId}/decision`                                   | denbi.srp              | `denbi.srp.admin`                            | default    | yes            |
+| `GET /denbi-srp/records`                                                       | denbi.srp              | `denbi.srp.admin`                            | default    | no             |
+| `GET /denbi-srp/runs`                                                          | denbi.srp              | `denbi.srp.admin`                            | default    | no             |
+| `GET /denbi-srp/runs/{runId}/problems`                                         | denbi.srp              | `denbi.srp.admin`                            | default    | no             |
+| `GET /denbi-srp/services/unlinked`                                             | denbi.srp              | `denbi.srp.admin`                            | default    | no             |
+| `PUT /denbi-srp/records/{srpId}/decision`                                      | denbi.srp              | `denbi.srp.admin`                            | default    | yes, with body |
 | `GET /kpi/analytics/defaults`                                                  | kpi.analytics          | `kpi.analytics.read`                         | default    | no             |
 | `GET /kpi/analytics/export`                                                    | kpi.analytics          | `kpi.analytics.export`                       | default    | yes            |
 | `GET /kpi/analytics/series`                                                    | kpi.analytics          | `kpi.analytics.read`                         | default    | no             |

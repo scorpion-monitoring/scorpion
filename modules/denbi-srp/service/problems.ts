@@ -7,10 +7,10 @@ export const PROBLEM_KINDS = [
   'unknown-status',
   'status-reported',
   'waiting-for-matching',
+  'link-broken',
   'unknown-host-institute',
   'unknown-service-center',
   'no-mapped-category',
-  'several-categories',
   'several-licences',
   'field-rejected',
   'mapping-invalid',
@@ -38,14 +38,14 @@ export function actionOf(kind: ProblemKind, outcome: Outcome | undefined): strin
       return 'service kept as it is';
     case 'waiting-for-matching':
       return 'nothing: waits for the matching';
+    case 'link-broken':
+      return 'nothing: decide the record again';
     case 'unknown-host-institute':
       return creating ? 'not created' : 'provider kept';
     case 'unknown-service-center':
       return 'written without that consortium';
     case 'no-mapped-category':
       return creating ? 'no KPI set' : 'KPI set kept';
-    case 'several-categories':
-      return 'the mapped category with the lowest id used';
     case 'several-licences':
       return 'the first licence used';
     case 'field-rejected':

@@ -94,6 +94,8 @@ describe('dryRunAsSystem', () => {
       skip: 6,
     });
     expect(report.summary.matches).toEqual({ exact: 1, close: 1, none: 2 });
+    // The aligner is in categories 7 and 3: the set of 3, and the indicators of 7's set as extras, without a problem line.
+    expect(report.summary.withExtras).toBe(1);
     expect(report.matchRows.map((row) => [row.name, row.match, row.suggestions[0]?.name])).toEqual([
       ['Fictional Sequence Aligner', 'exact', 'Fictional Sequence Aligner'],
       ['Demo Genome Browser', 'close', 'Demo Genome Browsr'],
@@ -140,7 +142,6 @@ describe('dryRunAsSystem', () => {
     expect(report.problems.map((p) => [p.serviceName, p.kind])).toEqual([
       [null, 'invalid-record'],
       ['Fictional Sequence Aligner', 'waiting-for-matching'],
-      ['Fictional Sequence Aligner', 'several-categories'],
       ['Demo Genome Browser', 'waiting-for-matching'],
       ['Demo Genome Browser', 'several-licences'],
       ['Demo Genome Browser', 'unknown-service-center'],
@@ -175,7 +176,7 @@ describe('dryRunAsSystem', () => {
           created: 0,
           updated: 0,
           terminated: 0,
-          problems: 13,
+          problems: 12,
         },
       },
     ]);
@@ -187,7 +188,7 @@ describe('dryRunAsSystem', () => {
       mode: 'dry',
       error: null,
       seen: 11,
-      problems: 13,
+      problems: 12,
       kept: 10,
     });
     expect(
@@ -198,7 +199,7 @@ describe('dryRunAsSystem', () => {
           [report.runId],
         )
       )[0]!.n,
-    ).toBe('13');
+    ).toBe('12');
     const records = await rows<{
       srp_id: string;
       status: string;
@@ -336,5 +337,99 @@ describe('dryRunAsSystem', () => {
     expect(
       await rows(s.pool, `select * from kernel_outbox where name = '${RUN_FINISHED_EVENT}'`),
     ).toEqual([]);
+  });
+});
+
+describe('dryRunAsSystem with the matching', () => {
+  const id = (n: number) => `a0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+  it('gives linked records the outcomes of a linked service, creates the new ones, leaves the ignored ones alone, and reports a broken link', async () => {
+    const linked: string[] = [];
+    const s = await srp.start({
+      client: fixtures,
+      prepare: async (pool) => {
+        const made = await world(pool);
+        for (const n of [1, 2, 3, 4, 5])
+          linked.push(
+            (await makeService(pool, { name: `Linked Service ${n}`, provider: made.ids.institute }))
+              .id,
+          );
+        return made.settings;
+      },
+    });
+    // The first run stores the records the matching decides.
+    await s.srp.dryRunAsSystem();
+    const admin = await s.actor('admin');
+    await s.matching.decide(admin, id(1), 'linked', linked[0]); // approved
+    await s.matching.decide(admin, id(8), 'linked', linked[1]); // deprecated
+    await s.matching.decide(admin, id(7), 'linked', linked[2]); // rejected
+    await s.matching.decide(admin, id(3), 'linked', linked[3]); // submitted
+    await s.matching.decide(admin, id(9), 'linked', linked[4]); // archived: unknown status
+    await s.matching.decide(admin, id(2), 'new'); // approved, new services off
+    await s.matching.decide(admin, id(6), 'ignored'); // approved
+    // A link whose service is gone (the service was deleted after the decision).
+    await s.pool.query(
+      "insert into denbi_srp_link (srp_id, decision, service_id, decided_by, decided_at) values ($1, 'linked', $2, $3, now())",
+      [id(10), '99999999-9999-4999-8999-999999999999', admin.userId],
+    );
+
+    const report = await s.srp.dryRunAsSystem();
+    if (report.status !== 'ok') throw new Error('not ok');
+    expect(report.summary.decisions).toEqual({ linked: 6, new: 1, ignored: 1, open: 2 });
+    expect(report.summary.outcomes).toEqual({
+      create: 1,
+      update: 1,
+      terminate: 1,
+      keep: 3,
+      wait: 0,
+      skip: 4,
+    });
+    // Only records without a decision get suggestions, and none of them waits.
+    expect(report.matchRows).toEqual([]);
+    expect(report.summary.matches).toEqual({ exact: 0, close: 0, none: 0 });
+    const lines = (n: number) =>
+      report.problems.filter((p) => p.srpId === id(n)).map((p) => [p.kind, p.action]);
+    expect(report.problems.filter((p) => p.kind === 'waiting-for-matching')).toEqual([]);
+    expect(lines(6)).toEqual([]);
+    expect(lines(10)).toEqual([['link-broken', 'nothing: decide the record again']]);
+    expect(lines(7)).toEqual([['status-reported', 'service kept as it is']]);
+    expect(lines(9)).toEqual([['unknown-status', 'service kept as it is']]);
+    expect(lines(3)).toEqual([]);
+    // A linked record is mapped as an update; its second category gives extras, not a problem.
+    expect(lines(1)).toEqual([]);
+    // The new one is mapped as a creation.
+    expect(lines(2).map(([kind]) => kind)).toEqual(['several-licences', 'unknown-service-center']);
+
+    // Still nothing written outside the module's tables.
+    const events = await rows<{ name: string }>(
+      s.pool,
+      "select name from kernel_outbox where name like 'service.%'",
+    );
+    expect(events).toEqual([]);
+  });
+
+  it('suggests only services no record links to', async () => {
+    let university = '';
+    const s = await srp.start({
+      client: fixtures,
+      prepare: async (pool) => {
+        const made = await world(pool);
+        university = made.ids.university;
+        return made.settings;
+      },
+    });
+    const services = s.kernel.services.get('registry.services') as ServicesPublic;
+    const aligner = (await services.listByOrganisationAsSystem(university)).find(
+      (row) => row.name === 'Fictional Sequence Aligner',
+    )!.id;
+    await s.srp.dryRunAsSystem();
+    const admin = await s.actor('admin');
+    // Another record takes the aligner's service, so the aligner's record has no exact match any more.
+    await s.matching.decide(admin, id(6), 'linked', aligner);
+    const report = await s.srp.dryRunAsSystem();
+    if (report.status !== 'ok') throw new Error('not ok');
+    const row = report.matchRows.find((r) => r.srpId === id(1));
+    expect(row?.suggestions.map((suggestion) => suggestion.id)).not.toContain(aligner);
+    expect(row?.match).not.toBe('exact');
   });
 });

@@ -16,9 +16,10 @@ describe('scorpion srp-dry-run', () => {
     expect(text).toMatch(/^Dry run [0-9a-f-]{36}: nothing was written/);
     expect(text).toContain('Read 11 records on 2 page(s); the SRP counts 11. 1 of a wrong shape.');
     expect(text).toContain('archived      1        (unknown: reported)');
+    expect(text).toContain('Matching: linked 0, new 0, ignored 0, no decision yet 10.');
     expect(text).toContain('wait for the matching 4');
     expect(text).toContain(
-      'Name matches of the 4 records that wait for the matching: exact 0, close 0, none 4.',
+      'Name matches of the 4 records without a decision: exact 0, close 0, none 4.',
     );
     expect(text).toContain('12  2        (not mapped)  Toolbox');
     expect(text).toContain('Example Unknown Institute');

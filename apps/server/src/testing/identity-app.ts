@@ -156,7 +156,7 @@ export interface AppOptionsForTest extends IdentityModuleOptions {
    */
   bibliometrics?: boolean | BibliometricsOptions;
   /**
-   * Loads denbi.srp, the SRP sync of the `denbi` profile (needs the registry modules, which are on by default); an object passes
+   * Loads denbi.srp, the SRP sync of the `denbi` and `full` profiles (needs the registry modules, which are on by default); an object passes
    * the module's options (its SRP adapter). Its adapter is the stub under `NODE_ENV=test`, so the network is never reached.
    */
   srp?: boolean | SrpOptions;

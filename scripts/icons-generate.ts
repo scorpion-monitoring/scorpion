@@ -33,6 +33,8 @@ export const ICONS: Readonly<Record<string, string>> = {
   chevronDown: 'chevron-down',
   inbox: 'inbox',
   mail: 'mail',
+  // Two chain links: matching records to services (denbi.srp).
+  link: 'link',
   // Sliders: for a place that adjusts values, not for "settings" in general (that is `cog`).
   settings: 'adjustments-horizontal',
   upload: 'upload',

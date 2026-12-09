@@ -8,7 +8,11 @@ import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { createAccountService, type AccountService } from './service/account.ts';
 import { createAccountCommand, createDryRunCommand } from './service/commands.ts';
 import { createSrpService, type ClientConfig, type SrpService } from './service/dry-run.ts';
+import { createMatchingService, type MatchingService } from './service/matching.ts';
+import { registerRoutes } from './routes.ts';
+import { SRP_NAV, SRP_ROUTES } from './ui/routes.ts';
 export type { SrpService } from './service/dry-run.ts';
+export type { MatchingService } from './service/matching.ts';
 import { RUN_FINISHED_EVENT, runFinishedSchema } from './service/events.ts';
 import { API_KEY_SECRET, PERMISSION_ADMIN } from './service/permissions.ts';
 import { settingsSchema, type SrpSettings } from './settings-schema.ts';
@@ -24,6 +28,8 @@ export interface SrpModuleService {
   runs: SrpService;
   /** The account the sync writes as. */
   account: AccountService;
+  /** The matching page's decisions and the reads of the matching page and the run report. */
+  matching: MatchingService;
 }
 
 /** The module id, which is also the settings key and the start of its secret's name. */
@@ -90,6 +96,15 @@ export function createSrpModule(options: SrpOptions = {}) {
       emits: { [RUN_FINISHED_EVENT]: runFinishedSchema },
     },
 
+    ui: () => import('./ui/index.ts'),
+
+    contributes: {
+      // The matching page and the run report, behind denbi.srp.admin. Entries for registries of core.ui-shell, an optional
+      // peer: a profile without it skips them.
+      'ui.routes': SRP_ROUTES,
+      'ui.nav': SRP_NAV,
+    },
+
     commands: [
       createDryRunCommand(() => need().runs),
       // The account the sync of sprint 3 writes as (ADR-0052 decision 5; Admin, decision D2 of the plan).
@@ -115,8 +130,19 @@ export function createSrpModule(options: SrpOptions = {}) {
         identity: ctx.deps['core.identity'],
         authz: ctx.deps['core.authz'],
       });
-      service = { runs, account };
+      const matching = createMatchingService(ctx, {
+        authz: ctx.deps['core.authz'],
+        services: ctx.deps['registry.services'],
+        organisations: ctx.deps['registry.organisations'],
+        settings: () => ctx.settings.get(),
+        ...(options.clock ? { clock: options.clock } : {}),
+      });
+      service = { runs, account, matching };
       return service;
+    },
+
+    routes: (r) => {
+      registerRoutes(r, r.service<SrpModuleService>().matching);
     },
   });
 }

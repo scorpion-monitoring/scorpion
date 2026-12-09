@@ -2,16 +2,20 @@
 // Scorpion services by name for the records that wait for the matching, and stores the run with its problems. It writes no
 // service, no organisation and no KPI set; its only writes are this module's own tables, in one transaction at the end.
 //
-// There is no link table yet (sprint 2), so every record counts as not linked. The numbers it prints size the manual
-// matching and fill the first mappings: how many records are approved, how many names match a Scorpion service exactly,
-// closely or not at all, which categories, host institute labels and service centers occur, and whether they are mapped.
+// It honours the matching (sprint 2): a `linked` record gets the outcomes of a linked service (update, keep, terminate,
+// report), a `new` one counts as created whatever `autoCreate` says, an `ignored` one as nothing, without a problem line. A
+// link whose service no longer exists is reported (`link-broken`) and nothing is done. The records without a decision get
+// name suggestions among the services no record links to: how many match exactly, closely or not at all sizes the manual
+// matching, and the categories, host institute labels and service centers seen fill the first mappings.
 import { CONSORTIUM_TYPE, type OrganisationsPublic } from '@scorpion/registry-organisations/public';
-import { PROVIDER_ROLE, type ServicesPublic } from '@scorpion/registry-services/public';
+import type { ServicesPublic } from '@scorpion/registry-services/public';
 import type { SrpClient, SrpFailure, SrpListResult } from '@scorpion/integrations';
 import { ids, type ModuleContext } from '@scorpion/kernel';
 import { lt, sql } from 'drizzle-orm';
-import { problem, record, run } from '../db/schema.ts';
+import { link, problem, record, run } from '../db/schema.ts';
 import type { SrpSettings } from '../settings-schema.ts';
+import { readAllServices } from './catalogue.ts';
+import type { LinkDecision } from './decisions.ts';
 import { RUN_FINISHED_EVENT, type RunFinished } from './events.ts';
 import { firstLicence, mapRecord, type MappingContext } from './mapping.ts';
 import { classify, suggest, type MatchClass } from './names.ts';
@@ -54,8 +58,12 @@ export interface DryRunSummary {
   pages: number;
   invalid: number;
   outcomes: Record<Outcome, number>;
+  /** The matching's decisions over the records read (`open`: none yet). */
+  decisions: Record<LinkDecision | 'open', number>;
   statuses: { status: string; records: number; action: string | null }[];
   matches: Record<MatchClass, number>;
+  /** Mapped records with more than one KPI set: the first is the service's set, the others give its extras (spec §5.1). */
+  withExtras: number;
   categories: { id: number; name: string; records: number; kpiSet: string | null }[];
   institutes: { label: string; records: number; provider: string | null }[];
   serviceCenters: {
@@ -78,7 +86,7 @@ export type DryRunReport =
       runId: string;
       seen: number;
       summary: DryRunSummary;
-      /** The records that wait for the matching (or would be created), with their best name matches. */
+      /** The records without a decision that wait for the matching (or would be created), with their best name matches. */
       matchRows: MatchRow[];
       problems: ProblemLine[];
     };
@@ -105,14 +113,15 @@ const bump = <K>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 0
 export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpService {
   const clock = deps.clock ?? (() => new Date());
 
-  /** Every Scorpion service, for the name suggestions: the services of every provider (a provider is required). */
-  async function allServices() {
-    const byId = new Map<string, { id: string; slug: string; name: string; stage: string }>();
-    for (const providerId of await deps.services.listProviderIdsAsSystem()) {
-      for (const row of await deps.services.listByOrganisationAsSystem(providerId, PROVIDER_ROLE))
-        byId.set(row.id, { id: row.id, slug: row.slug, name: row.name, stage: row.stage });
-    }
-    return [...byId.values()];
+  /** The matching's decisions, by SRP id. */
+  async function decisions() {
+    const rows = await ctx.db.select().from(link);
+    return new Map(
+      rows.map((row) => [
+        row.srpId,
+        { decision: row.decision as LinkDecision, serviceId: row.serviceId },
+      ]),
+    );
   }
 
   /**
@@ -279,13 +288,22 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
       }
 
       const { context, names, problems } = await mappingContext(settings, listed);
-      const services = await allServices();
+      const links = await decisions();
+      const all = await readAllServices(deps.services);
+      const existing = new Set(all.map((service) => service.id));
+      const linkedIds = new Set([...links.values()].map((row) => row.serviceId));
+      // Suggestions only among the services no record links to: linking another would be refused (409).
+      const services = all
+        .filter((service) => !linkedIds.has(service.id))
+        .map(({ id, slug, name, stage }) => ({ id, slug, name, stage }));
       const outcomes = ZERO_OUTCOMES();
+      const decided: DryRunSummary['decisions'] = { linked: 0, new: 0, ignored: 0, open: 0 };
       const statuses = new Map<string, number>();
       const categories = new Map<number, { name: string; records: number }>();
       const institutes = new Map<string, number>();
       const centers = new Map<string, { shortName: string | null; records: number }>();
       const matches: Record<MatchClass, number> = { exact: 0, close: 0, none: 0 };
+      let withExtras = 0;
       const matchRows: MatchRow[] = [];
 
       for (const bad of listed.invalid)
@@ -314,20 +332,37 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
           centers.set(item.service_center.id, seen);
         }
 
-        // No link table yet (sprint 2): every record is not linked.
-        const decision = decide(
-          statusAction(settings.statusActions, item.status),
-          false,
-          settings.autoCreate,
-        );
-        const line = (kind: ProblemLine['kind'], detail: string) =>
+        const linkOf = links.get(item.id);
+        decided[linkOf?.decision ?? 'open'] += 1;
+        const line = (
+          kind: ProblemLine['kind'],
+          detail: string,
+          outcome: Outcome | undefined = decision.outcome,
+        ) =>
           problems.push({
             srpId: item.id,
             serviceName: item.service_name,
             kind,
             detail,
-            action: actionOf(kind, decision.outcome),
+            action: actionOf(kind, outcome),
           });
+        // An ignored record: nothing, and nothing to report.
+        if (linkOf?.decision === 'ignored') {
+          outcomes.skip += 1;
+          continue;
+        }
+        // A link to a service that no longer exists: nothing until it is decided again.
+        if (linkOf?.decision === 'linked' && !existing.has(linkOf.serviceId!)) {
+          line('link-broken', `service ${linkOf.serviceId}`, 'skip');
+          outcomes.skip += 1;
+          continue;
+        }
+        // `new`: the admin decided the sync creates it, so it does not wait for `autoCreate`.
+        const decision = decide(
+          statusAction(settings.statusActions, item.status),
+          linkOf?.decision === 'linked',
+          linkOf?.decision === 'new' || settings.autoCreate,
+        );
         if (decision.problem)
           line(decision.problem, decision.problem === 'unknown-status' ? `"${item.status}"` : '');
 
@@ -341,6 +376,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
         ) {
           const mapped = mapRecord(item, context);
           for (const found of mapped.problems) line(found.kind, found.detail);
+          if (mapped.extraSets.length > 0) withExtras += 1;
           // A service needs a name and a provider: without either it is not created.
           if (
             outcome === 'create' &&
@@ -350,7 +386,10 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
         }
         outcomes[outcome] += 1;
 
-        if (decision.outcome === 'wait' || decision.outcome === 'create') {
+        if (
+          linkOf === undefined &&
+          (decision.outcome === 'wait' || decision.outcome === 'create')
+        ) {
           const suggestions = suggest(item.service_name, services);
           const match = classify(suggestions[0]?.score);
           matches[match] += 1;
@@ -380,6 +419,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
         pages: listed.pages,
         invalid: listed.invalid.length,
         outcomes,
+        decisions: decided,
         statuses: [...statuses]
           .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
           .map(([status, records]) => ({
@@ -388,6 +428,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
             action: statusAction(settings.statusActions, status) ?? null,
           })),
         matches,
+        withExtras,
         categories: [...categories]
           .sort((a, b) => a[0] - b[0])
           .map(([id, seen]) => ({ id, ...seen, kpiSet: setMap.get(id) ?? null })),

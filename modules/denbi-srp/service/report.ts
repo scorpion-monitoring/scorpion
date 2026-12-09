@@ -39,12 +39,16 @@ export function formatDryRun(report: DryRunReport & { status: 'ok' }): string[] 
   );
   out.push('');
   const o = summary.outcomes;
+  const d = summary.decisions;
   out.push(
-    `What a sync would do now (no record is linked yet): create ${o.create}, update ${o.update}, terminate ${o.terminate}, wait for the matching ${o.wait}, nothing ${o.keep + o.skip}.`,
+    `Matching: linked ${d.linked}, new ${d.new}, ignored ${d.ignored}, no decision yet ${d.open}.`,
+  );
+  out.push(
+    `What a sync would do now: create ${o.create}, update ${o.update}, terminate ${o.terminate}, wait for the matching ${o.wait}, nothing ${o.keep + o.skip}.`,
   );
   out.push('');
   out.push(
-    `Name matches of the ${matchRows.length} records that wait for the matching: exact ${summary.matches.exact}, close ${summary.matches.close}, none ${summary.matches.none}.`,
+    `Name matches of the ${matchRows.length} records without a decision: exact ${summary.matches.exact}, close ${summary.matches.close}, none ${summary.matches.none}.`,
   );
   if (matchRows.length > 0)
     out.push(
@@ -61,7 +65,9 @@ export function formatDryRun(report: DryRunReport & { status: 'ok' }): string[] 
       ),
     );
   out.push('');
-  out.push('Categories (setting "Categories and KPI sets")');
+  out.push(
+    `Categories (setting "Categories and KPI sets"). The mapped category with the lowest id gives the KPI set; the other mapped categories add their indicators as extras (${summary.withExtras} records).`,
+  );
   out.push(
     ...table(
       ['id', 'records', 'KPI set', 'name'],
