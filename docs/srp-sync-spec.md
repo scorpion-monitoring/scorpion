@@ -193,7 +193,7 @@ The lines for "several licences" are the cleanup list for the SRP coordinators. 
 
 ### P0: the hackathon result
 
-- [ ] **Module skeleton** `denbi.srp` in the `denbi` profile: manifest, `public.ts`, README, migrations for its tables.
+- [ ] **Module skeleton** `denbi.srp` in the `denbi` profile (and in `full`, for the e2e tests; ADR-0058 amended 2026-12-09): manifest, `public.ts`, README, migrations for its tables.
 - [ ] **SRP client** with paging, timeout and the admin key from the secrets store (`pnpm scorpion set-secret`). The key is
       never logged.
 - [ ] **Dry run command** (`pnpm scorpion srp-dry-run`): reads the SRP, matches and maps, writes nothing, prints the report.

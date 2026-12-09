@@ -1,7 +1,7 @@
 # denbi.srp
 
 Keeps the services of a de.NBI instance in step with the de.NBI **Service Registration Platform (SRP)**: the SRP owns a
-service's metadata, Scorpion its KPIs. Only in the profile `denbi`. Spec: [docs/srp-sync-spec.md](../../docs/srp-sync-spec.md);
+service's metadata, Scorpion its KPIs. In the profiles `denbi` and `full` (`full` so that the e2e tests cover its pages; ADR-0058, amended). Spec: [docs/srp-sync-spec.md](../../docs/srp-sync-spec.md);
 plan: [docs/srp-sync-plan.md](../../docs/srp-sync-plan.md).
 
 **Sprint 2 (this state):** the SRP adapter, the settings, the dry run and the sync's account (sprint 1); the matching page with

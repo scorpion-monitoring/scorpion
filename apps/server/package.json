@@ -21,6 +21,7 @@
     "@scorpion/core-notifications": "workspace:*",
     "@scorpion/core-settings": "workspace:*",
     "@scorpion/core-ui-shell": "workspace:*",
+    "@scorpion/denbi-srp": "workspace:*",
     "@scorpion/integrations": "workspace:*",
     "@scorpion/kernel": "workspace:*",
     "@scorpion/kpi-analytics": "workspace:*",

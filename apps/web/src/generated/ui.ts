@@ -13,6 +13,7 @@ import * as ui8 from '@scorpion/kpi-analytics/ui';
 import * as ui9 from '@scorpion/kpi-impact/ui';
 import * as ui10 from '@scorpion/bibliometrics/ui';
 import * as ui11 from '@scorpion/matomo/ui';
+import * as ui12 from '@scorpion/denbi-srp/ui';
 
 export const profileName = "full";
 
@@ -32,4 +33,5 @@ export const uiModules: UiModule[] = [
   { package: "@scorpion/kpi-impact", routes: ui9.default, messages: ui9.messages, widgets: ui9.widgets, wizardExtensions: wizardExtensionsOf(ui9) },
   { package: "@scorpion/bibliometrics", routes: ui10.default, messages: ui10.messages, widgets: ui10.widgets, wizardExtensions: wizardExtensionsOf(ui10) },
   { package: "@scorpion/matomo", routes: ui11.default, messages: ui11.messages, widgets: ui11.widgets, wizardExtensions: wizardExtensionsOf(ui11) },
+  { package: "@scorpion/denbi-srp", routes: ui12.default, messages: ui12.messages, widgets: ui12.widgets, wizardExtensions: wizardExtensionsOf(ui12) },
 ];

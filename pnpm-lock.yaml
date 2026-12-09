@@ -108,6 +108,9 @@ importers:
       '@scorpion/core-ui-shell':
         specifier: workspace:*
         version: link:../../modules/core-ui-shell
+      '@scorpion/denbi-srp':
+        specifier: workspace:*
+        version: link:../../modules/denbi-srp
       '@scorpion/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations
@@ -148,9 +151,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@scorpion/denbi-srp':
-        specifier: workspace:*
-        version: link:../../modules/denbi-srp
       '@scorpion/testing':
         specifier: workspace:*
         version: link:../../packages/testing
@@ -209,6 +209,9 @@ importers:
       '@scorpion/core-ui-shell':
         specifier: workspace:*
         version: link:../../modules/core-ui-shell
+      '@scorpion/denbi-srp':
+        specifier: workspace:*
+        version: link:../../modules/denbi-srp
       '@scorpion/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

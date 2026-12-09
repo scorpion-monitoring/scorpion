@@ -5,7 +5,7 @@ Status: **draft, 2026-12-08**, for the maintainer's decisions in §10. Scope sou
 `implementation.md` §2 before sprint 1 (decision D1).
 
 Size M: **four sprints, one pull request each**. It adds **one module** (`modules/denbi-srp`, package `@scorpion/denbi-srp`,
-`denbi` profile only, table prefix `denbi_srp_`), **one adapter** in `packages/integrations` (the SRP API), **no runtime
+`denbi` and `full` profiles (ADR-0058, amended 2026-12-09), table prefix `denbi_srp_`), **one adapter** in `packages/integrations` (the SRP API), **no runtime
 dependency**, **no public v1 route**, and **one ADR (ADR-0060)**. Sprints 1 to 3 build the spec's P0, sprint 4 its P1.
 
 ## 1. What was found in the source (checked 2026-12-08 on `hotfix/0.20.1` at `41e1355`)
@@ -46,7 +46,9 @@ differently or in addition:
 - **The secret's name:** `set-secret` accepts lower case only (`^[a-z][a-z0-9._-]*$`), so `srp.apiKey` (§3) is refused; and a
   module's secrets start with its id. The secret is `denbi.srp.api-key`.
 - **The `denbi` profile:** `profiles/profiles.test.ts` held `denbi` and `nfdi` to "`full` without `bibliometrics`". With
-  `denbi.srp` the two diverge on purpose, as ADR-0058 foresees; the test now says so.
+  `denbi.srp` the two diverge on purpose, as ADR-0058 foresees; the test now says so. Since 2026-12-09 `denbi.srp` is in `full`
+  too, so that the e2e stack covers its pages: `denbi` is again "`full` without `bibliometrics`", and `nfdi` leaves out
+  `denbi.srp` as well (ADR-0058, "Amended").
 - **Settings form:** a Zod record (a map) is drawn as an opaque field that is kept but never edited. The mappings are
   therefore lists of pairs (`{ label, organisationId }`, …), which the form edits today; sprint 2's JSON entries are not needed.
 - **Branding guard:** `no-hardcoded-branding.test.ts` forbids "de.NBI" in code strings of modules (comments are fine): the
@@ -218,8 +220,10 @@ gets 403.
   and `extraIndicators` (the extras, without the set's own, sorted) in `service/category.ts`; the mapping carries
   `extraSets`; the problem kind `several-categories` is gone and the dry run counts `withExtras`. Reading the sets' indicators
   and writing them is sprint 3 (D6 decides what happens to extras a person added).
-- **Playwright journey: not built**, waiting for a decision on how to run a `denbi` stack (the e2e stack is hard-wired to
-  `full`).
+- **Playwright journey (decided 2026-12-09: `denbi.srp` in `full`, ADR-0058 amended):** `apps/web/e2e/srp-matching.spec.ts`
+  writes two records into the stack's database (the stack has no SRP key, so nothing reads the SRP), links one to a service
+  through its suggestion and decides "new" for the other, sees the reverse list shrink and grow again on undo, and proves that a
+  person without the permission gets the 403 page and no navigation entry; under `/` and `/a/b`.
 
 ## 8. Sprint 3: the sync job
 
@@ -266,8 +270,10 @@ second run reports everything as kept.
 3. **Notice to the provider** when the sync changed a service's KPI set: a `notify.template` of the module.
 4. **ADR-0060** (the module, the sync account, the ownership split, the first category as the set and the others as extras) and the entry in
    `implementation.md`; spec and plan marked as built.
-5. Playwright: the journey "admin maps an institute, runs the sync, the service appears with its KPI set" in the `denbi`
-   profile.
+5. Playwright: the journey "admin maps an institute, runs the sync, the service appears with its KPI set", on the `full` stack
+   (`denbi.srp` is in `full`). The stack unsets `NODE_ENV`, so the module would build the real adapter: the journey needs the
+   e2e stack to serve the fixtures of `packages/integrations/src/fixtures/srp/` (a local fixture server as `baseUrl`, or the stub
+   chosen by an environment variable of the stack), and never the real SRP.
 6. Release as decided in D1.
 
 **Tests:** the contributor's output against the schema.org builder (allowed property, not rejected); the picker writes a
@@ -290,7 +296,8 @@ D1 is open.
 
 **Decided on 2026-12-09:** a service in several SRP categories is valid and needed. The mapped category with the lowest id gives
 the KPI set; the indicators of the other mapped categories' sets join the service as extras (spec §5.1). The problem kind
-`several-categories` is gone; the dry run counts such records instead (`withExtras`). D6 is open.
+`several-categories` is gone; the dry run counts such records instead (`withExtras`). D6 as recommended: the sync owns only
+the extras it put there (sprint 3). `denbi.srp` is in `full` as well, so that the e2e stack covers it (ADR-0058, amended).
 
 ## 11. Risks
 
@@ -305,5 +312,5 @@ the KPI set; the indicators of the other mapped categories' sets join the servic
 ## 12. Out of scope (goes to `docs/backlog.md`)
 
 Read-only SRP fields in Scorpion's forms; Markdown descriptions in `registry.services` (needs an ADR); EDAM operations in
-schema.org (widen the allow-list); closing "create service" in the `denbi` profile; publications from `publication_pmids`;
+schema.org (widen the allow-list); closing "create service" in the `denbi` profile (a setting now, not a profile check, since `full` has the module too); publications from `publication_pmids`;
 OSIRIS. See the spec, §7 P2.

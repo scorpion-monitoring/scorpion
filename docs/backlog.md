@@ -1406,9 +1406,6 @@ What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 t
   (spec §5.1, 2026-12-09), and an extra is always `optional`: an indicator another category requires is optional for that
   service. A per-service necessity of an extra would need a change to `kpi-framework` (see "The extras of a service are not
   checked against the set's necessity").
-- **SRP matching: the Playwright journey** (plan §7's "an admin links one record, decides new for another, sees the reverse list
-  shrink; a plain user gets 403"). Not built in sprint 2: the e2e stack runs the `full` profile only and `denbi.srp` is in
-  `denbi` alone. Waiting for the maintainer's choice between a `denbi` stack for these specs and `denbi.srp` in `full`.
 - **SRP matching: a link whose service is deleted.** The dry run reports it (`link-broken`) and the page shows "the linked
   service no longer exists"; the link stays until an admin decides again. Undoing it when registry.services deletes a service
   would need a listener on its deletion event.

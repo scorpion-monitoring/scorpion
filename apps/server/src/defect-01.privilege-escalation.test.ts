@@ -1794,7 +1794,7 @@ describe('defect 1: the publication routes', () => {
 });
 
 describe('defect 1: the SRP sync routes', () => {
-  // denbi.srp (the `denbi` profile, docs/srp-sync-plan.md). Sprint 1's dry run is a CLI command; sprint 2 adds the routes of the
+  // denbi.srp (the `denbi` and `full` profiles, docs/srp-sync-plan.md). Sprint 1's dry run is a CLI command; sprint 2 adds the routes of the
   // matching page and the run report, every one behind `denbi.srp.admin` (Admin only; no other role holds it), checked by the
   // pipeline and again by the service. `ok` is the status an Admin gets for the sample.
   const RECORD = 'b0000000-0000-4000-8000-0000000000d1';

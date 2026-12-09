@@ -3,8 +3,8 @@
 // problem details, lists use the envelope with 0-based pages, and nothing is cached. Real Postgres, the real authoriser, and
 // the stubbed SRP with the invented fixture snapshot (no network).
 //
-// denbi.srp is in the `denbi` profile only, so it is no dependency of this package (the generated profile writes those): the
-// routes and their schemas are taken from the kernel's route table, which is what the OpenAPI document is generated from.
+// The routes and their schemas are taken from the kernel's route table, which is what the OpenAPI document is generated from
+// (written when denbi.srp was in the `denbi` profile only and no dependency of this package; it is in `full` since 2026-12-09).
 import { randomUUID } from 'node:crypto';
 import { PROBLEM_CONTENT_TYPE, problemSchema, type AppRoute, type z } from '@scorpion/contracts';
 import { createStubSrpClient } from '@scorpion/integrations';
