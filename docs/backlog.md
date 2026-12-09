@@ -1417,3 +1417,7 @@ What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 t
   (through a registry contribution); Markdown descriptions in `registry.services` (needs an ADR); EDAM operations in
   schema.org (widen the allow-list); closing "create service" in the `denbi` profile; publications from `publication_pmids`;
   OSIRIS.
+- **SVG sanitising is slow for deeply nested input.** DOMPurify over jsdom takes about 5 to 6 seconds for 8,000 unclosed
+  nested elements (`<g>`, `<script>`, any tag), and it grows faster than the input; an icon upload may be up to 2 MB.
+  Measured 2026-12-09 before and after the SVG styling change, the same. Cap the nesting depth (or the element count) before
+  the purifier runs, with a test in the style of the linear-time tests in `packages/sanitize/src/svg.test.ts`.
