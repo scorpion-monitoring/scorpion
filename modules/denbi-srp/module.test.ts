@@ -5,11 +5,30 @@ import manifest, { settingsSchema } from './module.ts';
 import { DEFAULT_STATUS_ACTIONS } from './settings-schema.ts';
 
 describe('the manifest', () => {
-  it('is valid, has the default table prefix and its two commands', () => {
+  it('is valid, has the default table prefix, its three commands and the daily sync job', () => {
     const valid = validateManifest(manifest, 'denbi-srp');
     expect(valid.id).toBe('denbi.srp');
     expect(valid.tablePrefix).toBeUndefined();
-    expect(valid.commands?.map((command) => command.name)).toEqual(['srp-dry-run', 'srp-account']);
+    expect(valid.commands?.map((command) => command.name)).toEqual([
+      'srp-dry-run',
+      'srp-account',
+      'srp-sync',
+    ]);
+    expect(
+      valid.jobs?.map(({ name, schedule, retry, timeoutSeconds }) => ({
+        name,
+        schedule,
+        retry,
+        timeoutSeconds,
+      })),
+    ).toEqual([
+      {
+        name: 'denbi.srp.sync',
+        schedule: '0 3 * * *',
+        retry: { limit: 3, delaySeconds: 300, backoff: true },
+        timeoutSeconds: 1800,
+      },
+    ]);
     expect(Object.keys(valid.permissions ?? {})).toEqual(['denbi.srp.admin']);
     expect(Object.keys(valid.events?.emits ?? {})).toEqual(['denbi.srp.run.finished@1']);
   });
@@ -28,6 +47,7 @@ describe('the settings', () => {
       contactType: '',
       newServiceStage: '',
       newServicePublic: false,
+      terminatedStage: 'TERM',
       runRetentionDays: 90,
     });
   });

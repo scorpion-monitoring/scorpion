@@ -607,6 +607,9 @@ importers:
       '@scorpion/core-authz':
         specifier: workspace:*
         version: link:../core-authz
+      '@scorpion/core-blob':
+        specifier: workspace:*
+        version: link:../core-blob
       '@scorpion/core-identity':
         specifier: workspace:*
         version: link:../core-identity
@@ -619,6 +622,9 @@ importers:
       '@scorpion/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@scorpion/kpi-framework':
+        specifier: workspace:*
+        version: link:../kpi-framework
       '@scorpion/registry-organisations':
         specifier: workspace:*
         version: link:../registry-organisations
@@ -638,9 +644,6 @@ importers:
       '@scorpion/core-audit':
         specifier: workspace:*
         version: link:../core-audit
-      '@scorpion/core-blob':
-        specifier: workspace:*
-        version: link:../core-blob
       '@scorpion/core-notifications':
         specifier: workspace:*
         version: link:../core-notifications

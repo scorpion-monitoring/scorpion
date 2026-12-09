@@ -1,5 +1,5 @@
 // Starts denbi.srp over real Postgres with the modules it depends on (core.settings, registry.organisations,
-// registry.services and what they need). The SRP adapter is a stub given per start; the network is never reached.
+// registry.services, kpi.framework and what they need). The SRP adapter is a stub given per start; the network is never reached.
 // `prepare` runs after the migrations and before the start, so a test can create organisations and services with the
 // factories and return the settings that name them.
 import type { UserActor } from '@scorpion/contracts';
@@ -16,8 +16,15 @@ import { createNotificationsModule } from '@scorpion/core-notifications/module';
 import notificationsPackage from '@scorpion/core-notifications/package.json' with { type: 'json' };
 import { createSettingsModule } from '@scorpion/core-settings/module';
 import settingsPackage from '@scorpion/core-settings/package.json' with { type: 'json' };
-import { createStubSrpClient, type SrpClient } from '@scorpion/integrations';
+import {
+  createStubSrpClient,
+  type PublicFetchResult,
+  type SrpClient,
+} from '@scorpion/integrations';
 import { createKernel, createLogger, loadConfig, type Kernel } from '@scorpion/kernel';
+import kpiFrameworkModule from '@scorpion/kpi-framework/module';
+import kpiFrameworkPackage from '@scorpion/kpi-framework/package.json' with { type: 'json' };
+import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import { createOrganisationsModule } from '@scorpion/registry-organisations/module';
 import organisationsPackage from '@scorpion/registry-organisations/package.json' with { type: 'json' };
 import servicesModule from '@scorpion/registry-services/module';
@@ -32,7 +39,13 @@ import {
   type StartedPostgres,
 } from '@scorpion/testing';
 import { afterAll, afterEach, beforeAll } from 'vitest';
-import { createSrpModule, MODULE_ID, type SrpModuleService, type SrpService } from '../module.ts';
+import {
+  createSrpModule,
+  MODULE_ID,
+  type SrpModuleService,
+  type SrpService,
+  type SyncService,
+} from '../module.ts';
 import type { AccountService } from '../service/account.ts';
 import type { MatchingService } from '../service/matching.ts';
 import packageJson from '../package.json' with { type: 'json' };
@@ -49,6 +62,10 @@ export interface SrpStartOptions {
   /** The stored SRP key; `null`: none. Default: `TEST_KEY`. */
   key?: string | null;
   clock?: () => Date;
+  /** The logo fetch of the sync. Default: every address refused (`network`). */
+  fetchLogo?: (url: string) => Promise<PublicFetchResult>;
+  /** Wraps kpi.framework's service KPIs, to make a write fail. */
+  serviceKpis?: (real: KpiFrameworkPublic['serviceKpis']) => KpiFrameworkPublic['serviceKpis'];
 }
 
 export interface SrpStarted {
@@ -57,6 +74,7 @@ export interface SrpStarted {
   srp: SrpService;
   account: AccountService;
   matching: MatchingService;
+  sync: SyncService;
   /** A signed-in user with these roles (`admin`, `user`, ...; none: no role at all). */
   actor: (...roles: string[]) => Promise<UserActor>;
   /** Runs a command of the profile and collects what it prints. */
@@ -75,6 +93,7 @@ const MODULES = [
   'core.audit',
   'registry.organisations',
   'registry.services',
+  'kpi.framework',
   MODULE_ID,
 ] as const;
 
@@ -111,10 +130,13 @@ export function useSrp() {
           { manifest: createAuditModule(), packageJson: auditPackage },
           { manifest: createOrganisationsModule(), packageJson: organisationsPackage },
           { manifest: servicesModule, packageJson: servicesPackage },
+          { manifest: kpiFrameworkModule, packageJson: kpiFrameworkPackage },
           {
             manifest: createSrpModule({
               client: options.client ?? (() => createStubSrpClient()),
               ...(options.clock ? { clock: options.clock } : {}),
+              ...(options.fetchLogo ? { fetchLogo: options.fetchLogo } : {}),
+              ...(options.serviceKpis ? { serviceKpis: options.serviceKpis } : {}),
             }),
             packageJson,
           },
@@ -130,6 +152,7 @@ export function useSrp() {
           'core.ui-shell': '@scorpion/core-ui-shell',
           'registry.organisations': '@scorpion/registry-organisations',
           'registry.services': '@scorpion/registry-services',
+          'kpi.framework': '@scorpion/kpi-framework',
           [MODULE_ID]: '@scorpion/denbi-srp',
         },
         config: loadConfig({ DATABASE_URL: await server.createDatabase(), PROFILE: 'srp-test' }),
@@ -149,6 +172,7 @@ export function useSrp() {
         srp: (kernel.services.get(MODULE_ID) as SrpModuleService).runs,
         account: (kernel.services.get(MODULE_ID) as SrpModuleService).account,
         matching: (kernel.services.get(MODULE_ID) as SrpModuleService).matching,
+        sync: (kernel.services.get(MODULE_ID) as SrpModuleService).sync,
         async actor(...roles) {
           const user = await makeUser(kernel.pool);
           for (const role of roles) await makeRoleAssignment(kernel.pool, user, role);

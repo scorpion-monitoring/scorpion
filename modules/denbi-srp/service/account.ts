@@ -39,8 +39,10 @@ export interface AccountService {
    * the command `srp-account` (an operator with a shell).
    */
   ensureAccountAsSystem(): Promise<AccountResult>;
-  /** The actor the sync writes as, or `undefined` when the account does not exist or cannot write. For the sync (sprint 3). */
+  /** The actor the sync writes as, or `undefined` when the account does not exist or cannot write. */
   actorAsSystem(): Promise<UserActor | undefined>;
+  /** The account as it is, without creating it: `undefined` when there is none. **Trusted**; for the sync's start. */
+  stateAsSystem(): Promise<AccountResult | undefined>;
 }
 
 export interface AccountDeps {
@@ -85,6 +87,8 @@ export function createAccountService(deps: AccountDeps): AccountService {
       });
       return { state: 'created', username: user.username, userId: user.id };
     },
+
+    stateAsSystem: find,
 
     async actorAsSystem() {
       const found = await find();

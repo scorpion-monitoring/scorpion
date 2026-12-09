@@ -16,10 +16,12 @@
   "dependencies": {
     "@scorpion/contracts": "workspace:*",
     "@scorpion/core-authz": "workspace:*",
+    "@scorpion/core-blob": "workspace:*",
     "@scorpion/core-identity": "workspace:*",
     "@scorpion/core-settings": "workspace:*",
     "@scorpion/integrations": "workspace:*",
     "@scorpion/kernel": "workspace:*",
+    "@scorpion/kpi-framework": "workspace:*",
     "@scorpion/registry-organisations": "workspace:*",
     "@scorpion/registry-services": "workspace:*",
     "@scorpion/sanitize": "workspace:*",
@@ -36,7 +38,6 @@
   },
   "devDependencies": {
     "@scorpion/core-audit": "workspace:*",
-    "@scorpion/core-blob": "workspace:*",
     "@scorpion/core-notifications": "workspace:*",
     "@scorpion/core-ui-shell": "workspace:*",
     "@scorpion/testing": "workspace:*",

@@ -13,6 +13,9 @@ export const PROBLEM_KINDS = [
   'no-mapped-category',
   'several-licences',
   'field-rejected',
+  'logo-failed',
+  'too-many-extras',
+  'write-failed',
   'mapping-invalid',
 ] as const;
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
@@ -50,6 +53,12 @@ export function actionOf(kind: ProblemKind, outcome: Outcome | undefined): strin
       return 'the first licence used';
     case 'field-rejected':
       return creating ? 'that field left out' : 'that field kept, the others written';
+    case 'logo-failed':
+      return 'icon kept';
+    case 'too-many-extras':
+      return creating ? 'created without a KPI set' : 'KPI set and extras kept';
+    case 'write-failed':
+      return 'nothing of this record written';
     case 'mapping-invalid':
       return 'the mapping entry ignored';
   }
