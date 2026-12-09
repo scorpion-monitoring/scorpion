@@ -114,8 +114,8 @@ export const link = pgTable(
 );
 
 /**
- * The SRP's Markdown description of a synced service, kept for a later Markdown description (spec §9); `svc_service.description`
- * gets the plain text. One row per service the sync wrote; none when the SRP has no description.
+ * The SRP's Markdown description of a synced service, kept for a later Markdown description (spec §9); the service's
+ * `description` gets the plain text. One row per service the sync wrote; none when the SRP has no description.
  */
 export const description = pgTable('denbi_srp_description', {
   /** A service of registry.services; no foreign key into `svc_*`. */
