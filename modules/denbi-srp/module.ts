@@ -9,6 +9,8 @@ import { createAccountService, type AccountService } from './service/account.ts'
 import { createAccountCommand, createDryRunCommand } from './service/commands.ts';
 import { createSrpService, type ClientConfig, type SrpService } from './service/dry-run.ts';
 import { createMatchingService, type MatchingService } from './service/matching.ts';
+import { registerRoutes } from './routes.ts';
+import { SRP_NAV, SRP_ROUTES } from './ui/routes.ts';
 export type { SrpService } from './service/dry-run.ts';
 export type { MatchingService } from './service/matching.ts';
 import { RUN_FINISHED_EVENT, runFinishedSchema } from './service/events.ts';
@@ -94,6 +96,15 @@ export function createSrpModule(options: SrpOptions = {}) {
       emits: { [RUN_FINISHED_EVENT]: runFinishedSchema },
     },
 
+    ui: () => import('./ui/index.ts'),
+
+    contributes: {
+      // The matching page and the run report, behind denbi.srp.admin. Entries for registries of core.ui-shell, an optional
+      // peer: a profile without it skips them.
+      'ui.routes': SRP_ROUTES,
+      'ui.nav': SRP_NAV,
+    },
+
     commands: [
       createDryRunCommand(() => need().runs),
       // The account the sync of sprint 3 writes as (ADR-0052 decision 5; Admin, decision D2 of the plan).
@@ -128,6 +139,10 @@ export function createSrpModule(options: SrpOptions = {}) {
       });
       service = { runs, account, matching };
       return service;
+    },
+
+    routes: (r) => {
+      registerRoutes(r, r.service<SrpModuleService>().matching);
     },
   });
 }
