@@ -28,7 +28,7 @@ function answer(
     body: (async function* () {
       for (const chunk of body) {
         if (cancelled) return;
-        yield chunk;
+        yield await Promise.resolve(chunk);
       }
     })(),
     cancel: () => {
@@ -46,15 +46,14 @@ function world(
   return {
     gets,
     options: {
-      resolve: async (host) => {
+      resolve: (host) => {
         const found = hosts[host];
-        if (!found) throw new Error('ENOTFOUND');
-        return found;
+        return found ? Promise.resolve(found) : Promise.reject(new Error('ENOTFOUND'));
       },
-      get: async (target) => {
+      get: (target) => {
         gets.push(target);
         const page = pages[target.url.href];
-        return page ? page() : answer(404);
+        return Promise.resolve(page ? page() : answer(404));
       },
     },
   };
@@ -149,8 +148,9 @@ describe('fetchPublicFile', () => {
     let lookups = 0;
     const flipping = {
       ...w.options,
-      resolve: async (host: string) => {
-        if (host === 'turn.example.org') return ++lookups === 1 ? [PUBLIC] : ['10.9.9.9'];
+      resolve: (host: string) => {
+        if (host === 'turn.example.org')
+          return Promise.resolve(++lookups === 1 ? [PUBLIC] : ['10.9.9.9']);
         return w.options.resolve!(host);
       },
     };
@@ -218,7 +218,7 @@ describe('fetchPublicFile', () => {
     const slow = await fetchPublicFile('https://x.example.org/slow', {
       maxBytes: 100,
       timeoutMs: 20,
-      resolve: async () => [PUBLIC],
+      resolve: () => Promise.resolve([PUBLIC]),
       get: (_target, signal) =>
         new Promise((_resolve, reject) => {
           signal.addEventListener('abort', () => reject(new Error('aborted')));
@@ -238,7 +238,7 @@ describe('fetchPublicFile', () => {
     try {
       const result = await fetchPublicFile(`https://localhost:${port}/logo.png`, {
         maxBytes: 100,
-        resolve: async () => ['127.0.0.1'],
+        resolve: () => Promise.resolve(['127.0.0.1']),
       });
       expect(result).toEqual({ status: 'failed', reason: 'private-address' });
       expect(connections).toBe(0);
