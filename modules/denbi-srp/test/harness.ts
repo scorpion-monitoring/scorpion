@@ -2,6 +2,7 @@
 // registry.services and what they need). The SRP adapter is a stub given per start; the network is never reached.
 // `prepare` runs after the migrations and before the start, so a test can create organisations and services with the
 // factories and return the settings that name them.
+import type { UserActor } from '@scorpion/contracts';
 import type { CommandIo } from '@scorpion/kernel';
 import { createAuditModule } from '@scorpion/core-audit/module';
 import auditPackage from '@scorpion/core-audit/package.json' with { type: 'json' };
@@ -22,15 +23,18 @@ import organisationsPackage from '@scorpion/registry-organisations/package.json'
 import servicesModule from '@scorpion/registry-services/module';
 import servicesPackage from '@scorpion/registry-services/package.json' with { type: 'json' };
 import {
+  makeRoleAssignment,
   makeSecret,
   makeSecretsKey,
   makeSetting,
+  makeUser,
   startPostgres,
   type StartedPostgres,
 } from '@scorpion/testing';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { createSrpModule, MODULE_ID, type SrpModuleService, type SrpService } from '../module.ts';
 import type { AccountService } from '../service/account.ts';
+import type { MatchingService } from '../service/matching.ts';
 import packageJson from '../package.json' with { type: 'json' };
 import type { ClientConfig } from '../service/dry-run.ts';
 import { API_KEY_SECRET } from '../service/permissions.ts';
@@ -52,6 +56,9 @@ export interface SrpStarted {
   pool: Kernel['pool'];
   srp: SrpService;
   account: AccountService;
+  matching: MatchingService;
+  /** A signed-in user with these roles (`admin`, `user`, ...; none: no role at all). */
+  actor: (...roles: string[]) => Promise<UserActor>;
   /** Runs a command of the profile and collects what it prints. */
   command: (
     name: string,
@@ -141,6 +148,18 @@ export function useSrp() {
         pool: kernel.pool,
         srp: (kernel.services.get(MODULE_ID) as SrpModuleService).runs,
         account: (kernel.services.get(MODULE_ID) as SrpModuleService).account,
+        matching: (kernel.services.get(MODULE_ID) as SrpModuleService).matching,
+        async actor(...roles) {
+          const user = await makeUser(kernel.pool);
+          for (const role of roles) await makeRoleAssignment(kernel.pool, user, role);
+          return {
+            kind: 'user',
+            userId: user.id,
+            username: user.username,
+            roles: [],
+            via: 'session',
+          };
+        },
         async command(name, args = []) {
           const out: string[] = [];
           const err: string[] = [];

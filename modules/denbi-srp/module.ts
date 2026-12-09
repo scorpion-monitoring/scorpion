@@ -8,7 +8,9 @@ import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { createAccountService, type AccountService } from './service/account.ts';
 import { createAccountCommand, createDryRunCommand } from './service/commands.ts';
 import { createSrpService, type ClientConfig, type SrpService } from './service/dry-run.ts';
+import { createMatchingService, type MatchingService } from './service/matching.ts';
 export type { SrpService } from './service/dry-run.ts';
+export type { MatchingService } from './service/matching.ts';
 import { RUN_FINISHED_EVENT, runFinishedSchema } from './service/events.ts';
 import { API_KEY_SECRET, PERMISSION_ADMIN } from './service/permissions.ts';
 import { settingsSchema, type SrpSettings } from './settings-schema.ts';
@@ -24,6 +26,8 @@ export interface SrpModuleService {
   runs: SrpService;
   /** The account the sync writes as. */
   account: AccountService;
+  /** The matching page's decisions and the reads of the matching page and the run report. */
+  matching: MatchingService;
 }
 
 /** The module id, which is also the settings key and the start of its secret's name. */
@@ -115,7 +119,14 @@ export function createSrpModule(options: SrpOptions = {}) {
         identity: ctx.deps['core.identity'],
         authz: ctx.deps['core.authz'],
       });
-      service = { runs, account };
+      const matching = createMatchingService(ctx, {
+        authz: ctx.deps['core.authz'],
+        services: ctx.deps['registry.services'],
+        organisations: ctx.deps['registry.organisations'],
+        settings: () => ctx.settings.get(),
+        ...(options.clock ? { clock: options.clock } : {}),
+      });
+      service = { runs, account, matching };
       return service;
     },
   });
