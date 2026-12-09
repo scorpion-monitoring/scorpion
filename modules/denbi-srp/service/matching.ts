@@ -263,6 +263,8 @@ export function createMatchingService(
           const [current] = await tx.select().from(link).where(eq(link.srpId, srpId)).for('update');
           if (current && current.decision === decision && current.serviceId === serviceId)
             return viewOf(current);
+          // `new` again: the record keeps the service the sync may have created for it (a second one would be a duplicate).
+          if (current?.decision === 'new' && decision === 'new') return viewOf(current);
           if (serviceId !== null) {
             const [other] = await tx
               .select({ srpId: link.srpId })
