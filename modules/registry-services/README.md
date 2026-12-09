@@ -123,6 +123,12 @@ with the role `consortium`, published or not (the caller filters on `published`)
 an `Invalid` naming `organisation` (the caller answers 422 naming its own parameter), never a silent cut; an id that is no UUID gives `[]`. `findLicencesAsSystem(ids)` answers `{ id, osiApproved, deprecated }` per
 SPDX id (any case; key lower-cased; an unknown id is missing) from the same cached list and bundled fallback as the licence field.
 
+**Writers on `public.ts`.** `create` and `update` (ADR-0052: the migration tool), and since the SRP sync of `denbi.srp` (sprint 3 of
+`docs/srp-sync-plan.md`) `get`, `setIcon` and `setPublication`. They are the methods a request calls and check the caller's permission as a
+request does, so a module that declares the dependency gains no access its account does not hold. The sync reads a service with `get` (the
+contact point included, which its Admin account may see) to send only what differs, stores a logo with `setIcon` (core.blob re-encodes or
+sanitises it) and publishes a service it created when its settings say so.
+
 ## The Schema.org profile and the public reads (sprint 3)
 
 `service/schema-org.ts` is **pure**: `toSchemaOrg(service, { origin, basePath, organisations, contributors, fields })` builds a Schema.org
