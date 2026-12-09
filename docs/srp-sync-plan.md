@@ -188,6 +188,34 @@ gets 403.
 
 **Done when:** on a test instance with a copy of the production data, every approved SRP record has a decision.
 
+**As built (2026-12-09), where it differs from the items above:**
+
+- **Item 5 is not needed.** The mappings are lists of pairs since sprint 1, and the settings form draws each of the four
+  (`statusActions`, `categorySets`, `institutes`, `serviceCenters`) as a list of editable rows (checked on this branch: the
+  form's field kind of each is `objectArray`, not an opaque value). The pickers stay in sprint 4.
+- **`denbi_srp_link`** as in §4, plus a foreign key from `srp_id` to `denbi_srp_record` (the module's own table) and a check
+  that `service_id` is set exactly for `linked`. `decided_by` is a plain user id. No domain event: every decision and undo is
+  one transaction with an audit entry (`denbi.srp.link.decided`, `denbi.srp.link.undone`, ADR-0021); nothing listens yet.
+- **Deciding again replaces** the decision without an undo; the same decision twice writes nothing. Undo of an open record is a
+  no-op (204), of an SRP id no run has seen a 404.
+- **Reading every service:** the suggestions and the reverse list read every service through `listProviderIdsAsSystem` and
+  `listByOrganisationAsSystem`, as the dry run does (now shared in `service/catalogue.ts`), and page in memory: one query per
+  provider and page load, small at a few hundred services. No new read in registry.services; the paged trusted read stays in
+  the backlog. Suggestions leave out services another record links to, in the dry run too.
+- **The dry run honours the links:** a `linked` record gets the linked outcomes, `new` creates whatever `autoCreate` says,
+  `ignored` is nothing without a problem line. A new problem kind, `link-broken`, names a link whose service is gone.
+- **Routes** (all `denbi.srp.admin`): `GET /denbi-srp/records` (filters `state`, `status`, `decision`; plus the counts per
+  status), `PUT` and `DELETE /denbi-srp/records/{srpId}/decision`, `GET /denbi-srp/services/unlinked` (with `q`, which the
+  page's "Other service…" dialog uses too), `GET /denbi-srp/runs`, `GET /denbi-srp/runs/{runId}/problems` (with `kind`, and the
+  run and its kinds). **Pages:** `/admin/srp` (matching and reverse list), `/admin/srp/runs`, `/admin/srp/runs/:id`.
+- **The typed client:** `pnpm openapi:generate` typed the client against `full` only, which stopped being the superset when
+  `denbi.srp` joined `denbi` alone. It now adds the routes of the modules that only another profile has, so these pages
+  type-check; their Svelte files are checked by `svelte-check` only when the web app is generated for `denbi`.
+- **The contract test** (`apps/server/src/srp.contract.test.ts`) takes each route's schema from the kernel's route table:
+  `apps/server` may not import `denbi-srp` (not a dependency of the `full` profile it is generated for).
+- **Playwright journey: not built**, waiting for a decision on how to run a `denbi` stack (the e2e stack is hard-wired to
+  `full`).
+
 ## 8. Sprint 3: the sync job
 
 **Work items**

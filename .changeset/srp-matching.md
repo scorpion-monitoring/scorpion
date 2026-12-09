@@ -1,0 +1,11 @@
+---
+'scorpion': minor
+---
+
+The `denbi` image gains the **SRP matching**: Administration → **SRP matching** (Admin only) decides, for each record of the de.NBI Service Registration Platform (SRP), whether it is an existing service of this instance, a service the later sync is to create, or a record to ignore. Other images are unchanged; still no service, organisation or KPI set is written.
+
+- **The matching page** lists the records the last `scorpion srp-dry-run` read (run it first, and again for new records), with the three services whose names are most similar and the buttons **Same as**, **Other service…** (search by name), **New service** and **Ignore**. Filters: open, decided or all, and the SRP status. A decision can be changed or undone at any time; a service can be linked to one SRP record only. Every decision is in the audit log.
+- **The reverse list** on the same page shows the services of this instance that no SRP record links to: register each in the SRP, or terminate it here.
+- **Runs and reports** (`/admin/srp/runs`) lists the stored runs with their counts; a run opens its report, the problem lines grouped by kind.
+- **The dry run follows the decisions:** a linked record counts as an update (or terminated, kept, reported, by its status), a record decided as new counts as created even while "Create new services" is off, an ignored record as nothing. A new report line, "linked service no longer exists", names a link to a deleted service.
+- One migration adds the table `denbi_srp_link`. To finish the matching: decide every approved record, check that the dry run reports no record waiting for the matching, then turn on "Create new services".
