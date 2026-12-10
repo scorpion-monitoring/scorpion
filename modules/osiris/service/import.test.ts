@@ -27,23 +27,36 @@ import {
   act,
   ALIGNER,
   anyId,
-  audit,
   BROWSER,
   countingResolver,
   doiOf,
   fixtureOf,
   imports,
-  publications,
   publicationsOf,
   rows,
   run,
   start,
+  type Started,
 } from '../test/world.ts';
 import { SYNC_USERNAME } from './account.ts';
 import { RUN_FINISHED_EVENT } from './events.ts';
 import type { ImportReport } from './import.ts';
 
 const osiris = useOsiris();
+
+const publications = (w: Started, serviceId?: string) =>
+  rows<{ id: string; service_id: string; doi: string; added_by: string | null }>(
+    w.s.pool,
+    `select id, service_id, doi, added_by from biblio_publication ${serviceId ? 'where service_id = $1' : ''} order by service_id, doi`,
+    serviceId ? [serviceId] : [],
+  );
+
+const audit = (w: Started, action: string) =>
+  rows<{ actor_user_id: string; subject_id: string }>(
+    w.s.pool,
+    'select user_id as actor_user_id, subject_id from audit_event where action = $1 order by id',
+    [action],
+  );
 
 describe('the mirror', () => {
   it('adds a new publication as the account and owns it; one doi.org lookup per DOI added', async () => {

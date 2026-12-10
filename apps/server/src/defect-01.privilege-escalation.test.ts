@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import {
   makeInboxItem,
   makeOrganisation,
+  makeOsirisHeldRemoval,
+  makeOsirisRun,
   makePublication,
   makeRole,
   makeService,
@@ -1937,5 +1939,149 @@ describe('defect 1: the SRP sync routes', () => {
       const reply = await callRow(s, key, run, session(admin));
       expect(reply.status, key).toBe(SRP_SAMPLES[key]!.ok);
     }
+  });
+});
+
+describe('defect 1: the OSIRIS report routes', () => {
+  // osiris (the `denbi` and `full` profiles, docs/osiris-publications-plan.md). Sprint 4 adds the run report and the decisions on
+  // held removals, every one behind `osiris.admin` (Admin only; no other role holds it), checked by the pipeline and again by the
+  // service. `ok` is the status an Admin gets for the sample; the two decisions are made once each, on two services.
+  const OSIRIS_SAMPLES: Record<
+    string,
+    {
+      ok: number;
+      sample: (seeded: { run: string; released: string; dismissed: string }) => {
+        method: string;
+        path: string;
+      };
+    }
+  > = {
+    'GET /osiris/runs': {
+      ok: 200,
+      sample: () => ({ method: 'GET', path: '/osiris/runs' }),
+    },
+    'GET /osiris/runs/{runId}/problems': {
+      ok: 200,
+      sample: ({ run }) => ({ method: 'GET', path: `/osiris/runs/${run}/problems` }),
+    },
+    'GET /osiris/runs/{runId}/held': {
+      ok: 200,
+      sample: ({ run }) => ({ method: 'GET', path: `/osiris/runs/${run}/held` }),
+    },
+    'POST /osiris/runs/{runId}/held/{serviceId}/release': {
+      ok: 200,
+      sample: ({ run, released }) => ({
+        method: 'POST',
+        path: `/osiris/runs/${run}/held/${released}/release`,
+      }),
+    },
+    'POST /osiris/runs/{runId}/held/{serviceId}/dismiss': {
+      ok: 200,
+      sample: ({ run, dismissed }) => ({
+        method: 'POST',
+        path: `/osiris/runs/${run}/held/${dismissed}/dismiss`,
+      }),
+    },
+  };
+  const startOsiris = () =>
+    app.start({
+      tokenCacheTtlMs: 0,
+      kpi: true,
+      ingestion: true,
+      bibliometrics: true,
+      osiris: true,
+    });
+  /** A stored run that held a removal of each of two services, so every sample names something that exists. */
+  async function seed(s: Awaited<ReturnType<typeof startOsiris>>) {
+    const pool = s.kernel.pool;
+    const provider = await makeOrganisation(pool, { type: 'provider' });
+    const released = (await makeService(pool, { provider: provider.id })).id;
+    const dismissed = (await makeService(pool, { provider: provider.id })).id;
+    const run = (await makeOsirisRun(pool, { held: 2 })).id;
+    await makeOsirisHeldRemoval(pool, { runId: run, serviceId: released });
+    await makeOsirisHeldRemoval(pool, { runId: run, serviceId: dismissed });
+    return { run, released, dismissed };
+  }
+  const callRow = (
+    s: Awaited<ReturnType<typeof startOsiris>>,
+    key: string,
+    seeded: Awaited<ReturnType<typeof seed>>,
+    auth: { cookie?: string; csrf?: string } = {},
+  ) => {
+    const sample = OSIRIS_SAMPLES[key]!.sample(seeded);
+    return s.call(sample.method, sample.path, auth);
+  };
+  const decided = async (s: Awaited<ReturnType<typeof startOsiris>>) =>
+    (
+      await s.kernel.pool.query<{ id: string }>(
+        'select id from osiris_held_removal where decision is not null or decided_by is not null',
+      )
+    ).rows;
+
+  it('has a decision for every route of osiris, and for nothing else (the walker) [ASVS-8.2.1]', async () => {
+    const { kernel } = await startOsiris();
+    const live = kernel.routes
+      .filter((entry) => entry.module === 'osiris')
+      .map((entry) => {
+        expect(entry.route.public, `${entry.route.path} is not public`).toBeFalsy();
+        expect(entry.route.permission, entry.route.path).toBe('osiris.admin');
+        return `${entry.route.method.toUpperCase()} ${entry.route.path}`;
+      })
+      .sort();
+    expect(live).toEqual(Object.keys(OSIRIS_SAMPLES).sort());
+  });
+
+  it('answers 401 to an anonymous caller and 403 to a User, a Reviewer and a user without roles, deciding nothing [ASVS-8.2.1] [ASVS-8.3.1]', async () => {
+    const s = await startOsiris();
+    const seeded = await seed(s);
+    const people = [
+      ['a User', await s.signedIn('plain-osiris')],
+      ['a Reviewer', await s.signedIn('reviewer-osiris', { roles: ['reviewer'] })],
+      ['a user without roles', await s.signedIn('norole-osiris', { roles: [] })],
+    ] as const;
+    for (const key of Object.keys(OSIRIS_SAMPLES)) {
+      const anonymous = await callRow(s, key, seeded);
+      expect(anonymous.status, `${key}: anonymous`).toBe(401);
+      expect(problem(anonymous), key).toContain('application/problem+json');
+      for (const [label, who] of people) {
+        const reply = await callRow(s, key, seeded, session(who));
+        expect(reply.status, `${key}: ${label}`).toBe(403);
+        expect(problem(reply), key).toContain('application/problem+json');
+      }
+    }
+    expect(await decided(s)).toEqual([]);
+  });
+
+  it('opens the run report to an Admin only: no page and no navigation entry for anyone else [ASVS-8.2.1]', async () => {
+    const s = await startOsiris();
+    const admin = await s.signedIn('admin-osiris-pages', { roles: ['admin'] });
+    const plain = await s.signedIn('plain-osiris-pages');
+    const pages = ['/admin/osiris/runs', '/admin/osiris/runs/:id'];
+    const navigation = async (who?: { cookie: string; csrf: string }) =>
+      (await s.get('/ui/navigation', who ? session(who) : {})).body as {
+        nav: { id: string }[];
+        routes: string[];
+      };
+    const forAdmin = await navigation(admin);
+    expect(forAdmin.routes).toEqual(expect.arrayContaining(pages));
+    expect(forAdmin.nav.map((entry) => entry.id)).toContain('admin.osiris');
+    for (const who of [plain, undefined]) {
+      const shown = await navigation(who);
+      expect(shown.routes.filter((path) => path.startsWith('/admin/osiris'))).toEqual([]);
+      expect(shown.nav.map((entry) => entry.id)).not.toContain('admin.osiris');
+    }
+    // The settings of the module (the address, the hold limit) are an Admin's too.
+    expect((await s.get('/settings/osiris', session(plain))).status).toBe(403);
+  });
+
+  it('lets an Admin call every route (the samples are real requests)', async () => {
+    const s = await startOsiris();
+    const seeded = await seed(s);
+    const admin = await s.signedIn('admin-osiris', { roles: ['admin'] });
+    for (const key of Object.keys(OSIRIS_SAMPLES)) {
+      const reply = await callRow(s, key, seeded, session(admin));
+      expect(reply.status, key).toBe(OSIRIS_SAMPLES[key]!.ok);
+    }
+    expect(await decided(s)).toHaveLength(2);
   });
 });

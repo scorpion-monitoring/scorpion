@@ -12,14 +12,23 @@ import {
   BROWSER,
   doiOf,
   fixtureOf,
-  publications,
   publicationsOf,
+  rows,
   run,
   start,
+  type Started,
 } from '../test/world.ts';
 import { ALSO_IN_OSIRIS, FROM_OSIRIS } from './origin.ts';
 
 const osiris = useOsiris();
+
+const publications = (w: Started, serviceId?: string) =>
+  rows<{ id: string; service_id: string; doi: string; added_by: string | null }>(
+    w.s.pool,
+    `select id, service_id, doi, added_by from biblio_publication ${serviceId ? 'where service_id = $1' : ''} order by service_id, doi`,
+    serviceId ? [serviceId] : [],
+  );
+
 const anonymous: Actor = { kind: 'anonymous' };
 const page = (pageSize = 20, n = 0) => ({ page: n, pageSize });
 
@@ -66,8 +75,8 @@ describe('the runs', () => {
       serviceId: w.aligner,
       infrastructureId: ALIGNER,
       activityId: null,
-      service: { id: w.aligner, name: expect.any(String) as unknown as string },
     });
+    expect(held.service?.id).toBe(w.aligner);
     const filtered = await w.s.reports.listProblems(admin, second, {
       ...page(50),
       kind: 'removals-held',

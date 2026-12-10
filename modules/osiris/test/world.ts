@@ -189,13 +189,6 @@ export async function run(w: Started) {
   return report;
 }
 
-export const publications = (w: Started, serviceId?: string) =>
-  rows<{ id: string; service_id: string; doi: string; added_by: string | null }>(
-    w.s.pool,
-    `select id, service_id, doi, added_by from biblio_publication ${serviceId ? 'where service_id = $1' : ''} order by service_id, doi`,
-    serviceId ? [serviceId] : [],
-  );
-
 export const imports = (w: Started, serviceId: string) =>
   rows<{
     activity_id: string;
@@ -207,11 +200,4 @@ export const imports = (w: Started, serviceId: string) =>
     w.s.pool,
     'select activity_id, doi, owned, publication_id, last_seen_run from osiris_import where service_id = $1 order by activity_id',
     [serviceId],
-  );
-
-export const audit = (w: Started, action: string) =>
-  rows<{ actor_user_id: string; subject_id: string }>(
-    w.s.pool,
-    'select user_id as actor_user_id, subject_id from audit_event where action = $1 order by id',
-    [action],
   );

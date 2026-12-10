@@ -117,6 +117,10 @@ describe(`GET ${listPublicationsRoute.path}`, () => {
     expect(body.metadata).toMatchObject({ currentPage: 0, pageSize: 5 });
     expect(body.metadata.totalCount).toBeGreaterThanOrEqual(6);
     expect(body.result).toHaveLength(5);
+    // A profile without a contribution to biblio.publicationOrigin (no osiris here): no publication has an origin.
+    expect(publicationListSchema.parse(reply.body).result.map((row) => row.origins)).toEqual(
+      Array(5).fill([]),
+    );
 
     const last = await started.get(`${base(svc.id)}?page=1&pageSize=50`, session(people.stranger));
     expect(envelope.parse(last.body).metadata).toMatchObject({ currentPage: 1, pageSize: 50 });
