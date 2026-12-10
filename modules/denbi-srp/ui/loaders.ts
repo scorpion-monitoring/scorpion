@@ -15,6 +15,10 @@ export const RECORDS_PAGE_SIZE = 25;
 export const SERVICES_PAGE_SIZE = 25;
 export const RUNS_PAGE_SIZE = 20;
 export const PROBLEMS_PAGE_SIZE = 50;
+/** The module id: its settings are saved through `PUT /settings/denbi.srp`. */
+export const SETTINGS_MODULE = 'denbi.srp';
+/** The KPI sets the category picker offers: read page by page, at most this many. */
+const MAX_KPI_SETS = 1000;
 
 export interface ServiceRef {
   id: string;
@@ -200,5 +204,69 @@ export async function loadRun({ api, params, url }: UiLoadContext): Promise<RunD
     problems: answer.result,
     total: answer.metadata.totalCount,
     kinds: answer.kinds,
+  };
+}
+
+export type MappingState = 'unmapped' | 'invalid';
+
+export interface MappingsData {
+  run: { id: string; mode: 'dry' | 'sync'; finishedAt: string } | null;
+  institutes: { label: string; records: number; state: MappingState }[];
+  serviceCenters: { id: string; shortName: string | null; records: number; state: MappingState }[];
+  categories: { id: number; name: string; records: number; state: MappingState }[];
+  warnings: { newServiceStage: number | null; contactType: number | null };
+  /** The stored settings with the version they were read at: a picker saves over exactly these. */
+  settings: { version: number; values: Record<string, unknown> };
+  /** The KPI sets the category picker offers, by name. */
+  kpiSets: { slug: string; name: string }[];
+}
+
+/** The lists of the settings a picker writes, with the key of a row and the field its target goes into. */
+export const MAPPING_LISTS = {
+  institutes: { key: 'label', target: 'organisationId' },
+  serviceCenters: { key: 'serviceCenterId', target: 'organisationId' },
+  categorySets: { key: 'categoryId', target: 'kpiSet' },
+} as const;
+export type MappingList = keyof typeof MAPPING_LISTS;
+
+/**
+ * The settings with one row of `list` set: the row with the same key is replaced, else the row is added at the end. Every other key
+ * stays as it was read, so a save changes only this row (and core.settings refuses it when someone else saved meanwhile).
+ */
+export function withMapping(
+  values: Record<string, unknown>,
+  list: MappingList,
+  key: string | number,
+  target: string,
+): Record<string, unknown> {
+  const { key: keyField, target: targetField } = MAPPING_LISTS[list];
+  const rows = Array.isArray(values[list]) ? (values[list] as Record<string, unknown>[]) : [];
+  const same = (row: Record<string, unknown>) =>
+    typeof key === 'string'
+      ? String(row[keyField]).toLowerCase() === key.toLowerCase()
+      : row[keyField] === key;
+  const row = { [keyField]: key, [targetField]: target };
+  const at = rows.findIndex(same);
+  const next = at === -1 ? [...rows, row] : rows.map((old, i) => (i === at ? row : old));
+  return { ...values, [list]: next };
+}
+
+export async function loadMappings({ api }: UiLoadContext): Promise<MappingsData> {
+  const [unmapped, settings] = await Promise.all([
+    unwrap(api.GET('/denbi-srp/mappings/unmapped')),
+    unwrap(api.GET('/settings/{module}', { params: { path: { module: SETTINGS_MODULE } } })),
+  ]);
+  const kpiSets: { slug: string; name: string }[] = [];
+  for (let page = 0; kpiSets.length < MAX_KPI_SETS; page++) {
+    const answer = await unwrap(
+      api.GET('/kpi/sets', { params: { query: { page: String(page), pageSize: '100' } } }),
+    );
+    kpiSets.push(...answer.result.map(({ slug, name }) => ({ slug, name })));
+    if (answer.result.length === 0 || page + 1 >= answer.metadata.totalPages) break;
+  }
+  return {
+    ...unmapped,
+    settings: { version: settings.version, values: settings.values },
+    kpiSets: kpiSets.sort((a, b) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug)),
   };
 }
