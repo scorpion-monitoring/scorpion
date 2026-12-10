@@ -2,7 +2,8 @@
 // `osiris.api-key` of the secrets store (`pnpm scorpion set-secret osiris.api-key`), never a setting. The OSIRIS docs name no
 // host, so the address starts empty: without it (or without the key) the module reads nothing.
 //
-// `holdShare` and `holdMinimum` (the circuit breaker of the import) come with the import in sprint 3.
+// `holdShare` and `holdMinimum` are the import's circuit breaker: a service's removals wait for an admin when they are more than
+// `holdMinimum` **and** more than `holdShare` of the service's owned imports (plan §5).
 import { z } from '@scorpion/contracts';
 import { osirisBaseUrlProblem } from '@scorpion/integrations';
 
@@ -42,9 +43,23 @@ export const settingsSchema = z.strictObject({
   refetchAfterDays: z.number().int().min(1).max(3650).default(30).meta({
     title: 'Read a publication again after (days)',
     description:
-      'A publication read without a DOI, not found or failed is read again after this many days (OSIRIS may gain the DOI later). One read with a DOI is never read again.',
+      'The detail of a publication is read again after this many days: OSIRIS may gain a DOI, or change one.',
     group: 'OSIRIS',
     order: 3,
+  }),
+  holdShare: z.number().min(0).max(1).default(0.5).meta({
+    title: 'Hold removals above this share',
+    description:
+      "A service's removals wait for an admin when they are more than this share (0 to 1) of the publications the import added to it, and more than the number below.",
+    group: 'OSIRIS',
+    order: 4,
+  }),
+  holdMinimum: z.number().int().min(0).max(10000).default(2).meta({
+    title: 'Hold removals above this number',
+    description:
+      "A service's removals wait for an admin when they are more than this number, and more than the share above.",
+    group: 'OSIRIS',
+    order: 5,
   }),
   runRetentionDays: z.number().int().min(1).max(3650).default(90).meta({
     title: 'Keep run reports (days)',

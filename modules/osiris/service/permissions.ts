@@ -1,6 +1,10 @@
-// The names of osiris that other code needs. No permission yet: nothing of sprint 2 checks one (the dry run is a command of an
-// operator with a shell). `osiris.admin` comes with the first method that checks it, the release of held removals (sprint 3), and
-// the report's routes (sprint 4).
+// The names of osiris that other code needs.
+
+/**
+ * Decide the removals an import held (release or dismiss them), and (sprint 4) read the run reports. Held by Admin only: no role
+ * gets it by default. Checked by the held removals' methods and, from sprint 4, by their routes.
+ */
+export const PERMISSION_ADMIN = 'osiris.admin';
 
 /** The secret that holds the OSIRIS Portfolio API key (`pnpm scorpion set-secret osiris.api-key`). */
 export const API_KEY_SECRET = 'osiris.api-key';

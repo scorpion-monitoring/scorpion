@@ -1,13 +1,14 @@
 // The dry run against real Postgres with the stubbed OSIRIS (the invented fixture snapshot, docs/osiris-publications-plan.md §3):
 // what it counts and reports, each problem kind, a service whose id OSIRIS does not list, that it writes no publication, that it
-// fills the activity cache and does not read an `ok` activity again, that it does nothing without the key or the address, that
-// the store is one transaction, and that the key ends up nowhere.
+// fills the activity cache and reads an activity again only after `refetchAfterDays`, that it emits `osiris.run.finished`, that it
+// does nothing without the key or the address, that the store is one transaction, and that the key ends up nowhere.
 import { createStubOsirisClient, type OsirisFixture } from '@scorpion/integrations';
 import { OSIRIS_FIXTURE, OSIRIS_FIXTURE_IDS } from '@scorpion/integrations/fixtures/osiris';
 import type { Kernel } from '@scorpion/kernel';
 import { makeOrganisation, makePublication, makeService } from '@scorpion/testing';
 import { describe, expect, it } from 'vitest';
 import { TEST_KEY, TEST_SCHEME, useOsiris } from '../test/harness.ts';
+import { RUN_FINISHED_EVENT, runFinishedSchema } from './events.ts';
 
 const osiris = useOsiris();
 
@@ -170,9 +171,36 @@ describe('dryRunAsSystem', () => {
     ]);
     expect(await publications(s.pool)).toEqual(before);
     expect(before).toEqual([{ service_id: ids.aligner, doi: '10.5555/added.by.a.person' }]);
+
+    // One event, of the run, with ids and counts only; nothing else went to the outbox.
+    const events = await rows<{ name: string; payload: unknown }>(
+      s.pool,
+      `select name, payload from kernel_outbox where emitter = 'osiris'`,
+    );
+    expect(events).toEqual([
+      {
+        name: RUN_FINISHED_EVENT,
+        payload: {
+          runId: report.runId,
+          mode: 'dry',
+          failed: null,
+          services: 3,
+          found: 2,
+          skipped: 0,
+          publications: 6,
+          added: 0,
+          removed: 0,
+          held: 0,
+          idFallbacks: 7,
+          problems: 4,
+        },
+      },
+    ]);
+    expect(runFinishedSchema.safeParse(events[0]!.payload).success).toBe(true);
+    expect(await rows(s.pool, 'select * from osiris_import')).toEqual([]);
   });
 
-  it('fills the cache with normalised DOIs and reads an ok activity never again', async () => {
+  it('fills the cache with normalised DOIs and reads an activity again only after refetchAfterDays', async () => {
     let now = new Date('2026-12-10T12:00:00Z');
     const { s, stub } = await start(OSIRIS_FIXTURE, { clock: () => now });
     await s.runs.dryRunAsSystem();
@@ -234,11 +262,11 @@ describe('dryRunAsSystem', () => {
       summary: { details: { fetched: 0, cached: 5 }, withDoi: 4 },
     });
 
-    // After refetchAfterDays (30), only the activities without a DOI are read again.
+    // After refetchAfterDays (30), every activity is read again, one with a DOI too: OSIRIS may change or drop a DOI.
     now = new Date('2027-01-12T12:00:00Z');
     const third = await s.runs.dryRunAsSystem();
-    expect(stub.calls.details.sort()).toEqual([A2, B2]);
-    expect(third).toMatchObject({ status: 'ok', summary: { details: { fetched: 2, cached: 3 } } });
+    expect(stub.calls.details.sort()).toEqual([A1, A2, A4, B1, B2]);
+    expect(third).toMatchObject({ status: 'ok', summary: { details: { fetched: 5, cached: 0 } } });
     expect(await rows(s.pool, 'select count(*)::int as runs from osiris_run')).toEqual([
       { runs: 3 },
     ]);
@@ -350,6 +378,11 @@ describe('dryRunAsSystem', () => {
     expect(await rows(s.pool, 'select mode, error, services, found from osiris_run')).toEqual([
       { mode: 'dry', error: 'unauthorized', services: 3, found: 0 },
     ]);
+    expect(
+      await rows(s.pool, `select payload->>'failed' as failed from kernel_outbox where name = $1`, [
+        RUN_FINISHED_EVENT,
+      ]),
+    ).toEqual([{ failed: 'unauthorized' }]);
     expect(stub.calls.activities).toEqual([]);
     expect(await rows(s.pool, 'select * from osiris_activity')).toEqual([]);
   });
@@ -364,6 +397,9 @@ describe('dryRunAsSystem', () => {
     expect(await s.runs.dryRunAsSystem()).toEqual({ status });
     expect(stub.calls).toEqual({ infrastructures: 0, activities: [], details: [] });
     expect(await rows(s.pool, 'select * from osiris_run')).toEqual([]);
+    expect(
+      await rows(s.pool, 'select * from kernel_outbox where emitter = $1', ['osiris']),
+    ).toEqual([]);
   });
 
   it('deletes the runs older than the retention', async () => {
@@ -392,6 +428,9 @@ describe('dryRunAsSystem', () => {
     `);
     await expect(s.runs.dryRunAsSystem()).rejects.toThrow(/insert into "osiris_problem"/);
     expect(await rows(s.pool, 'select * from osiris_run')).toEqual([]);
+    expect(
+      await rows(s.pool, 'select * from kernel_outbox where emitter = $1', ['osiris']),
+    ).toEqual([]);
   });
 
   it('never stores, reports or logs the key', async () => {

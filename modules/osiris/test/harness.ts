@@ -1,5 +1,5 @@
-// Starts osiris over real Postgres with the modules it depends on (core.authz, core.identity, core.settings, registry.services and
-// what they need), bibliometrics (so a test can prove that the dry run writes no publication) and a fixture module that
+// Starts osiris over real Postgres with the modules it depends on (core.authz, core.identity, core.settings, registry.services,
+// bibliometrics and what they need) and a fixture module that
 // contributes the identifier scheme `denbi`, as denbi.srp does in a profile (osiris never imports denbi.srp). The OSIRIS adapter
 // is a stub given per start; the network is never reached. `prepare` runs after the migrations and before the start, so a test
 // can create services with their identifiers through the factories and return the settings.
@@ -22,6 +22,7 @@ import {
   createStubDoiResolver,
   createStubOpenAlex,
   createStubOsirisClient,
+  type DoiResolver,
   type OsirisClient,
 } from '@scorpion/integrations';
 import {
@@ -29,7 +30,9 @@ import {
   createLogger,
   loadConfig,
   type CommandIo,
+  type JobResult,
   type Kernel,
+  type ModuleContext,
 } from '@scorpion/kernel';
 import { createKpiFrameworkModule } from '@scorpion/kpi-framework/module';
 import kpiFrameworkPackage from '@scorpion/kpi-framework/package.json' with { type: 'json' };
@@ -53,6 +56,8 @@ import { createOsirisModule, MODULE_ID, type OsirisModuleService } from '../modu
 import packageJson from '../package.json' with { type: 'json' };
 import type { AccountService } from '../service/account.ts';
 import type { ClientConfig, DryRunService } from '../service/dry-run.ts';
+import type { HeldService } from '../service/held.ts';
+import type { ImportService } from '../service/import.ts';
 import { API_KEY_SECRET } from '../service/permissions.ts';
 
 export const TEST_KEY = 'test-osiris-key-not-real';
@@ -69,12 +74,16 @@ export interface OsirisStartOptions {
   /** The stored address. Default: `https://osiris.example.org`; `''`: none. */
   baseUrl?: string;
   clock?: () => Date;
+  /** bibliometrics' DOI resolver. Default: a stub that knows no DOI (and counts nothing). */
+  resolver?: DoiResolver;
 }
 
 export interface OsirisStarted {
   kernel: Kernel;
   pool: Kernel['pool'];
   runs: DryRunService;
+  imports: ImportService;
+  held: HeldService;
   account: AccountService;
   /** Every log line the kernel wrote (trace level). */
   logLines: string[];
@@ -85,6 +94,8 @@ export interface OsirisStarted {
   ) => Promise<{ code: number; out: string[]; err: string[] }>;
   /** A signed-in-looking actor for an existing user. */
   actorOf: (user: { id: string; username: string }) => UserActor;
+  /** Runs a job of the manifest's handler once, with a logger that collects its lines (`info` only). */
+  runJob: (name: string) => Promise<{ result: void | JobResult; info: string[] }>;
 }
 
 /** A module that contributes the scheme `denbi` as denbi.srp does: osiris reads services by it. */
@@ -141,6 +152,10 @@ export function useOsiris() {
     async start(options: OsirisStartOptions = {}): Promise<OsirisStarted> {
       const secretsKey = makeSecretsKey();
       const logLines: string[] = [];
+      const manifest = createOsirisModule({
+        client: options.client ?? (() => createStubOsirisClient()),
+        ...(options.clock ? { clock: options.clock } : {}),
+      });
       const kernel = createKernel({
         profile: { name: 'osiris-test', modules: [...MODULES] as never },
         sources: [
@@ -162,7 +177,7 @@ export function useOsiris() {
           { manifest: createKpiIngestionModule(), packageJson: kpiIngestionPackage },
           {
             manifest: createBibliometricsModule({
-              resolver: createStubDoiResolver(),
+              resolver: options.resolver ?? createStubDoiResolver(),
               openAlex: () => createStubOpenAlex(),
             }),
             packageJson: bibliometricsPackage,
@@ -171,13 +186,7 @@ export function useOsiris() {
             manifest: schemeFixture.manifest,
             packageJson: schemeFixture.packageJson,
           },
-          {
-            manifest: createOsirisModule({
-              client: options.client ?? (() => createStubOsirisClient()),
-              ...(options.clock ? { clock: options.clock } : {}),
-            }),
-            packageJson,
-          },
+          { manifest, packageJson },
         ],
         modulePackages: {
           'core.authz': '@scorpion/core-authz',
@@ -221,8 +230,21 @@ export function useOsiris() {
         kernel,
         pool: kernel.pool,
         runs: own.runs,
+        imports: own.imports,
+        held: own.held,
         account: own.account,
         logLines,
+        async runJob(name) {
+          const job = manifest.jobs?.find((entry) => entry.name === name);
+          if (!job) throw new Error(`no job ${name}`);
+          const info: string[] = [];
+          const log = { info: (text: string) => info.push(text) };
+          const result = await job.handler(
+            { id: 'test', name, data: undefined, attempt: 1, signal: new AbortController().signal },
+            { log } as unknown as ModuleContext,
+          );
+          return { result, info };
+        },
         actorOf: (user) => ({
           kind: 'user',
           userId: user.id,
