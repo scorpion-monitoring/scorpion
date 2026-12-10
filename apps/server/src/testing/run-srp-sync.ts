@@ -4,10 +4,12 @@
 // settings, the matching, the services, the KPI sets and the notice. It never reaches the network: the stub answers the list, and
 // the logo fetch refuses every address. Not part of the image's commands; nothing imports it.
 //
-// `SRP_E2E_TAG` makes the snapshot the run's own: every SRP id, service name and host institute label gets the tag, and
+// `SRP_E2E_TAG` makes the snapshot the run's own: every SRP id, service name and host institute label gets the tag (an SRP id
+// keeps the form of a UUID, which the scheme `denbi` asks for: its first group becomes a hash of the tag), and
 // `SRP_E2E_CATEGORY_BASE` is added to every category id, so two runs of the journey on one stack (a retry, or the other spec that
 // shares the database) never see each other's records, labels or categories. It prints the sync's report (counts and problem
 // kinds, no names) as one JSON line.
+import { createHash } from 'node:crypto';
 import { createSrpModule, type SrpModuleService } from '@scorpion/denbi-srp/module';
 import srpPackage from '@scorpion/denbi-srp/package.json' with { type: 'json' };
 import { createStubSrpClient } from '@scorpion/integrations';
@@ -21,12 +23,17 @@ if (!/^[a-z0-9-]{1,32}$/.test(tag)) throw new Error('SRP_E2E_TAG must be a short
 if (!Number.isInteger(categoryBase) || categoryBase < 0)
   throw new Error('SRP_E2E_CATEGORY_BASE must be a whole number');
 
+/** The tag in the first group of a UUID (so the SRP id stays one), or in front of any other id. */
+const tagHex = createHash('sha256').update(tag).digest('hex').slice(0, 8);
+const taggedId = (id: string) =>
+  /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id) ? `${tagHex}${id.slice(8)}` : `${tag}-${id}`.slice(0, 64);
+
 /** The snapshot with the tag in every id, name and label, and the category ids moved by the base. */
 function tagged(pages: readonly unknown[]): unknown[] {
   return pages.map((page) => {
     const body = structuredClone(page) as { results: Record<string, unknown>[] };
     for (const item of body.results) {
-      if (typeof item.id === 'string') item.id = `${tag}-${item.id}`.slice(0, 64);
+      if (typeof item.id === 'string') item.id = taggedId(item.id);
       if (typeof item.service_name === 'string') item.service_name = `${tag} ${item.service_name}`;
       if (typeof item.host_institute === 'string')
         item.host_institute = `${tag} ${item.host_institute}`;
@@ -73,6 +80,7 @@ try {
             updated: report.updated,
             terminated: report.terminated,
             kept: report.kept,
+            identifiers: report.identifiers,
             problems: [...new Set(report.problems.map((line) => line.kind))].sort(),
           }
         : report,

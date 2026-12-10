@@ -5,7 +5,8 @@ import { admin, expect, signInThroughPage, test } from './support/fixtures.ts';
 import { rowOfTable, toast, uniqueAbbreviation } from './support/members.ts';
 
 // docs/srp-sync-plan.md sprint 4: an administrator maps an SRP host institute to a provider and an SRP category to a KPI set on the
-// mappings page, decides "new service" for a record, the sync runs, and the service is there with the KPI set of its category.
+// mappings page, decides "new service" for a record, the sync runs, and the service is there with the KPI set of its category and,
+// since M16c sprint 1 (ADR-0061), its SRP id.
 // In `full` (ADR-0058, amended 2026-12-09), under `/` and under `/a/b` (defect 11).
 //
 // The stack never reaches the real SRP. Its SRP address is `https://srp.invalid` (stack.ts) and the journey stores a dummy key
@@ -122,16 +123,21 @@ test.describe('journey: SRP mappings and the sync', () => {
     });
 
     await test.step('Run the sync again', () => {
-      expect(runSrpSync(basePath, tag, base)).toMatchObject({ status: 'ok', created: 1 });
+      expect(runSrpSync(basePath, tag, base)).toMatchObject({
+        status: 'ok',
+        created: 1,
+        identifiers: { set: 1, removed: 0 },
+      });
     });
 
-    await test.step('Open the new service and see its KPI set', async () => {
-      const serviceId = await withDb(basePath, async (client) => {
-        const { rows: found } = await client.query<{ service_id: string }>(
-          `select service_id from denbi_srp_link where srp_id = $1`,
-          [`${tag}-a0000000-0000-4000-8000-000000000001`],
+    await test.step('Open the new service and see its KPI set and its SRP id', async () => {
+      const { serviceId, srpId } = await withDb(basePath, async (client) => {
+        const { rows: found } = await client.query<{ service_id: string; srp_id: string }>(
+          `select l.service_id, l.srp_id from denbi_srp_link l join denbi_srp_record r using (srp_id)
+            where r.service_name = $1`,
+          [aligner],
         );
-        return found[0]?.service_id;
+        return { serviceId: found[0]?.service_id, srpId: found[0]?.srp_id };
       });
       expect(serviceId, 'the link of the created service').toBeTruthy();
       await page.goto(at(`/services/${serviceId}`));
@@ -141,6 +147,11 @@ test.describe('journey: SRP mappings and the sync', () => {
       await expect(section.getByRole('row').filter({ hasText: `Downloads ${tag}` })).toContainText(
         'Mandatory',
       );
+      // The SRP id under its label, as text (the scheme has no link).
+      const identifier = page.getByTestId('service-identifier-denbi');
+      await expect(identifier).toHaveText(srpId!);
+      await expect(page.getByRole('term').filter({ hasText: 'SRP id' })).toBeVisible();
+      await expect(identifier.getByRole('link')).toHaveCount(0);
     });
   });
 });
