@@ -1,0 +1,58 @@
+{
+  "status": 200,
+  "count": 4,
+  "data": [
+    {
+      "_id": { "$oid": "6650000000000000000000b1" },
+      "html": "<a href=\"**PORTAL**/activity/6650000000000000000000b1\">Invented publication with a DOI link</a>",
+      "print": "Invented publication with a DOI link (2026).",
+      "search": "invented publication with a doi link",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2026,
+      "month": 1,
+      "day": 20,
+      "icon": "<i class=\"ph ph-file\"></i>",
+      "affiliated": true
+    },
+    {
+      "_id": { "$oid": "6650000000000000000000a1" },
+      "html": "<a href=\"**PORTAL**/activity/6650000000000000000000a1\">Invented publication one</a>",
+      "print": "Invented publication one (2026).",
+      "search": "invented publication one",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2026,
+      "month": 3,
+      "day": 1,
+      "icon": "<i class=\"ph ph-file\"></i>",
+      "affiliated": true
+    },
+    {
+      "_id": { "$oid": "6650000000000000000000b2" },
+      "html": "<a href=\"**PORTAL**/activity/6650000000000000000000b2\">Invented hidden preprint</a>",
+      "print": "Invented hidden preprint (2025).",
+      "search": "invented hidden preprint",
+      "type": "publication",
+      "subtype": "preprint",
+      "year": 2025,
+      "month": 9,
+      "day": 9,
+      "icon": "<i class=\"ph ph-file\"></i>",
+      "affiliated": false
+    },
+    {
+      "_id": { "$oid": "6650000000000000000000b3" },
+      "html": "<a href=\"**PORTAL**/activity/6650000000000000000000b3\">Invented workshop</a>",
+      "print": "Invented workshop (2025).",
+      "search": "invented workshop",
+      "type": "event",
+      "subtype": "workshop",
+      "year": 2025,
+      "month": 4,
+      "day": 2,
+      "icon": "<i class=\"ph ph-calendar\"></i>",
+      "affiliated": true
+    }
+  ]
+}
