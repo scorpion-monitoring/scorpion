@@ -16,15 +16,12 @@
 // current OSIRIS release answers), one with both `id` and `_id` (the `id` wins), one with neither (a bad id); a publication with
 // a DOI, one without, one whose DOI is a doi.org link in upper case, one shared by two infrastructures, one listed but hidden
 // from the detail (body `status: 404`), and activities that are no publication (a lecture, a workshop).
+import { readFileSync } from 'node:fs';
 import type { OsirisFixture } from '../../osiris.ts';
 import aligner from './activities-aligner.json' with { type: 'json' };
 import browser from './activities-browser.json' with { type: 'json' };
 import details from './details.json' with { type: 'json' };
 import infrastructures from './infrastructures.json' with { type: 'json' };
-import realCats from './real/activities-cats.json' with { type: 'json' };
-import realEmpty from './real/activities-empty.json' with { type: 'json' };
-import realDetails from './real/details.json' with { type: 'json' };
-import realInfrastructures from './real/infrastructures.json' with { type: 'json' };
 
 /** The infrastructure ids of the snapshot: the SRP ids of two invented services, and one no service carries. */
 export const OSIRIS_FIXTURE_IDS = {
@@ -48,8 +45,16 @@ export const OSIRIS_REAL_IDS = {
   aceseq: '8b0024a4-a0b0-4054-a324-5a9787eadede',
 } as const;
 
+// Read at run time, not imported: an imported JSON file becomes a literal type in every TypeScript program that reaches it
+// (the type check and the typed lint), and these answers are large.
+const real = (file: string): unknown =>
+  JSON.parse(readFileSync(new URL(`./real/${file}`, import.meta.url), 'utf8'));
+
 export const OSIRIS_REAL_SNAPSHOT: OsirisFixture = {
-  infrastructures: realInfrastructures,
-  activities: { [OSIRIS_REAL_IDS.cats]: realCats, [OSIRIS_REAL_IDS.aceseq]: realEmpty },
-  details: realDetails,
+  infrastructures: real('infrastructures.json'),
+  activities: {
+    [OSIRIS_REAL_IDS.cats]: real('activities-cats.json'),
+    [OSIRIS_REAL_IDS.aceseq]: real('activities-empty.json'),
+  },
+  details: real('details.json') as Record<string, unknown>,
 };
