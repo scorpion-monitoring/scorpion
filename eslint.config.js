@@ -135,6 +135,7 @@ export default defineConfig(
             'modules/core-settings/test/harness.ts',
             'modules/bibliometrics/test/harness.ts',
             'modules/denbi-srp/test/harness.ts',
+            'modules/osiris/test/harness.ts',
           ],
         },
       ],
