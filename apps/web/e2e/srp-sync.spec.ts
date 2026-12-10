@@ -56,11 +56,9 @@ test.describe('journey: SRP mappings and the sync', () => {
     expect(rows.status, JSON.stringify(rows.body)).toBe(200);
 
     // What a created service gets: a stage and a contact type (empty, every create would fail).
-    const settings = await api.send('GET', '/settings/denbi.srp');
-    const { version, values } = settings.body as {
-      version: number;
-      values: Record<string, unknown>;
-    };
+    const { version, values } = await api.get<{ version: number; values: Record<string, unknown> }>(
+      '/settings/denbi.srp',
+    );
     expect(values.baseUrl, 'the stack never asks the real SRP').toBe('https://srp.invalid');
     const saved = await api.send('PUT', '/settings/denbi.srp', {
       version,
