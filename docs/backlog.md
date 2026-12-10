@@ -1428,3 +1428,16 @@ What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 t
   nested elements (`<g>`, `<script>`, any tag), and it grows faster than the input; an icon upload may be up to 2 MB.
   Measured 2026-12-09 before and after the SVG styling change, the same. Cap the nesting depth (or the element count) before
   the purifier runs, with a test in the style of the linear-time tests in `packages/sanitize/src/svg.test.ts`.
+
+## Service identifiers follow-ups (M16c sprint 1, docs/osiris-publications-plan.md)
+
+What sprint 1 of M16c (identifiers of a service, the SRP id) found outside its scope. The plan's own out-of-scope list (§13: a
+`biotools` scheme, editable identifiers in the form, identifiers in public v1 and as Schema.org `identifier`) is not repeated here.
+
+- **A link for the SRP id.** The scheme `denbi` has no `url`: the SRP's API has no public page per submission. If the SRP gets
+  one (or a public read of a submission), set the template in `denbi-srp/service/identifier.ts`.
+- **The SRP id when a service is deleted.** The identifier cascades with the service; the SRP link then reports `link-broken`
+  (see "SRP matching: a link whose service is deleted" above). Nothing to do until registry.services deletes services.
+- **An identifier route for editable schemes.** `setIdentifier` needs `…service.manage` and no route calls it. The first editable
+  scheme (bio.tools) needs a route that refuses a scheme with `editable: false` and allows the provider's members, and a field of the
+  service form; the permission split (members may set an editable identifier) wants an ADR-0036 note.

@@ -1,6 +1,6 @@
 # Implementation plan: publications of services from OSIRIS
 
-Status: **planned, 2026-12-10** (D1 to D5 decided). Milestone **M16c**, released as `0.22.0` (D1). Scope comes from a
+Status: **sprint 1 built, 2026-12-10** (D1 to D5 decided). Milestone **M16c**, released as `0.22.0` (D1). Scope comes from a
 brainstorm with the maintainer on 2026-12-10; the decisions taken there are listed in §2 and are not open again.
 
 Size M: **four sprints, one pull request each**. It adds **one module** (`modules/osiris`, package `@scorpion/osiris`, id
@@ -26,6 +26,30 @@ The first day of sprint 1 checks each row again on `dev` and writes what it find
 | Adapters                           | `packages/integrations/src/http.ts` holds the body cap and `Retry-After` helpers that `srp.ts` uses; Zod is a dependency of the package.                                                                                                                                                                                                                                                                                                                                                                 |
 | Branding guard                     | `no-hardcoded-branding.test.ts` forbids "de.NBI" in code strings of modules. A scheme's label cannot say it (§4).                                                                                                                                                                                                                                                                                                                                                                                        |
 | Job pages                          | The admin job page lists runs; there is no "run now" button. Commands run a job at once.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+**Re-checked on 2026-12-10 on `feature/m16c-service-identifiers` at `f2cd1b7` (`dev` at `74aab27` plus this plan).** Every row
+holds. What was found differently or in addition:
+
+- **A writer of `ServicesPublic` can join the caller's transaction.** `ctx.db.tx()` nests through the kernel's AsyncLocalStorage:
+  inside another `tx()` it opens a savepoint of it (`packages/kernel/src/db.ts`). A writer sees the caller's writes, and commits or
+  rolls back with the caller, when it does its reads through its own `tx` and not through `db`. The SRP plan's "registry.services
+  reads the service outside the caller's transaction" is about `update`, `setIcon` and `serviceKpis.set`, which read through `db`.
+  `setIdentifier` reads through its `tx`, so §5's move holds as written (`null` on the old holder, then the value on the new one, in
+  the caller's transaction); no `move` option was needed (ADR-0061 decision 5).
+- **The form of an SRP id.** The adapter's schema takes any string of 1 to 64 characters or a non-negative integer
+  (`srpSubmissionSchema.id`), and the matching routes `^[A-Za-z0-9._:-]{1,64}$`. Every submission id of the fixtures and all 146
+  ids of the dev instance's copy (`docs/srp-settings/service-srp-ids.tsv`, not committed) are lower-case UUIDs. The scheme's pattern is
+  a UUID in either case; a record with another id keeps its link and its writes and is reported (`identifier-failed`).
+- **The response that carries a service** to the service page and the edit form is `serviceSchema` in
+  `modules/registry-services/routes.ts`, written field by field by `serviceOut` (`GET /services/by-slug/{slug}`, which the page
+  loads, `GET /services/{id}`, and the writers `POST`, `PATCH`, the icon and the publication routes). `identifiers` was added to the
+  schema, to `serviceOut` and to `ServiceView` (additive).
+- **The audit sink hides a payload key named `value`** (core.audit's redaction list), so the identifier's audit payload says
+  `identifier`.
+- **The sync skips an unchanged record** (same `updated_at` and hash): the identifier step runs outside that skip, else the first run
+  after the upgrade would set nothing on records that did not change.
+- **The SRP e2e journey tagged SRP ids as `<tag>-<uuid>`**, which the pattern refuses; the second-node sync now puts a hash of the
+  tag into the UUID's first group.
 
 ### In the OSIRIS Portfolio API ([docs](https://wiki.osiris-app.de/api/portfolio/))
 
@@ -184,6 +208,35 @@ approved record gets the id, a terminated one loses it, an undone link loses it,
 nothing.
 
 **Done when:** a sync on the test instance sets `denbi` on every linked, approved service, and the service page shows it.
+
+**As built (2026-12-10), where it differs from the items above:**
+
+- **"Done when" over the stub.** No test instance with the real SRP was at hand. `denbi-srp/service/sync.test.ts` proves it with the
+  stubbed SRP: the sprint's done-when test of SRP sprint 3 now also checks that the created and the updated service get their SRP id and
+  the terminated and held ones do not, and that the second run writes no identifier and no audit entry; "is set by the first run after
+  the upgrade" removes the identifiers of a synced instance and shows the next run setting them on unchanged records. The e2e journey
+  `apps/web/e2e/srp-sync.spec.ts` sees "SRP id" with the value on the created service's page under `/` and `/a/b`. The run on the
+  test instance is still to do.
+- **The move** is the caller's transaction (§1 above): `setIdentifier` has no `move` option. Its rollback is tested in
+  registry.services (a failing second half, and a caller that fails after both) and in denbi.srp (a refused insert rolls the decision
+  back with it).
+- **`setIdentifier` answers `{ changed }`**; the value the service holds already writes nothing and no audit entry. The audit actions
+  are `registry.services.identifier.set` and `.removed`, subject the service, payload `{ scheme, identifier, previous }`. 422s name
+  `scheme` or `value`; an id that is no UUID is 422, an unknown service 404. A value is at most 200 characters.
+- **The registry entry** is `{ id, label, pattern, url?, editable }` as §5 says: `label` is one string, not the `labels` of the other
+  registries; `pattern` must be an anchored `RegExp` without the flags `g` and `y`; `url` an https template with one `{value}`, the value
+  URL-encoded. A scheme contributed twice stops the start. The service view shows only identifiers of contributed schemes, and the
+  trusted reads answer nothing for another.
+- **Decisions on the matching page.** §5 names undo and a move; "ignore" and "new" after a link also take the record's service away,
+  so they remove the id too. A first link sets nothing: the next sync does, knowing the status. The decision's identifier writes are
+  done as the deciding admin (Admin holds `…service.manage`), so the audit names a person.
+- **`terminate`** removes the id from whichever service holds it. A sync that finds the id on another service than the linked one
+  moves it.
+- **Counting.** `identifiersSet` and `identifiersRemoved` in the run's summary, `identifiers: { set, removed }` in the sync's report,
+  the job's result and the command's output. The event `denbi.srp.run.finished@1` is unchanged. New problem kind `identifier-failed`
+  ("SRP id not set or removed").
+- **The scheme `denbi`** has no link: the SRP has no public page per record (backlog). `denbi.srp`'s `public.ts` exports nothing new:
+  the OSIRIS module reads the scheme through registry.services and its own setting.
 
 ## 8. Sprint 2: the module, the adapter and the dry run
 
