@@ -114,12 +114,14 @@ export default defineConfig(
           // Written by `scorpion profile:generate`; the only file that imports module manifests.
           // The test helpers that start a kernel (and the HTTP app) over core.identity do the same
           // composition for a test, with injected settings and the real core.authz it depends on.
-          // `run-reminder.ts` is the browser tests' second node: the generated profile with kpi.ingestion's clock injected.
+          // `run-reminder.ts` and `run-srp-sync.ts` are the browser tests' second nodes: the generated profile with kpi.ingestion's
+          // clock, or denbi.srp's stubbed SRP adapter, injected.
           manifestImporters: [
             'apps/server/src/generated/profile.ts',
             'apps/web/src/generated/ui.ts',
             'apps/server/src/testing/identity-app.ts',
             'apps/server/src/testing/run-reminder.ts',
+            'apps/server/src/testing/run-srp-sync.ts',
             'modules/core-audit/test/harness.ts',
             'modules/core-blob/test/harness.ts',
             'modules/core-identity/test/harness.ts',

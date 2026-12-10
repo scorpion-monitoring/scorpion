@@ -104,3 +104,52 @@ export function runReminder(basePath: string, now: Date): Record<string, unknown
     throw new Error(`run-reminder failed:\n${result.stdout}\n${result.stderr}`);
   return JSON.parse(result.stdout.trim().split('\n').at(-1)!) as Record<string, unknown>;
 }
+
+const cliEnv = (stack: StackInfo) => ({
+  ...process.env,
+  DATABASE_URL: stack.databaseUrl,
+  PROFILE: 'full',
+  BASE_PATH: stack.basePath,
+  ORIGIN: stack.origin,
+  SECRETS_KEY: stack.secretsKey,
+  LOG_LEVEL: 'warn',
+});
+
+/**
+ * Stores a dummy SRP key on the stack, as an operator does with `scorpion set-secret denbi.srp.api-key` (the value from standard
+ * input). The stack's SRP address never resolves (`https://srp.invalid`, see stack.ts), so the key opens nothing real.
+ */
+export function storeSrpKey(basePath: string): void {
+  const stack = stackFor(basePath);
+  const result = spawnSync('node', ['apps/server/src/cli.ts', 'set-secret', 'denbi.srp.api-key'], {
+    cwd: resolve(import.meta.dirname, '../../../..'),
+    env: cliEnv(stack),
+    input: 'e2e-dummy-srp-key-not-real\n',
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  if (result.status !== 0)
+    throw new Error(`set-secret failed:\n${result.stdout}\n${result.stderr}`);
+}
+
+/**
+ * Runs the SRP sync once as a second node of the stack, over the fixture snapshot made the journey's own by `tag` (ids, names and
+ * labels) and `categoryBase` (added to every category id). Returns its report: counts and the problem kinds.
+ */
+export function runSrpSync(
+  basePath: string,
+  tag: string,
+  categoryBase: number,
+): Record<string, unknown> {
+  const stack = stackFor(basePath);
+  const result = spawnSync('node', ['apps/server/src/testing/run-srp-sync.ts'], {
+    cwd: resolve(import.meta.dirname, '../../../..'),
+    env: { ...cliEnv(stack), SRP_E2E_TAG: tag, SRP_E2E_CATEGORY_BASE: String(categoryBase) },
+    encoding: 'utf8',
+    // A hung second node fails the journey, not the whole run.
+    timeout: 120_000,
+  });
+  if (result.status !== 0)
+    throw new Error(`run-srp-sync failed:\n${result.stdout}\n${result.stderr}`);
+  return JSON.parse(result.stdout.trim().split('\n').at(-1)!) as Record<string, unknown>;
+}

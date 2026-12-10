@@ -125,6 +125,13 @@ export async function startStack(spec: StackSpec, database: StartedPostgres): Pr
         }),
       ],
     );
+    // The SRP sync must never reach the real SRP. Its key is stored only by the journey that needs it (srp-sync.spec.ts), and
+    // that journey runs the sync as a second node over the fixture snapshot; this address, which never resolves (RFC 2606), is
+    // what the stack's own daily job would ask once a key is stored.
+    await client.query(
+      `insert into settings_setting (module_id, value, version) values ('denbi.srp', $1, 1)`,
+      [JSON.stringify({ baseUrl: 'https://srp.invalid' })],
+    );
   } finally {
     await client.end();
   }
