@@ -24,9 +24,9 @@
     "@scorpion/registry-organisations": "workspace:*",
     "@scorpion/registry-services": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "fflate": "0.8.3",
-    "read-excel-file": "9.3.20",
-    "write-excel-file": "4.1.1",
+    "fflate": "0.8.4",
+    "read-excel-file": "9.3.25",
+    "write-excel-file": "4.1.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
