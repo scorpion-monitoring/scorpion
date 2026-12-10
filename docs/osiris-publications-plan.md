@@ -1,0 +1,291 @@
+# Implementation plan: publications of services from OSIRIS
+
+Status: **planned, 2026-12-10** (D1 to D5 decided). Milestone **M16c**, released as `0.22.0` (D1). Scope comes from a
+brainstorm with the maintainer on 2026-12-10; the decisions taken there are listed in §2 and are not open again.
+
+Size M: **four sprints, one pull request each**. It adds **one module** (`modules/osiris`, package `@scorpion/osiris`, id
+`osiris` (D3), `denbi` and `full` profiles, table prefix `osiris_`), **one concept in `registry.services`** (external
+identifiers of a service, with a registry of identifier schemes), **one adapter** in `packages/integrations` (the OSIRIS
+Portfolio API), **no runtime dependency**, **no public v1 route**, and **two ADRs** (ADR-0061 the service identifiers,
+ADR-0062 the import).
+
+## 1. What was found (checked 2026-12-10 on `dev` at `ffee7eb` and in the OSIRIS docs)
+
+The first day of sprint 1 checks each row again on `dev` and writes what it finds different under this table.
+
+### In the source
+
+| Topic                              | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where publications live            | `bibliometrics`: `biblio_publication` holds `(service_id, doi)` unique, `added_by`, `issued`. **No column says where a row came from.** `PublicationsService.add(actor, serviceId, rawDoi)` checks the scoped `bibliometrics.publication.write`, answers 409 with the existing publication's id for a DOI the service lists already, and looks the DOI up at doi.org after its transaction (only while `enabled` is on). `remove(actor, serviceId, publicationId)` removes by id, scoped to the service. |
+| `bibliometrics` in `denbi`         | **Not there.** ADR-0058: "de.NBI does not want the publications and citations of `bibliometrics` in its deployment yet"; `profiles/profiles.test.ts` holds `denbi` to "`full` without `bibliometrics`". This milestone needs it (decision D2).                                                                                                                                                                                                                                                           |
+| Citations                          | Sent to a source only for a service whose provider opted in (ADR-0056, amended). Imported publications follow the same rule; the import adds no opt-in of its own (§2).                                                                                                                                                                                                                                                                                                                                  |
+| Which service an infrastructure is | `denbi_srp_link` maps `srp_id` to `service_id` (unique both ways). `denbi.srp`'s `public.ts` exports a permission, a secret name and an event; **no read of a link**.                                                                                                                                                                                                                                                                                                                                    |
+| Identifiers of a service           | **None.** `registry.services` has no table or field for an id in another system.                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Writing without a user             | No system actor. `denbi.srp` writes as the account `srp-sync` with Admin (ADR-0060, its plan's D2).                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Adapters                           | `packages/integrations/src/http.ts` holds the body cap and `Retry-After` helpers that `srp.ts` uses; Zod is a dependency of the package.                                                                                                                                                                                                                                                                                                                                                                 |
+| Branding guard                     | `no-hardcoded-branding.test.ts` forbids "de.NBI" in code strings of modules. A scheme's label cannot say it (§4).                                                                                                                                                                                                                                                                                                                                                                                        |
+| Job pages                          | The admin job page lists runs; there is no "run now" button. Commands run a job at once.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+### In the OSIRIS Portfolio API ([docs](https://wiki.osiris-app.de/api/portfolio/))
+
+| Topic                            | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Instance                         | One OSIRIS instance for the whole installation (decided). The docs name no host: `baseUrl` is a setting. Paths start with `/portfolio/`.                                                                                                                                                                                                                                                                                                                                                         |
+| Key                              | Header `X-API-Key` or query `apikey`. **An instance without a Portfolio key configured accepts every request,** so a wrong key is not an error. The adapter sends the header, never the query (keeps the key out of URLs and logs).                                                                                                                                                                                                                                                              |
+| Envelope                         | `{ status, count, data }`, `msg` on errors. **`status` is in the body: a missing record can be HTTP 200 with `status: 404`.** Lists page with `limit` and `offset`; `count` is the total before paging.                                                                                                                                                                                                                                                                                          |
+| Infrastructures                  | `GET /portfolio/infrastructures`: public ones, `id` is the stored infrastructure id (not the Mongo id).                                                                                                                                                                                                                                                                                                                                                                                          |
+| Activities of one infrastructure | `GET /portfolio/infrastructure/{id}/activities` (singular `infrastructure`): every non-hidden activity whose `infrastructures` holds the id, **all types mixed** (publications, lectures, events…), newest first. Fields: `_id`, `type`, `subtype`, `year`, `month`, `day`, `affiliated`, rendered `html`/`print`/`search`. **No DOI, title or authors. No `id` today: only `_id.$oid`** (a known OSIRIS bug, fixed in a future release). No error for an unknown infrastructure: an empty list. |
+| Activity detail                  | `GET /portfolio/activity/{id}` (singular), `{id}` the 24-character hex ObjectID. Has `id`, `type`, `subtype`, `year`, `month`, `doi`, `pubmed`, `title`, `authors`, `affiliated`, … `404` (`Activity not found`) for a hidden activity or a subtype not enabled for the portfolio.                                                                                                                                                                                                               |
+| Limits                           | No rate limit and no version scheme documented.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+## 2. Decided in the brainstorm (2026-12-10)
+
+1. **One OSIRIS instance**, configured once (base URL setting, key in the secrets store).
+2. **An OSIRIS infrastructure is one service (1:1)**, and its id is the service's id in the SRP. Only services approved in the
+   SRP count. An infrastructure that no service carries is ignored, without a problem line.
+3. **The id lives on the service, not in either module (option C):** `registry.services` stores external identifiers per
+   scheme. `denbi.srp` writes the scheme `denbi`; `osiris` reads it. Neither module imports the other. bio.tools ids are the
+   expected second scheme.
+4. **OSIRIS owns what it imported (mirror):** a publication the import added is removed when OSIRIS stops listing it for
+   that infrastructure. A publication a person added is never removed, even when OSIRIS lists the same DOI too.
+5. **The id fallback:** read `id`, fall back to `_id.$oid`, so the import works with the current OSIRIS release and the next
+   one. Count each use of the fallback so its removal can be planned.
+6. **Defaults agreed:** publications without a DOI are skipped and counted; `affiliated` is stored but not filtered on; no
+   per-provider opt-in for the import (the citation opt-in still applies).
+
+## 3. Before sprint 1
+
+- [x] D1 to D5 decided (§11, 2026-12-10).
+- [ ] The OSIRIS **base URL** and a **Portfolio API key**, with one `curl` of `/portfolio/infrastructures` that answers `200`.
+- [ ] Five SRP ids of approved services looked up in OSIRIS by hand: each one is an infrastructure `id`. This tests the
+      assumption behind §2 item 2 before anything is built on it.
+- [ ] A **snapshot of real responses** for the fixtures: the infrastructure list, the activities of two infrastructures (one
+      with a publication without a DOI, one with a non-publication activity) and the details of their publications, with
+      the personal data removed (`authors[].name`, `orcid`). It goes under `packages/integrations/src/fixtures/osiris/`.
+
+## 4. Cross-sprint rules
+
+- `osiris` reads and writes only `osiris_*`. Publications change only through `bibliometrics`' public service; the
+  identifiers only through `registry.services`' public service. Both are declared in `package.json`.
+- **A failure always errs towards keeping.** A run removes a publication only when the infrastructure's activity list was
+  read completely and well-formed in this run (every page, body `status` 200, `count` reached). Anything else marks the
+  service as skipped in the report and removes nothing for it.
+- One service's import runs as one unit. One failing service never stops a run.
+- The key is the secret `osiris.api-key` (`pnpm scorpion set-secret osiris.api-key`). Never in a log line, a report, an
+  error message or an API response.
+- Tests use the stubbed adapter, never the network.
+- A new module in a profile trips repo-wide tests (the profile lists, defect-01, the authorization document with
+  `UPDATE_AUTHZ_DOC=1` and its ASVS note, the ESLint boundary exceptions). Sprint 2 handles them. Every sprint runs the
+  **full unit suite** before its pull request.
+- Each pull request: manifest and README in step, a changeset, `pnpm check`, the touched modules' tests, the full unit suite.
+
+## 5. The model
+
+### `registry.services` (sprint 1, ADR-0061)
+
+| Table                    | Holds                                                                                                                                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `svc_service_identifier` | `service_id` (foreign key to `svc_service`, cascade), `scheme`, `value`, `set_at`, `set_by`. Primary key `(service_id, scheme)`: one value per scheme per service. **Unique `(scheme, value)`**: one service per id, which also enforces the 1:1 of §2 item 2. |
+
+**Registry `service.identifierScheme`** (rule 7): `{ id, label, pattern, url?, editable }`. `id` matches
+`^[a-z][a-z0-9-]{0,31}$`; `pattern` checks a value; `url` is a template (`https://bio.tools/{value}`) for a link on the
+service page; `editable: false` means only trusted code writes it and the service form shows it read-only. A value for a
+scheme that no module contributes is a 422.
+
+**Service methods** (`ServicesPublic`): `setIdentifier(actor, serviceId, scheme, value | null)`, which needs
+`registry.services.service.manage` (Admin) and writes an audit entry; `listIdentifiersAsSystem(scheme)` returning
+`{ serviceId, value }[]`; `findByIdentifierAsSystem(scheme, value)`. Setting a value that another service holds is a 409,
+unless the call moves it in one transaction (`setIdentifier` on the new service after `null` on the old, inside the
+caller's `tx`).
+
+### `denbi.srp` (sprint 1)
+
+Contributes the scheme `denbi` (label "SRP id", because of the branding guard; `editable: false`; pattern the SRP id's form,
+checked against the fixtures). The sync **owns the scheme's whole lifecycle**:
+
+- set when a record is linked (or created) and its status action is `update`;
+- removed when the status action is `terminate`, when the link is undone, or when the link moves to another service (moved
+  in the same transaction);
+- kept for `hold` and `report`.
+
+The first sync after the release sets it on every linked, approved service (the writes are idempotent; the run's report
+counts them).
+
+### `osiris` (sprints 2 and 3)
+
+| Table                 | Holds                                                                                                                                                                                                                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `osiris_activity`     | One row per OSIRIS publication whose detail was read: `activity_id` (primary key, 24 hex), `doi` (normalised, nullable), `pubmed`, `title`, `subtype`, `year`, `month`, `affiliated`, `fetched_at`, `state` (`ok`, `no-doi`, `not-found`, `failed`). A cache: the detail of a known `ok` activity is never read again. |
+| `osiris_import`       | `(service_id, activity_id)` primary key, `publication_id` (nullable), `owned` (the import added the publication), `first_seen_run`, `last_seen_run`. Only `owned` rows are ever removed.                                                                                                                               |
+| `osiris_run`          | `id`, `started_at`, `finished_at`, `mode` (`dry` or `import`), `error`, counts and `summary` (services visited, found, skipped; activities, publications, without DOI; added, removed, held; **`idFallbacks`**).                                                                                                       |
+| `osiris_problem`      | `run_id` (cascade), `service_id`, `infrastructure_id`, `activity_id`, `kind`, `detail`. Runs older than `runRetentionDays` are deleted.                                                                                                                                                                                |
+| `osiris_held_removal` | Removals the circuit breaker held: `run_id`, `service_id`, `publication_id`, `activity_id`, `decided_at`, `decided_by`.                                                                                                                                                                                                |
+
+`service_id` columns are plain `uuid`s checked through `registry.services`, never foreign keys into `svc_*`.
+
+**Settings** (`core.settings`): `baseUrl`, `identifierScheme` (default `denbi`; D3), `holdShare` (default `0.5`) and
+`holdMinimum` (default `2`): a run holds a service's removals when they are more than `holdMinimum` **and** more than
+`holdShare` of the service's owned imports; `refetchAfterDays` (default `30`, the age after which a `no-doi`, `not-found`
+or `failed` activity is read again: OSIRIS may gain the DOI later); `runRetentionDays` (default `90`).
+
+**Permissions:** `osiris.admin` (run report, the held removals). Admin only.
+
+**Events:** `osiris.run.finished` (counts, no personal data).
+
+**Job:** `osiris.import`, weekly (Mondays 02:00 UTC, before the monthly citation refresh of days 1 to 7 at 04:00), retry 3
+with backoff, timeout 60 min. Commands `osiris-dry-run`, `osiris-import` and `osiris-account`.
+
+### One service in one run
+
+1. Read every page of `/portfolio/infrastructure/{value}/activities`. Incomplete or malformed: skip the service (§4).
+2. For each row: its id is `id`, else `_id.$oid` (count `idFallbacks`); neither, or not 24 hex: a problem line `bad-id`, and
+   the row is treated as unseen **and** the service's removals are skipped (an unreadable row may be one that is still there).
+   Keep rows with `type === "publication"`.
+3. For an activity with no `ok` cache row (or one older than `refetchAfterDays`): read `/portfolio/activity/{id}`, normalise
+   the DOI (`normaliseDoi`), store the cache row.
+4. For each `ok` activity with no import row: `bibliometrics.add` as `osiris-sync`. 201: import row with `owned: true`. 409
+   (the service lists the DOI already, a person's or another activity's): import row with `owned: false` and the existing
+   publication's id. Nothing that a 409 points to is ever owned, so nothing a person added is ever removed (§2 item 4).
+5. **Removals:** owned import rows whose activity is no longer listed, is no longer a publication, or whose DOI changed. Over
+   the hold limit: store them as held and report. Otherwise `bibliometrics.remove` by id, then delete the import row.
+6. Mark the rows seen in this run (`last_seen_run`).
+
+A service whose `denbi` id was removed (terminated, unlinked) is not visited. Its imports stay frozen as they are, and its
+publications stay.
+
+## 6. Sprint overview
+
+| Sprint | Branch                             | Delivers                                                                                                          | Ends with                                                                  |
+| ------ | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 1      | `feature/m16c-service-identifiers` | Identifiers in `registry.services` (table, registry, methods, service page), ADR-0061; `denbi.srp` writes `denbi` | A sync on the test instance sets `denbi` on every linked, approved service |
+| 2      | `feature/m16c-osiris-dry-run`      | Adapter, module skeleton, `osiris-sync` account, the dry run, `bibliometrics` in `denbi` (D2)                     | A dry run against the real OSIRIS and its numbers in this plan             |
+| 3      | `feature/m16c-osiris-import`       | The import job with the mirror, the guards and the held removals                                                  | Two runs in a row; the second writes nothing                               |
+| 4      | `feature/m16c-osiris-report`       | Run report pages, "from OSIRIS" on the publications list, e2e journey, ADR-0062, release                          | The release                                                                |
+
+Sprint 2 needs nothing of sprint 1 except the scheme's value, so they can run side by side; sprint 3 needs both.
+
+## 7. Sprint 1: identifiers of a service
+
+**Work items**
+
+1. ADR-0061: external identifiers as a `registry.services` concept, the scheme registry, who writes a scheme, why not a
+   vocabulary (a scheme has behaviour: pattern, URL, editability).
+2. Migration for `svc_service_identifier`; the registry `service.identifierScheme`; `setIdentifier`,
+   `listIdentifiersAsSystem` and `findByIdentifierAsSystem` (§5).
+3. Service page: the identifiers, each linked through its scheme's `url` when it has one. The service form shows the
+   `editable: false` ones read-only (no editable scheme exists yet).
+4. `denbi.srp`: contributes the scheme `denbi`; the sync and the link routes set, move and remove it as §5 says; the run's
+   summary counts the identifiers set and removed. README of both modules.
+
+**Tests:** `setIdentifier` with a denied-permission case, the 409 for a value another service holds, the move in one
+transaction and its rollback, a 422 for an unknown scheme and for a value that fails the pattern; the SRP sync: a linked
+approved record gets the id, a terminated one loses it, an undone link loses it, a moved link moves it, a second run writes
+nothing.
+
+**Done when:** a sync on the test instance sets `denbi` on every linked, approved service, and the service page shows it.
+
+## 8. Sprint 2: the module, the adapter and the dry run
+
+**Work items**
+
+1. **Adapter** `packages/integrations/src/osiris.ts`: `listInfrastructures()`, `listActivities(infrastructureId)` (all pages
+   with `limit`/`offset` until `count`), `getActivity(id)`. Header `X-API-Key`; body `status` checked, not only the HTTP
+   status; timeout 10 s per request; capped retry on 429 and 5xx with `Retry-After`; a maximum body size; a Zod shape check
+   per row. **The id rule lives here only:** the row schema accepts `id` or `_id.$oid` and returns `{ id, idSource: 'id' |
+'oid' }`. A stub reading the fixtures.
+2. **Module skeleton** `modules/osiris`: manifest, `public.ts`, README, the migrations of `osiris_activity`, `osiris_run`,
+   `osiris_problem`. Added to `denbi` and `full`; `nfdi` leaves it out. `bibliometrics` added to `denbi` (D2), with
+   ADR-0058 amended and `profiles/profiles.test.ts` changed on purpose. The repo-wide guards (§4).
+3. **The account:** command `osiris-account` finds or creates `osiris-sync` as `srp-account` does (Admin, as ADR-0060's D2;
+   never gives a role to an account it found).
+4. **Command `osiris-dry-run`:** reads the services with an identifier of `identifierScheme`, reads the infrastructure list,
+   and for each service the activities and the details of new publications (filling the cache is allowed in a dry run; it
+   is not a write to any service). Stores a run with mode `dry` and its problems: `not-in-osiris` (a service whose id OSIRIS
+   does not list; a notice, not an error), `no-doi`, `bad-id`, `fetch-failed`. Prints the counts. Writes no publication.
+
+**Tests:** the adapter against the stub: both id shapes, a row with both (the `id` wins), a row with neither, paging, a 429,
+an HTML error page, HTTP 200 with body `status: 404`, a key that never appears in an error or a log line; the dry run against
+a Testcontainers database with the stub; the account command.
+
+**Done when:** the dry run has run against the real OSIRIS, and its counts are written under §1: services with an id, found
+in OSIRIS, activities, publications, with and without a DOI, affiliated, and `idFallbacks` (expected: every row, on the
+current OSIRIS release).
+
+## 9. Sprint 3: the import
+
+**Work items**
+
+1. Migrations for `osiris_import` and `osiris_held_removal`.
+2. **Job** `osiris.import` and command `osiris-import`, following §5 "One service in one run" as the `osiris-sync` account.
+   The account is checked before OSIRIS is read (missing, deactivated, without Admin: the run stops with that reason, as in
+   `denbi.srp`). Without the key: no request, no run row, one log line.
+3. **The guards:** removals only after a complete read (§4); the hold limit (`holdShare`, `holdMinimum`); a `bad-id` row
+   blocks the service's removals.
+4. **Held removals:** service method `releaseHeld(actor, runId, serviceId)` (needs `osiris.admin`) removes them through
+   `bibliometrics.remove` **as the admin who released them**, so the audit names a person; `dismissHeld` keeps the
+   publications and turns their import rows into `owned: false`.
+5. Event `osiris.run.finished`.
+
+**Tests:** the integration tests of §2 items 4 and 5: a new publication is added and owned; a DOI a person added earlier is not
+owned and survives when OSIRIS drops it; an owned one OSIRIS drops is removed; a changed DOI removes the old and adds the new; a
+non-publication activity is ignored; a publication without a DOI is counted and never added. The guards: a page that fails
+halfway, body `status: 404`, an empty list where there were five (held), one `bad-id` row: nothing is removed in each. A
+second run over the same stub writes nothing and emits only its own event. One failing service does not stop the others.
+`releaseHeld` with a denied-permission case and a rollback case. A person removes an owned publication by hand: the next run
+adds it again (D4).
+
+**Done when:** on the test instance, a run adds the publications OSIRIS lists for the services with an id, a second run
+writes nothing, and removing a test activity's infrastructure tag in OSIRIS removes its publication at the next run.
+
+## 10. Sprint 4: report, origin on the list, release
+
+**Work items**
+
+1. **Pages** through `ui.routes`: `/admin/osiris/runs` and `/admin/osiris/runs/:id` (counts, problems by kind, the held
+   removals with "Remove" and "Keep"). Routes `GET /osiris/runs`, `GET /osiris/runs/{runId}/problems`,
+   `POST /osiris/runs/{runId}/held/{serviceId}/release` and `.../dismiss`, all `osiris.admin`.
+2. **"From OSIRIS" on the publications list:** a registry of `bibliometrics`, `biblio.publicationOrigin`
+   (`(serviceId, publicationIds) → { publicationId, label, hint }[]`), that `osiris` contributes. The list shows the label
+   with the hint "Change this publication in OSIRIS; it comes back at the next import otherwise" (D4). `bibliometrics`
+   learns nothing about OSIRIS.
+3. **ADR-0062:** the import, the mirror and its guards, the id fallback, the account, `bibliometrics` in `denbi`
+   (amending ADR-0058). `implementation.md` entry; this plan marked as built.
+4. Playwright: an admin sees a run's report, releases a held removal, and a provider member sees "From OSIRIS" on a service's
+   publications; a plain user gets 403 on the report. Run as the SRP journey does: the import in a second node over the
+   fixtures, `baseUrl` `https://osiris.invalid` on the stack, under `/` and `/a/b`.
+5. Release (D1).
+
+**Tests:** the contract tests of the new routes; the registry contribution through the list route; loaders throw, never
+return errors.
+
+## 11. Decisions for the maintainer
+
+| #   | Question                                            | Recommendation                                                                                                                                                                                                                                                   |
+| --- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Milestone and version                               | M16c, released as `0.22.0`.                                                                                                                                                                                                                                      |
+| D2  | `bibliometrics` in the `denbi` profile              | Add it, which reverses ADR-0058's reason. With `enabled` off and every provider opted out (the default), de.NBI gets publications and the publications KPI only; no DOI goes to a citation source until a provider opts in.                                      |
+| D3  | Module id                                           | `osiris`, not `denbi.osiris`. With the infrastructure id read from a configurable identifier scheme, nothing in the module is specific to de.NBI, and an NFDI instance that runs OSIRIS could use it. This revises the SRP plan's D3 ("`denbi.` … OSIRIS next"). |
+| D4  | A person removes a publication that the import owns | It comes back at the next run: OSIRIS is the record (§2 item 4), and the list says so (sprint 4). The alternative, a per-service suppression list, is in §13 if this turns out to annoy providers.                                                               |
+| D5  | The account                                         | Its own account `osiris-sync` with Admin, as `srp-sync`, so the audit tells the two apart. The narrow role waits for the role registry (backlog).                                                                                                                |
+
+**Decided on 2026-12-10:** D1 to D5 as recommended. D2 amends ADR-0058 (in sprint 2, with the profile change); D3 revises
+the SRP plan's D3.
+
+## 12. Risks
+
+| Risk                                                                                   | Effect                                                          | Mitigation                                                                                                           |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| An OSIRIS infrastructure id is not the SRP id for some services                        | Those services get nothing, or (worse) another service's papers | The check in §3; the dry run's `not-in-osiris` count; unique `(scheme, value)` keeps one id on one service.          |
+| OSIRIS answers "nothing" when something went wrong (no key enforced, body-only errors) | Every imported publication removed                              | §4's complete-read rule, the body `status` check, the hold limit, `bad-id` blocking removals.                        |
+| The next OSIRIS release changes more than the id                                       | Rows fail the shape check                                       | Per-row check, reported; the run goes on. Fixtures from real responses.                                              |
+| The first run adds hundreds of publications, each with a doi.org lookup                | A slow first run                                                | One lookup per DOI is cached across services; the job's timeout is 60 min; the dry run in sprint 2 gives the number. |
+| Providers remove imported papers by hand and see them come back                        | Confusion, support requests                                     | The "From OSIRIS" hint; D4's alternative is ready.                                                                   |
+
+## 13. Out of scope (goes to `docs/backlog.md`)
+
+Removing the `_id.$oid` fallback once `idFallbacks` is 0 for a month after the OSIRIS release that fixes the id;
+PubMed-only publications (a DOI through NCBI's ID converter); a suppression list for removed imports (D4's alternative);
+the scheme `biotools` and editable identifiers in the service form; identifiers in public API v1 (additive) and as Schema.org
+`identifier`; filtering by `affiliated`; sending KPIs or metrics to OSIRIS; other OSIRIS activity types (lectures,
+software, events) as KPIs.
