@@ -1,7 +1,7 @@
 // The writes of the module's own tables that the dry run and the import share: the activity cache, and the run with its
 // problems, its held removals and its event.
 import { ids, type ModuleContext } from '@scorpion/kernel';
-import { inArray, lt } from 'drizzle-orm';
+import { and, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { activity, heldRemoval, problem, run } from '../db/schema.ts';
 import { RUN_FINISHED_EVENT, type RunFinished } from './events.ts';
 import type { ActivityState, ProblemLine, RunMode } from './kinds.ts';
@@ -78,6 +78,12 @@ export interface StoredRun {
   problems: readonly ProblemLine[];
   /** The removals the hold limit kept back (an import only). */
   held?: readonly HeldLine[];
+  /**
+   * Services whose removals this run decided afresh (an import that read the service completely and was not stopped): their
+   * undecided held removals of earlier runs are moot and are deleted, so only the newest undecided set of a service waits for an
+   * admin. Decided sets stay.
+   */
+  superseded?: readonly string[];
   summary: object;
 }
 
@@ -89,8 +95,8 @@ export interface HeldLine {
 }
 
 /**
- * Stores the run, its problems and its held removals, deletes the runs older than the retention, and emits
- * `osiris.run.finished`, in one transaction.
+ * Stores the run, its problems and its held removals, deletes the runs older than the retention and the undecided held removals
+ * this run superseded, and emits `osiris.run.finished`, in one transaction.
  */
 export async function storeRun(ctx: Pick<ModuleContext, 'db' | 'events'>, input: StoredRun) {
   const retention = new Date(input.finishedAt.getTime() - input.retentionDays * 86_400_000);
@@ -115,6 +121,17 @@ export async function storeRun(ctx: Pick<ModuleContext, 'db' | 'events'>, input:
           detail: line.detail.slice(0, 2000),
         })),
       );
+    const superseded = [...new Set(input.superseded ?? [])];
+    for (let i = 0; i < superseded.length; i += 500)
+      await tx
+        .delete(heldRemoval)
+        .where(
+          and(
+            isNull(heldRemoval.decision),
+            inArray(heldRemoval.serviceId, superseded.slice(i, i + 500)),
+            ne(heldRemoval.runId, input.runId),
+          ),
+        );
     const held = input.held ?? [];
     for (let i = 0; i < held.length; i += 500)
       await tx

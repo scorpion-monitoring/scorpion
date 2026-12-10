@@ -6,17 +6,14 @@ import { Conflict, Forbidden, Invalid, NotFound, Unauthorized } from '@scorpion/
 import {
   createOsirisClient,
   createStubOsirisClient,
-  type DoiResolver,
   type OsirisClient,
   type OsirisFixture,
 } from '@scorpion/integrations';
 import {
   OSIRIS_FIXTURE,
-  OSIRIS_FIXTURE_IDS,
   OSIRIS_REAL_IDS,
   OSIRIS_REAL_SNAPSHOT,
 } from '@scorpion/integrations/fixtures/osiris';
-import type { Kernel } from '@scorpion/kernel';
 import {
   makeOrganisation,
   makePublication,
@@ -25,218 +22,35 @@ import {
   makeUser,
 } from '@scorpion/testing';
 import { describe, expect, it } from 'vitest';
-import { TEST_KEY, TEST_SCHEME, useOsiris, type OsirisStarted } from '../test/harness.ts';
+import { TEST_KEY, TEST_SCHEME, useOsiris } from '../test/harness.ts';
+import {
+  act,
+  ALIGNER,
+  anyId,
+  audit,
+  BROWSER,
+  countingResolver,
+  doiOf,
+  fixtureOf,
+  imports,
+  publications,
+  publicationsOf,
+  rows,
+  run,
+  start,
+} from '../test/world.ts';
 import { SYNC_USERNAME } from './account.ts';
 import { RUN_FINISHED_EVENT } from './events.ts';
 import type { ImportReport } from './import.ts';
 
 const osiris = useOsiris();
 
-const ALIGNER = OSIRIS_FIXTURE_IDS.aligner;
-const BROWSER = OSIRIS_FIXTURE_IDS.browser;
-
-/** An activity id (24 hex) from a number. */
-const act = (n: number) => `66500000000000000000${n.toString(16).padStart(4, '0')}`;
-const doiOf = (n: number, version = '') => `10.5555/imported.${n}${version}`;
-
-/** One activity of a list: a publication with a DOI (default), without one (`doi: null`), or another type. */
-interface Activity {
-  n: number;
-  type?: string;
-  doi?: string | null;
-}
-
-/** A fixture with the two infrastructures and these activities, every row with only `_id.$oid` as OSIRIS sends it. */
-function fixtureOf(lists: Partial<Record<string, Activity[] | object>>): OsirisFixture {
-  const activities: Record<string, unknown> = {};
-  const details: Record<string, unknown> = {};
-  for (const [infrastructure, value] of Object.entries(lists)) {
-    if (!Array.isArray(value)) {
-      activities[infrastructure] = value;
-      continue;
-    }
-    const list = value as Activity[];
-    activities[infrastructure] = {
-      status: 200,
-      count: list.length,
-      data: list.map((a) => ({
-        _id: { $oid: act(a.n) },
-        type: a.type ?? 'publication',
-        subtype: 'article',
-        year: 2026,
-        month: 1,
-        affiliated: true,
-      })),
-    };
-    for (const a of list)
-      details[act(a.n)] = {
-        status: 200,
-        data: {
-          id: act(a.n),
-          type: a.type ?? 'publication',
-          doi: a.doi === undefined ? doiOf(a.n) : a.doi,
-          title: `Invented publication ${a.n}`,
-        },
-      };
-  }
-  return {
-    infrastructures: {
-      status: 200,
-      count: 2,
-      data: [
-        { id: ALIGNER, name: 'Invented aligner' },
-        { id: BROWSER, name: 'Invented browser' },
-      ],
-    },
-    activities,
-    details,
-  };
-}
-
-const anyId = expect.any(String) as unknown as string;
-
-const publicationsOf = (n: number[]) => n.map((i) => ({ n: i }));
-
-const rows = async <T>(pool: Kernel['pool'], sql: string, params: unknown[] = []) =>
-  (await pool.query(sql, params)).rows as T[];
-
-/** A resolver that knows every DOI and counts its lookups (bibliometrics looks an added DOI up at doi.org). */
-function countingResolver() {
-  const calls: string[] = [];
-  const resolver: DoiResolver = {
-    resolve(doi) {
-      calls.push(doi);
-      return Promise.resolve({
-        status: 'ok',
-        metadata: {
-          title: `Title of ${doi}`,
-          authors: [],
-          issued: { date: '2026-01', precision: 'month' },
-          container: null,
-          type: 'journal-article',
-        },
-      });
-    },
-  };
-  return { resolver, calls };
-}
-
-interface Started {
-  s: OsirisStarted;
-  aligner: string;
-  browser: string;
-  /** An Admin who is a person (not the account). */
-  admin: { id: string; username: string };
-  /** A signed-in user without a role but `user`. */
-  plain: { id: string; username: string };
-  /** The account's user id. */
-  syncId: string;
-  /** Serves this fixture from the next run on. */
-  serve(fixture: OsirisFixture): void;
-  /** Uses this client from the next run on. */
-  use(client: OsirisClient): void;
-  readonly calls: ReturnType<typeof createStubOsirisClient>['calls'];
-  lookups: string[];
-}
-
-async function start(
-  fixture: OsirisFixture,
-  options: {
-    settings?: Record<string, unknown>;
-    clock?: () => Date;
-    account?: 'none' | 'ready';
-    key?: string | null;
-    baseUrl?: string;
-  } = {},
-): Promise<Started> {
-  let stub = createStubOsirisClient(fixture);
-  let client: OsirisClient = stub;
-  const counting = countingResolver();
-  let services: { aligner: string; browser: string } | undefined;
-  const s = await osiris.start({
-    client: () => client,
-    resolver: counting.resolver,
-    ...(options.clock ? { clock: options.clock } : {}),
-    ...(options.key !== undefined ? { key: options.key } : {}),
-    ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
-    prepare: async (pool) => {
-      const provider = await makeOrganisation(pool, { type: 'provider' });
-      const aligner = await makeService(pool, {
-        provider: provider.id,
-        identifiers: { [TEST_SCHEME]: ALIGNER },
-      });
-      const browser = await makeService(pool, {
-        provider: provider.id,
-        identifiers: { [TEST_SCHEME]: BROWSER },
-      });
-      services = { aligner: aligner.id, browser: browser.id };
-      return options.settings;
-    },
-  });
-  // The roles exist once the kernel has started.
-  const admin = await makeUser(s.pool);
-  await makeRoleAssignment(s.pool, admin, 'admin');
-  const plain = await makeUser(s.pool);
-  await makeRoleAssignment(s.pool, plain, 'user');
-  const account =
-    (options.account ?? 'ready') === 'ready' ? await s.account.ensureAccountAsSystem() : undefined;
-  return {
-    s,
-    ...services!,
-    admin,
-    plain,
-    syncId: account?.userId ?? '',
-    serve(next) {
-      stub = createStubOsirisClient(next);
-      client = stub;
-    },
-    use(next) {
-      client = next;
-    },
-    get calls() {
-      return stub.calls;
-    },
-    lookups: counting.calls,
-  };
-}
-
-/** Runs the import and insists that it ran. */
-async function run(w: Started) {
-  const report = await w.s.imports.importAsSystem();
-  if (report.status !== 'ok') throw new Error(`not ok: ${JSON.stringify(report)}`);
-  return report;
-}
-
-const publications = (w: Started, serviceId?: string) =>
-  rows<{ id: string; service_id: string; doi: string; added_by: string | null }>(
-    w.s.pool,
-    `select id, service_id, doi, added_by from biblio_publication ${serviceId ? 'where service_id = $1' : ''} order by service_id, doi`,
-    serviceId ? [serviceId] : [],
-  );
-
-const imports = (w: Started, serviceId: string) =>
-  rows<{
-    activity_id: string;
-    doi: string;
-    owned: boolean;
-    publication_id: string | null;
-    last_seen_run: string;
-  }>(
-    w.s.pool,
-    'select activity_id, doi, owned, publication_id, last_seen_run from osiris_import where service_id = $1 order by activity_id',
-    [serviceId],
-  );
-
-const audit = (w: Started, action: string) =>
-  rows<{ actor_user_id: string; subject_id: string }>(
-    w.s.pool,
-    'select user_id as actor_user_id, subject_id from audit_event where action = $1 order by id',
-    [action],
-  );
-
 describe('the mirror', () => {
   it('adds a new publication as the account and owns it; one doi.org lookup per DOI added', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1, 2]), [BROWSER]: [{ n: 1 }] }));
+    const w = await start(
+      osiris,
+      fixtureOf({ [ALIGNER]: publicationsOf([1, 2]), [BROWSER]: [{ n: 1 }] }),
+    );
     const report = await run(w);
 
     expect(report.summary).toMatchObject({ added: 3, linked: 0, removed: 0, held: 0 });
@@ -266,7 +80,7 @@ describe('the mirror', () => {
   });
 
   it('does not own a DOI a person added earlier, and keeps it when OSIRIS drops it', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1, 2]) }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1, 2]) }));
     const theirs = await makePublication(w.s.pool, {
       serviceId: w.aligner,
       doi: doiOf(1),
@@ -289,7 +103,7 @@ describe('the mirror', () => {
   });
 
   it('removes an owned publication OSIRIS drops, as the account', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1, 2, 3]) }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1, 2, 3]) }));
     await run(w);
     const dropped = (await publications(w, w.aligner)).find((p) => p.doi === doiOf(3))!;
     w.serve(fixtureOf({ [ALIGNER]: publicationsOf([1, 2]) }));
@@ -304,7 +118,7 @@ describe('the mirror', () => {
 
   it('removes the old DOI and adds the new one when OSIRIS changes it (read again after refetchAfterDays)', async () => {
     let now = new Date('2026-12-14T02:00:00Z');
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1, 2]) }), {
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1, 2]) }), {
       clock: () => now,
     });
     await run(w);
@@ -327,6 +141,7 @@ describe('the mirror', () => {
 
   it('ignores an activity that is no publication, and removes an owned one that stops being one', async () => {
     const w = await start(
+      osiris,
       fixtureOf({ [ALIGNER]: [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4, type: 'lecture' }] }),
     );
     const first = await run(w);
@@ -344,7 +159,7 @@ describe('the mirror', () => {
   });
 
   it('counts a publication without a DOI and never adds it', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: [{ n: 1 }, { n: 2, doi: null }] }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: [{ n: 1 }, { n: 2, doi: null }] }));
     const report = await run(w);
     expect(report.summary).toMatchObject({ publications: 2, withDoi: 1, withoutDoi: 1, added: 1 });
     expect(report.problems).toEqual([
@@ -355,7 +170,7 @@ describe('the mirror', () => {
   });
 
   it('adds a publication again that a person removed, owned (D4)', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1]) }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1]) }));
     await run(w);
     const [mine] = await publications(w, w.aligner);
     const biblio = w.s.kernel.services.get('bibliometrics') as {
@@ -374,7 +189,7 @@ describe('the mirror', () => {
   });
 
   it('keeps a publication two activities stand for while one of them is listed', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: [{ n: 1 }, { n: 2, doi: doiOf(1) }] }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: [{ n: 1 }, { n: 2, doi: doiOf(1) }] }));
     const first = await run(w);
     expect(first.summary).toMatchObject({ added: 1, linked: 1 });
     const [only] = await publications(w, w.aligner);
@@ -431,7 +246,7 @@ describe('the guards: nothing is removed', () => {
   const five = publicationsOf([1, 2, 3, 4, 5]);
 
   it('when a page fails halfway', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: five }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: five }));
     await run(w);
     const before = await publications(w);
     const importsBefore = await imports(w, w.aligner);
@@ -451,7 +266,7 @@ describe('the guards: nothing is removed', () => {
   });
 
   it('when the list answers body status 404', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: five }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: five }));
     await run(w);
     const before = await publications(w);
     w.serve(
@@ -468,7 +283,7 @@ describe('the guards: nothing is removed', () => {
   });
 
   it('when an empty list comes where there were five: the removals are held', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: five }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: five }));
     const first = await run(w);
     const before = await publications(w);
     w.serve(fixtureOf({ [ALIGNER]: [] }));
@@ -497,7 +312,7 @@ describe('the guards: nothing is removed', () => {
   });
 
   it('when one row has no readable id', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1, 2, 3]) }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1, 2, 3]) }));
     await run(w);
     const before = await publications(w);
     const fixture = fixtureOf({ [ALIGNER]: publicationsOf([1]) });
@@ -519,7 +334,7 @@ describe('the guards: nothing is removed', () => {
     [8, 5, true],
   ] as const)('at the hold limit: %i owned, %i dropped, held %s', async (owned, dropped, held) => {
     const all = Array.from({ length: owned }, (_, i) => i + 1);
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf(all) }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf(all) }));
     await run(w);
     w.serve(fixtureOf({ [ALIGNER]: publicationsOf(all.slice(dropped)) }));
     const report = await run(w);
@@ -530,7 +345,7 @@ describe('the guards: nothing is removed', () => {
   });
 
   it('takes holdShare and holdMinimum from the settings', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: five }), {
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: five }), {
       settings: { holdShare: 1, holdMinimum: 0 },
     });
     await run(w);
@@ -541,7 +356,7 @@ describe('the guards: nothing is removed', () => {
 
 describe('runs', () => {
   it('writes nothing at a second run over the same OSIRIS, and emits only its own event', async () => {
-    const w = await start(OSIRIS_FIXTURE);
+    const w = await start(osiris, OSIRIS_FIXTURE);
     await makePublication(w.s.pool, { serviceId: w.aligner, doi: '10.5555/added.by.a.person' });
     const first = await run(w);
     // a1 (both services), a4 and b1; a2 has no DOI, b2 is hidden, the rest are no publication or unreadable.
@@ -589,6 +404,7 @@ describe('runs', () => {
 
   it('goes on when one service fails: a list that fails, or a write that fails and is rolled back', async () => {
     const w = await start(
+      osiris,
       fixtureOf({ [ALIGNER]: { failed: 'timeout' }, [BROWSER]: publicationsOf([7]) }),
     );
     const report = await run(w);
@@ -623,7 +439,9 @@ describe('runs', () => {
   ] as const)(
     'stops before any request when the account is %s, and stores the run with the reason',
     async (state, reason) => {
-      const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1]) }), { account: 'none' });
+      const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1]) }), {
+        account: 'none',
+      });
       if (state !== 'missing') {
         const user = await makeUser(w.s.pool, {
           username: SYNC_USERNAME,
@@ -657,7 +475,7 @@ describe('runs', () => {
   ] as const)(
     'does nothing %s: no request, no run row, no event',
     async (_label, options, status) => {
-      const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1]) }), options);
+      const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1]) }), options);
       expect(await w.s.imports.importAsSystem()).toEqual({ status });
       expect(w.calls).toEqual({ infrastructures: 0, activities: [], details: [] });
       expect(await rows(w.s.pool, 'select * from osiris_run')).toEqual([]);
@@ -671,7 +489,7 @@ describe('runs', () => {
   );
 
   it('prints the counts with osiris-import, and never stores, reports, prints or logs the key', async () => {
-    const w = await start(OSIRIS_FIXTURE);
+    const w = await start(osiris, OSIRIS_FIXTURE);
     const report: ImportReport = await w.s.imports.importAsSystem();
     w.serve({
       ...OSIRIS_FIXTURE,
@@ -705,7 +523,7 @@ describe('runs', () => {
 
 describe('the job osiris.import', () => {
   it('logs one line and does nothing without the key: no request, no run row', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1]) }), { key: null });
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1]) }), { key: null });
     const { result, info } = await w.s.runJob('osiris.import');
     expect(result).toEqual({ ran: false });
     expect(info).toEqual([
@@ -716,7 +534,7 @@ describe('the job osiris.import', () => {
   });
 
   it('logs one line and does nothing without the address', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1]) }), { baseUrl: '' });
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1]) }), { baseUrl: '' });
     const { result, info } = await w.s.runJob('osiris.import');
     expect(result).toEqual({ ran: false });
     expect(info).toEqual(['osiris: no OSIRIS address is set, so the import did nothing']);
@@ -724,13 +542,15 @@ describe('the job osiris.import', () => {
   });
 
   it('imports and answers the counts', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1, 2]) }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1, 2]) }));
     const { result } = await w.s.runJob('osiris.import');
     expect(result).toMatchObject({ ran: true, added: 2, removed: 0, held: 0, idFallbacks: 2 });
   });
 
   it('fails, so pg-boss tries again, when the account cannot write', async () => {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1]) }), { account: 'none' });
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1]) }), {
+      account: 'none',
+    });
     await expect(w.s.runJob('osiris.import')).rejects.toThrow(/no-account/);
   });
 });
@@ -738,7 +558,7 @@ describe('the job osiris.import', () => {
 describe('the held removals', () => {
   /** Five imported, then an empty list: five held removals of the aligner in the second run. */
   async function heldWorld() {
-    const w = await start(fixtureOf({ [ALIGNER]: publicationsOf([1, 2, 3, 4, 5]) }));
+    const w = await start(osiris, fixtureOf({ [ALIGNER]: publicationsOf([1, 2, 3, 4, 5]) }));
     await run(w);
     w.serve(fixtureOf({ [ALIGNER]: [] }));
     const heldRun = await run(w);
@@ -746,6 +566,16 @@ describe('the held removals', () => {
     return { w, runId: heldRun.runId };
   }
   const anonymous = { kind: 'anonymous' } as const;
+
+  /** On a world whose aligner owns nothing: imports three new publications, then holds their removals. Returns the held run. */
+  async function heldWorldOn(w: Awaited<ReturnType<typeof heldWorld>>['w']) {
+    w.serve(fixtureOf({ [ALIGNER]: publicationsOf([31, 32, 33]) }));
+    await run(w);
+    w.serve(fixtureOf({ [ALIGNER]: [] }));
+    const held = await run(w);
+    expect(held.summary.held).toBe(3);
+    return held.runId;
+  }
 
   it('releaseHeld removes them as the admin who released them, and names that admin in the audit', async () => {
     const { w, runId } = await heldWorld();
@@ -814,19 +644,79 @@ describe('the held removals', () => {
     expect(await imports(w, w.aligner)).toEqual([]);
   });
 
-  it('leaves alone what a later run saw again', async () => {
+  it('leaves alone what a later run saw again while a bad id stopped its removals: stale', async () => {
     const { w, runId } = await heldWorld();
-    // OSIRIS lists them again: a later run sees them, and they are no longer to remove.
-    w.serve(fixtureOf({ [ALIGNER]: publicationsOf([1, 2, 3, 4, 5]) }));
-    expect((await run(w)).summary).toMatchObject({ added: 0, removed: 0 });
+    // OSIRIS lists three of the five again, next to a row without a readable id: the later run sees the three and decides no
+    // removal of the other two, so the held set stays, and three of it are no longer what they were.
+    const listed = fixtureOf({ [ALIGNER]: publicationsOf([1, 2, 3]) });
+    const list = listed.activities![ALIGNER] as { count: number; data: unknown[] };
+    list.data.push({ type: 'publication', year: 2026 });
+    list.count += 1;
+    w.serve(listed);
+    expect((await run(w)).summary).toMatchObject({ added: 0, removed: 0, badIds: 1, blocked: 1 });
     expect(await w.s.held.releaseHeld(w.s.actorOf(w.admin), runId, w.aligner)).toEqual({
-      removed: 0,
+      removed: 2,
       kept: 0,
       gone: 0,
-      stale: 5,
+      stale: 3,
     });
+    expect(await publications(w, w.aligner)).toHaveLength(3);
+    expect((await imports(w, w.aligner)).map((r) => r.owned)).toEqual(Array(3).fill(true));
+  });
+
+  it('keeps only the newest undecided set of a service: a later complete read replaces the older ones (404 then)', async () => {
+    const { w, runId } = await heldWorld();
+    // OSIRIS answers empty again: a new set of the same five, and the first set is gone.
+    const again = await run(w);
+    expect(again.summary.held).toBe(5);
+    const sets = () =>
+      rows<{ run_id: string; n: number }>(
+        w.s.pool,
+        'select run_id, count(*)::int as n from osiris_held_removal where service_id = $1 group by run_id',
+        [w.aligner],
+      );
+    expect(await sets()).toEqual([{ run_id: again.runId, n: 5 }]);
+    await expect(
+      w.s.held.releaseHeld(w.s.actorOf(w.admin), runId, w.aligner),
+    ).rejects.toBeInstanceOf(NotFound);
+    // OSIRIS lists them again: nothing is due, and the newest set is moot too.
+    w.serve(fixtureOf({ [ALIGNER]: publicationsOf([1, 2, 3, 4, 5]) }));
+    expect((await run(w)).summary).toMatchObject({ added: 0, removed: 0, held: 0 });
+    expect(await sets()).toEqual([]);
     expect(await publications(w, w.aligner)).toHaveLength(5);
-    expect((await imports(w, w.aligner)).map((r) => r.owned)).toEqual(Array(5).fill(true));
+  });
+
+  it('keeps a decided set, and an undecided one when the later run was stopped by a failed add', async () => {
+    const { w, runId } = await heldWorld();
+    await w.s.held.dismissHeld(w.s.actorOf(w.admin), runId, w.aligner);
+    // A new set (the dismissed rows are no longer owned, so only a new publication can be held: none here), then a run
+    // whose list fails for the aligner: neither touches the decided set.
+    w.serve(fixtureOf({ [ALIGNER]: { failed: 'timeout' } }));
+    await run(w);
+    expect(
+      await rows(w.s.pool, 'select distinct decision from osiris_held_removal where run_id = $1', [
+        runId,
+      ]),
+    ).toEqual([{ decision: 'dismissed' }]);
+
+    const second = await heldWorldOn(w);
+    // An add of the aligner fails at the next run: it decided no removal, so the set waits.
+    const failing = fixtureOf({ [ALIGNER]: [{ n: 40, doi: '10.5555/fails.40' }] });
+    w.serve(failing);
+    await w.s.pool.query(`
+      create function osiris_test_refuse() returns trigger language plpgsql as $$
+      begin if new.doi = '10.5555/fails.40' then raise exception 'refused by the test'; end if; return new; end $$;
+      create trigger osiris_test_refuse before insert on biblio_publication
+        for each row execute function osiris_test_refuse();
+    `);
+    expect((await run(w)).summary).toMatchObject({ writeFailed: 1, blocked: 1 });
+    expect(
+      await rows(
+        w.s.pool,
+        'select count(*)::int as n from osiris_held_removal where run_id = $1 and decision is null',
+        [second],
+      ),
+    ).toEqual([{ n: 3 }]);
   });
 
   it('refuses a caller without osiris.admin (403) and an anonymous one (401), and changes nothing [ASVS-8.2.1]', async () => {

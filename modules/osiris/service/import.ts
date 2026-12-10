@@ -146,6 +146,8 @@ export function createImportService(
       };
       const problems: ProblemLine[] = [];
       const held: HeldLine[] = [];
+      /** The services whose removals this run decided afresh: their older undecided held sets are moot (`storeRun`). */
+      const superseded: string[] = [];
       const store = (error: string | null) =>
         storeRun(ctx, {
           runId,
@@ -157,6 +159,7 @@ export function createImportService(
           counts: countsOf(summary),
           problems,
           held,
+          superseded,
           summary,
         });
       const failed = async (reason: ImportFailure): Promise<ImportReport> => {
@@ -305,6 +308,7 @@ export function createImportService(
         }
 
         // The removals, if nothing stops them.
+        let blocked = false;
         if (due.length + drops.length > 0) {
           const removing = due.filter((item) => !item.heir);
           const owned = [...rows.values()].filter((row) => row.owned).length;
@@ -315,6 +319,7 @@ export function createImportService(
                 ? 'an add of this service failed'
                 : undefined;
           if (stopped !== undefined) {
+            blocked = true;
             summary.blocked += 1;
             line(
               'removals-blocked',
@@ -404,6 +409,10 @@ export function createImportService(
                 inArray(importRow.activityId, seen.slice(i, i + 500)),
               ),
             );
+
+        // Older held sets of the service are moot once this run decided its removals afresh: done, held again (a new set), or
+        // none due. A run stopped by a bad id or a failed add decided nothing, so they stay.
+        if (!blocked && !addFailed) superseded.push(serviceId);
       }
 
       const holders = await deps.services.listIdentifiersAsSystem(settings.identifierScheme);
