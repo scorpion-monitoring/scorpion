@@ -286,6 +286,55 @@ describe('removing a publication', () => {
   });
 });
 
+describe('finding publications by DOI (trusted)', () => {
+  it('answers the ids of the service own publications by normalised DOI, never another service\'s', async () => {
+    const w = await world(await h.start());
+    const mine = await makePublication(w.pool, { serviceId: w.svc.id, doi: uniqueDoi('mine') });
+    const theirs = await makePublication(w.pool, {
+      serviceId: w.elsewhereSvc.id,
+      doi: uniqueDoi('theirs'),
+    });
+    const found = await w.biblio.publications.findByDoisAsSystem(w.svc.id.toUpperCase(), [
+      `https://doi.org/${mine.doi.toUpperCase()}`,
+      theirs.doi,
+      uniqueDoi('nowhere'),
+      'not a doi',
+    ]);
+    expect([...found]).toEqual([[mine.doi, mine.id]]);
+    expect(await w.biblio.publications.findByDoisAsSystem('not-a-uuid', [mine.doi])).toEqual(
+      new Map(),
+    );
+  });
+
+  it('gives the id a 409 points to, also when two adds raced (no id in the error)', async () => {
+    const w = await world(await h.start());
+    const doi = uniqueDoi('dup');
+    const first = await w.biblio.publications.add(w.people.admin, w.svc.id, doi);
+    await expect(
+      w.biblio.publications.add(w.people.member, w.svc.id, doi),
+    ).rejects.toBeInstanceOf(Conflict);
+    expect((await w.biblio.publications.findByDoisAsSystem(w.svc.id, [doi])).get(doi)).toBe(
+      first.id,
+    );
+  });
+
+  it('sees the caller\'s uncommitted publication inside the caller\'s transaction', async () => {
+    const w = await world(await h.start());
+    const doi = uniqueDoi('tx');
+    const db = w.kernel.db;
+    await expect(
+      db.tx(async () => {
+        const added = await w.biblio.publications.add(w.people.admin, w.svc.id, doi);
+        expect((await w.biblio.publications.findByDoisAsSystem(w.svc.id, [doi])).get(doi)).toBe(
+          added.id,
+        );
+        throw new Error('roll back');
+      }),
+    ).rejects.toThrow('roll back');
+    expect(await countRows(w.pool, 'biblio_publication', 'doi = $1', [doi])).toBe(0);
+  });
+});
+
 describe('giving the date of a publication', () => {
   const issuedOf = async (
     pool: { query: (t: string, v: unknown[]) => Promise<{ rows: unknown[] }> },

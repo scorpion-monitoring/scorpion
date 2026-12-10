@@ -1,6 +1,6 @@
-// The only file other modules may import. Nothing depends on bibliometrics yet; this offers the permission ids, the limits,
-// the names of the job, the event, the registry and the secret, and the route definitions (for their contract tests in
-// apps/server). Nothing reads `biblio_*` except through the service.
+// The only file other modules may import. It offers the permission ids, the limits, the names of the job, the event, the
+// registry and the secret, the route definitions (for their contract tests in apps/server) and the service's type: osiris adds
+// and removes publications through it (and reads `findByDoisAsSystem`). Nothing reads `biblio_*` except through the service.
 export {
   PERMISSION_READ,
   PERMISSION_RETRIEVAL,
