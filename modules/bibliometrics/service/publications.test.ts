@@ -287,7 +287,7 @@ describe('removing a publication', () => {
 });
 
 describe('finding publications by DOI (trusted)', () => {
-  it('answers the ids of the service own publications by normalised DOI, never another service\'s', async () => {
+  it("answers the ids of the service own publications by normalised DOI, never another service's", async () => {
     const w = await world(await h.start());
     const mine = await makePublication(w.pool, { serviceId: w.svc.id, doi: uniqueDoi('mine') });
     const theirs = await makePublication(w.pool, {
@@ -310,15 +310,15 @@ describe('finding publications by DOI (trusted)', () => {
     const w = await world(await h.start());
     const doi = uniqueDoi('dup');
     const first = await w.biblio.publications.add(w.people.admin, w.svc.id, doi);
-    await expect(
-      w.biblio.publications.add(w.people.member, w.svc.id, doi),
-    ).rejects.toBeInstanceOf(Conflict);
+    await expect(w.biblio.publications.add(w.people.member, w.svc.id, doi)).rejects.toBeInstanceOf(
+      Conflict,
+    );
     expect((await w.biblio.publications.findByDoisAsSystem(w.svc.id, [doi])).get(doi)).toBe(
       first.id,
     );
   });
 
-  it('sees the caller\'s uncommitted publication inside the caller\'s transaction', async () => {
+  it("sees the caller's uncommitted publication inside the caller's transaction", async () => {
     const w = await world(await h.start());
     const doi = uniqueDoi('tx');
     const db = w.kernel.db;
