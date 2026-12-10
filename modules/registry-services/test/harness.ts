@@ -4,6 +4,8 @@
 // an organisation role or a facet). `start` gives a test an empty database of its own.
 import { Writable } from 'node:stream';
 import type { UserActor } from '@scorpion/contracts';
+import { createAuditModule } from '@scorpion/core-audit/module';
+import auditPackage from '@scorpion/core-audit/package.json' with { type: 'json' };
 import authzModule from '@scorpion/core-authz/module';
 import authzPackage from '@scorpion/core-authz/package.json' with { type: 'json' };
 import type { AuthzService } from '@scorpion/core-authz/public';
@@ -53,6 +55,8 @@ export interface ServicesStartOptions {
   devConsole?: boolean;
   /** Collects every log line the kernel writes (trace level). */
   logLines?: string[];
+  /** Adds core.audit: `ctx.audit` then writes rows of its trail (without it the kernel's sink does nothing). */
+  audit?: boolean;
 }
 
 export interface ServicesStarted {
@@ -107,7 +111,11 @@ export function useServices(): ServicesHarness {
     const kernel = createKernel({
       profile: {
         name: 'services-test',
-        modules: [...CORE, ...extra.map((module) => module.manifest.id)] as never,
+        modules: [
+          ...CORE,
+          ...(options.audit ? ['core.audit'] : []),
+          ...extra.map((module) => module.manifest.id),
+        ] as never,
       },
       sources: [
         { manifest: authzModule, packageJson: authzPackage },
@@ -130,6 +138,9 @@ export function useServices(): ServicesHarness {
           }),
           packageJson,
         },
+        ...(options.audit
+          ? [{ manifest: createAuditModule() as never, packageJson: auditPackage as never }]
+          : []),
         ...extra.map((module) => ({
           manifest: module.manifest as never,
           packageJson: module.packageJson as never,

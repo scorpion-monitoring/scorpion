@@ -8,15 +8,18 @@ plan: [docs/srp-sync-plan.md](../../docs/srp-sync-plan.md).
 matching page with its reverse list and the run report (sprint 2); the daily sync job and the command `srp-sync`, which write
 services, KPI sets and logos (sprint 3); the mappings page with its pickers, the EDAM topics in the Schema.org profile and the
 notice to the provider when the sync changed a service's KPIs (sprint 4). Decisions: [ADR-0060](../../docs/adr/0060-denbi-srp-sync.md).
+Since M16c sprint 1 ([docs/osiris-publications-plan.md](../../docs/osiris-publications-plan.md), [ADR-0061](../../docs/adr/0061-service-identifiers.md)):
+the SRP id on the service, below.
 
 The permissions, settings, the event, the job, the commands, the pages and their navigation entry, the mail template, the
-Schema.org contributor and the settings check are declared in the manifest ([module.ts](module.ts)); this file says what the
+Schema.org contributor, the identifier scheme and the settings check are declared in the manifest ([module.ts](module.ts)); this file says what the
 manifest cannot.
 
 **Depends on** core.authz, core.blob (its upload cap for logos), core.identity, core.notifications (`enqueueTemplate`, for the
 notice), core.settings, registry.organisations (reads, and `listApprovedMemberIdsAsSystem` for the notice's recipients),
-registry.services (reads; `create`, `update`, `get`, `setIcon`, `setPublication` as the sync's account; its registry
-`service.profileContributor`) and kpi.framework (`sets.list`, `sets.get`, `serviceKpis.get`, `serviceKpis.set` as the sync's
+registry.services (reads; `create`, `update`, `get`, `setIcon`, `setPublication` and `setIdentifier` as the sync's account,
+`setIdentifier` as the deciding admin; `listIdentifiersAsSystem`, `findByIdentifierAsSystem`; its registries
+`service.profileContributor` and `service.identifierScheme`) and kpi.framework (`sets.list`, `sets.get`, `serviceKpis.get`, `serviceKpis.set` as the sync's
 account, and `MAX_EXTRAS`). The logo fetch and the
 address-range check come from `packages/integrations`. No new runtime dependency.
 
@@ -121,6 +124,7 @@ stores the categories, labels and centers it saw in its summary, so a sync run f
 | `logo-failed`            | The logo could not be fetched (a reason code) or core.blob refused it; icon kept     |
 | `too-many-extras`        | More than 200 extras (`MAX_EXTRAS`); none of the record's KPIs is written            |
 | `write-failed`           | The services refused or failed the record's write; nothing of the record is written  |
+| `identifier-failed`      | The SRP id could not be set on or removed from the service (an id that is no UUID)   |
 | `mapping-invalid`        | A mapping names an organisation or a KPI set that does not exist (or a wrong type)   |
 
 Only records the sync would write (or will write after the matching) are mapped and can have mapping problems; a draft or a
@@ -146,6 +150,9 @@ names are most similar (only services no other record links to: linking one of t
   replaces it, and the created service stays (it is then in the reverse list).
 - A service is linked to **one record at most**: linking a service that another record links to is refused (409) until that
   link is undone or changed. A record linked to a service that is later deleted is reported as `link-broken`.
+- **The SRP id follows the link** ([below](#the-srp-id-on-the-service)): a decision that links the record to another service moves
+  the id there, and an undo, "ignore" or "new" after a link removes it from the old service, in the decision's transaction and
+  as the deciding admin. A first link sets nothing at once; the next sync does, knowing the status.
 - Every decision and undo is one transaction with an entry in the audit trail (`denbi.srp.link.decided`,
   `denbi.srp.link.undone`, subject `denbi.srp.record` with the SRP id), with the decision before it. No domain event: nothing
   listens for one.
@@ -224,6 +231,30 @@ next run. An empty `logo_url` keeps the icon. A created service is made public a
 The run stores its report (counts and problem lines) and emits `denbi.srp.run.finished@1` with `mode: 'sync'`; a run in which
 no record changed writes nothing else and emits no other event. Two runs at once cannot create a service twice: the link of
 the record is locked and checked inside the record's transaction.
+
+## The SRP id on the service
+
+The module contributes the identifier scheme **`denbi`** to registry.services' `service.identifierScheme` (ADR-0061): label
+"SRP id" (code strings may not name the network: the branding guard), `editable: false`, no link (the SRP has no public page per
+record), and a UUID as its form, which every SRP submission id is (the fixtures and the 146 approved records of the dev instance).
+The service page shows it under "SRP id", the edit form read-only. Another module reads services by it through registry.services
+(`listIdentifiersAsSystem('denbi')`), never through this module: the OSIRIS import of M16c is the first.
+
+The sync owns the id's whole lifecycle. After each record's write (whatever it did, also for a record whose data did not
+change), as the account `srp-sync`:
+
+| The record                                      | The SRP id on its service                                   |
+| ----------------------------------------------- | ----------------------------------------------------------- |
+| linked (or created now), status action `update` | set; moved, in one transaction, from a service that held it |
+| linked, `terminate`                             | removed (from whichever service holds it)                   |
+| linked, `hold`, `report` or an unknown status   | kept as it is                                               |
+| open, ignored, waiting, or its service is gone  | nothing                                                     |
+
+A service that holds the id already is not written, so a second run writes nothing; the **first run after the upgrade** sets it on
+every linked, approved service. A refusal (an id that is not a UUID) is reported as `identifier-failed`, and the record's other
+writes stand. The run counts the ids set and removed (`identifiersSet`, `identifiersRemoved` in its summary, the command's output
+and the job's result). Each write is an audit entry of registry.services (`registry.services.identifier.set` or `.removed`) naming
+the account or the deciding admin.
 
 ## The sync's account
 

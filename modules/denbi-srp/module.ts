@@ -14,6 +14,7 @@ import { defineModule, type JobResult } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { OrganisationsPublic } from '@scorpion/registry-organisations/public';
 import {
+  IDENTIFIER_SCHEME_REGISTRY,
   PROFILE_CONTRIBUTOR_REGISTRY,
   type ServicesPublic,
 } from '@scorpion/registry-services/public';
@@ -29,6 +30,7 @@ import { syncJobResult, SYNC_JOB } from './service/job.ts';
 import { createMatchingService, type MatchingService } from './service/matching.ts';
 import { createMappingsService, mappingCheck, type MappingsService } from './service/mappings.ts';
 import { edamContributor } from './service/edam.ts';
+import { SRP_ID_SCHEME_ENTRY } from './service/identifier.ts';
 import { createKpiNotice } from './service/notice.ts';
 import { TEMPLATES } from './templates/srp.ts';
 import { registerRoutes } from './routes.ts';
@@ -165,6 +167,8 @@ export function createSrpModule(options: SrpOptions = {}) {
       'notify.template': TEMPLATES,
       // The EDAM topics of a synced service as `category` of its Schema.org profile (spec §5.4).
       [PROFILE_CONTRIBUTOR_REGISTRY]: [edamContributor],
+      // The SRP id on a service (scheme `denbi`, ADR-0061): only the sync and the matching write it.
+      [IDENTIFIER_SCHEME_REGISTRY]: [SRP_ID_SCHEME_ENTRY],
       // An institute row must name a provider and a service center row a consortium, on every save (ADR-0057).
       'settings.check': [
         {

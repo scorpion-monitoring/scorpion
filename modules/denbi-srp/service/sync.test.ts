@@ -208,6 +208,30 @@ async function kpiState(s: SrpStarted, serviceId: string) {
   };
 }
 
+/** The SRP ids (scheme `denbi`) on services, by value. */
+const srpIds = (s: SrpStarted) =>
+  rows<{ service_id: string; value: string }>(
+    s.pool,
+    "select service_id, value from svc_service_identifier where scheme = 'denbi' order by value",
+  );
+
+/** registry.services' audit entries of the identifiers, oldest first. */
+const identifierAudit = (s: SrpStarted) =>
+  rows<{ action: string; subject_id: string; user_id: string; payload: Record<string, unknown> }>(
+    s.pool,
+    "select action, subject_id, user_id, payload from audit_event where action like 'registry.services.identifier.%' order by occurred_at, id",
+  );
+
+/** The service a record's link holds. */
+async function linkOf(s: SrpStarted, srpId: string) {
+  const [row] = await rows<{ service_id: string | null }>(
+    s.pool,
+    'select service_id from denbi_srp_link where srp_id = $1',
+    [srpId],
+  );
+  return row?.service_id ?? null;
+}
+
 const history = (pool: Kernel['pool'], serviceId: string) =>
   rows<{ set_id: string | null; extras: string[]; valid_to: Date | null }>(
     pool,
@@ -960,8 +984,18 @@ describe('the sprint’s "done when", over the stub', () => {
       updated: 1,
       terminated: 1,
       kept: 1,
+      identifiers: { set: 2, removed: 0 },
     });
+    // The SRP id on the created and the updated service; not on the terminated one, nor on the held one (never approved here).
+    const created = await linkOf(s, idOf(1));
+    expect(await srpIds(s)).toEqual(
+      [
+        { service_id: created, value: idOf(1) },
+        { service_id: linkedFor[idOf(2)], value: idOf(2) },
+      ].sort((a, b) => a.value.localeCompare(b.value)),
+    );
     const events = await otherEvents(s.pool);
+    const trail = await identifierAudit(s);
     expect(await s.sync.syncAsSystem()).toMatchObject({
       status: 'ok',
       seen: 4,
@@ -969,9 +1003,11 @@ describe('the sprint’s "done when", over the stub', () => {
       updated: 0,
       terminated: 0,
       kept: 4,
+      identifiers: { set: 0, removed: 0 },
       problems: [],
     });
     expect(await otherEvents(s.pool)).toEqual(events);
+    expect(await identifierAudit(s)).toEqual(trail);
     expect(
       await rows(
         s.pool,
@@ -1194,5 +1230,186 @@ describe('the EDAM topics in the Schema.org profile (spec §5.4)', () => {
       'select service_id from denbi_srp_link',
     );
     expect(((await profileOf(s, one!.service_id)).category as string[]).length).toBe(50);
+  });
+});
+
+describe('the SRP id on the service (scheme denbi, ADR-0061)', () => {
+  /** Record 1 linked to service A; service B free for a move. */
+  async function linked(answer: { records: Record<string, unknown>[] }) {
+    const ids: { a?: string; b?: string } = {};
+    const { s } = await start(answer, {
+      prepare: async (pool, w) => {
+        ids.a = (await makeService(pool, { name: 'Service A', provider: w.provider })).id;
+        ids.b = (await makeService(pool, { name: 'Service B', provider: w.provider })).id;
+      },
+    });
+    await link(s, { [idOf(1)]: ids.a! });
+    return { s, a: ids.a!, b: ids.b!, admin: await s.actor('admin') };
+  }
+
+  it('is set on a linked approved record’s service, shown on it, and a second run writes nothing', async () => {
+    const answer = { records: [rec(1)] };
+    const { s, a } = await linked(answer);
+    const account = await s.account.stateAsSystem();
+    expect(await s.sync.syncAsSystem()).toMatchObject({ identifiers: { set: 1, removed: 0 } });
+    expect(await srpIds(s)).toEqual([{ service_id: a, value: idOf(1) }]);
+    // Written as the sync's account, which the audit names.
+    expect(await identifierAudit(s)).toEqual([
+      {
+        action: 'registry.services.identifier.set',
+        subject_id: a,
+        user_id: (account as { userId: string }).userId,
+        payload: { scheme: 'denbi', identifier: idOf(1), previous: null },
+      },
+    ]);
+    const services = s.kernel.services.get('registry.services') as ServicesPublic;
+    expect((await services.get(await s.actor('user'), a)).identifiers).toEqual([
+      { scheme: 'denbi', label: 'SRP id', value: idOf(1), editable: false },
+    ]);
+    expect(await services.findByIdentifierAsSystem('denbi', idOf(1))).toBe(a);
+
+    const trail = await identifierAudit(s);
+    const second = await s.sync.syncAsSystem();
+    expect(second).toMatchObject({ kept: 1, identifiers: { set: 0, removed: 0 } });
+    expect(await identifierAudit(s)).toEqual(trail);
+    const [run] = await rows<{ summary: Record<string, unknown> }>(
+      s.pool,
+      "select summary from denbi_srp_run where mode = 'sync' order by started_at desc limit 1",
+    );
+    expect(run!.summary).toMatchObject({ identifiersSet: 0, identifiersRemoved: 0 });
+  });
+
+  it('is set by the first run after the upgrade on a record whose data did not change', async () => {
+    const answer = { records: [rec(1)] };
+    const { s, a } = await linked(answer);
+    await s.sync.syncAsSystem();
+    // As before this release: the record is synced, the service has no identifier yet.
+    await s.pool.query('delete from svc_service_identifier');
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ updated: 0, kept: 1, identifiers: { set: 1, removed: 0 } });
+    expect(await srpIds(s)).toEqual([{ service_id: a, value: idOf(1) }]);
+  });
+
+  it('is set on a service the sync creates', async () => {
+    const { s } = await start({ records: [rec(1)] });
+    expect(await s.sync.syncAsSystem()).toMatchObject({
+      created: 1,
+      identifiers: { set: 1, removed: 0 },
+    });
+    expect(await srpIds(s)).toEqual([{ service_id: await linkOf(s, idOf(1)), value: idOf(1) }]);
+  });
+
+  it('is removed when the record is terminated, and kept while it is held or reported', async () => {
+    const answer = { records: [rec(1)] };
+    const { s, a } = await linked(answer);
+    await s.sync.syncAsSystem();
+    for (const [status, at] of [
+      ['submitted', '2026-12-02T00:00:00Z'],
+      ['rejected', '2026-12-03T00:00:00Z'],
+      ['a-status-nobody-knows', '2026-12-04T00:00:00Z'],
+    ] as const) {
+      answer.records = [rec(1, { status, updated_at: at })];
+      expect(await s.sync.syncAsSystem(), status).toMatchObject({
+        identifiers: { set: 0, removed: 0 },
+      });
+      expect(await srpIds(s), status).toEqual([{ service_id: a, value: idOf(1) }]);
+    }
+    answer.records = [rec(1, { status: 'deprecated', updated_at: '2026-12-05T00:00:00Z' })];
+    expect(await s.sync.syncAsSystem()).toMatchObject({
+      terminated: 1,
+      identifiers: { set: 0, removed: 1 },
+    });
+    expect(await srpIds(s)).toEqual([]);
+    expect(await s.sync.syncAsSystem()).toMatchObject({ identifiers: { set: 0, removed: 0 } });
+  });
+
+  it('is removed when an admin undoes the link, as that admin', async () => {
+    const answer = { records: [rec(1)] };
+    const { s, a, admin } = await linked(answer);
+    await s.sync.syncAsSystem();
+    await s.matching.undo(admin, idOf(1));
+    expect(await srpIds(s)).toEqual([]);
+    expect((await identifierAudit(s)).at(-1)).toMatchObject({
+      action: 'registry.services.identifier.removed',
+      subject_id: a,
+      user_id: admin.userId,
+    });
+    // The record is open again: with autoCreate on, the next run creates a service for it and the id goes there, not back to A.
+    expect(await s.sync.syncAsSystem()).toMatchObject({
+      created: 1,
+      identifiers: { set: 1, removed: 0 },
+    });
+    const created = await linkOf(s, idOf(1));
+    expect(created).not.toBe(a);
+    expect(await srpIds(s)).toEqual([{ service_id: created, value: idOf(1) }]);
+  });
+
+  it('moves with the link when an admin links the record to another service, in the decision’s transaction', async () => {
+    const answer = { records: [rec(1)] };
+    const { s, a, b, admin } = await linked(answer);
+    await s.sync.syncAsSystem();
+    await s.matching.decide(admin, idOf(1), 'linked', b);
+    expect(await srpIds(s)).toEqual([{ service_id: b, value: idOf(1) }]);
+    expect((await identifierAudit(s)).slice(-2).map((row) => [row.action, row.subject_id])).toEqual(
+      [
+        ['registry.services.identifier.removed', a],
+        ['registry.services.identifier.set', b],
+      ],
+    );
+    expect(await s.sync.syncAsSystem()).toMatchObject({ identifiers: { set: 0, removed: 0 } });
+  });
+
+  it('leaves the old service when a decision takes the service away, and is not set by a first link', async () => {
+    const answer = { records: [rec(1)] };
+    const { s, b, admin } = await linked(answer);
+    await s.sync.syncAsSystem();
+    await s.matching.decide(admin, idOf(1), 'ignored');
+    expect(await srpIds(s)).toEqual([]);
+    // A first link sets nothing at once: the sync does, knowing the status.
+    await s.matching.decide(admin, idOf(1), 'linked', b);
+    expect(await srpIds(s)).toEqual([]);
+    expect(await s.sync.syncAsSystem()).toMatchObject({ identifiers: { set: 1, removed: 0 } });
+    expect(await srpIds(s)).toEqual([{ service_id: b, value: idOf(1) }]);
+  });
+
+  it('rolls the decision back with the move when the move is refused [rollback]', async () => {
+    const answer = { records: [rec(1)] };
+    const { s, a, b, admin } = await linked(answer);
+    await s.sync.syncAsSystem();
+    // The database refuses the move's insert on the new service: the decision and the removal from A roll back with it.
+    await s.pool.query(`
+      create or replace function denbi_srp_test_fail() returns trigger as $$
+      begin raise exception 'identifier insert refused for this test'; end $$ language plpgsql;
+      create trigger denbi_srp_test_fail before insert on svc_service_identifier
+        for each row execute function denbi_srp_test_fail();`);
+    await expect(s.matching.decide(admin, idOf(1), 'linked', b)).rejects.toThrow();
+    await s.pool.query('drop trigger denbi_srp_test_fail on svc_service_identifier');
+    expect(await linkOf(s, idOf(1))).toBe(a);
+    expect(await srpIds(s)).toEqual([{ service_id: a, value: idOf(1) }]);
+  });
+
+  it('reports a record whose SRP id is not a UUID and keeps its link and its writes', async () => {
+    const odd = 'legacy-record-1';
+    const answer = { records: [rec(1, { id: odd })] };
+    let a = '';
+    const { s } = await start(answer, {
+      prepare: async (pool, w) => {
+        a = (await makeService(pool, { name: 'Old', provider: w.provider })).id;
+      },
+    });
+    await link(s, { [odd]: a });
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ updated: 1, identifiers: { set: 0, removed: 0 } });
+    expect(
+      (report as { problems: { srpId: string; kind: string; action: string }[] }).problems,
+    ).toContainEqual(
+      expect.objectContaining({
+        srpId: odd,
+        kind: 'identifier-failed',
+        action: 'SRP id of the service not changed',
+      }),
+    );
+    expect(await srpIds(s)).toEqual([]);
+    expect(await linkOf(s, odd)).toBe(a);
   });
 });

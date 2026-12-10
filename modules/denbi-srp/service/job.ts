@@ -25,6 +25,8 @@ export function syncJobResult(report: SyncReport, log: Pick<Logger, 'info'>): Jo
         updated: report.updated,
         terminated: report.terminated,
         kept: report.kept,
+        identifiersSet: report.identifiers.set,
+        identifiersRemoved: report.identifiers.removed,
         problems: report.problems.length,
       };
   }

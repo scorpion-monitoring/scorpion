@@ -154,6 +154,9 @@ export const messages: UiMessages = {
       'You are not allowed to make this change. This page may be out of date; nothing was saved and what you entered is still here.',
     'services.edit.identity': 'Only a manager of the {owner} or an administrator can change these.',
     'services.edit.fixed': 'Fixed values',
+    'services.edit.identifiers': 'Identifiers in other systems',
+    'services.edit.identifiersFixed':
+      'These are kept in step with the other system automatically and cannot be changed here.',
     'services.edit.noWidget':
       'The field "{field}" cannot be shown here (no control for "{widget}"), so it cannot be changed on this page.',
 
@@ -331,6 +334,9 @@ export const messages: UiMessages = {
     'services.edit.identity':
       'Nur wer den {owner} verwaltet, oder ein Administrator kann diese Angaben ändern.',
     'services.edit.fixed': 'Feste Angaben',
+    'services.edit.identifiers': 'Kennungen in anderen Systemen',
+    'services.edit.identifiersFixed':
+      'Sie werden automatisch mit dem anderen System abgeglichen und lassen sich hier nicht ändern.',
     'services.edit.noWidget':
       'Das Feld „{field}“ kann hier nicht angezeigt werden (kein Eingabeelement für „{widget}“); es lässt sich auf dieser Seite nicht ändern.',
 
