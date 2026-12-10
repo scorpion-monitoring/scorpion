@@ -57,6 +57,7 @@ import packageJson from '../package.json' with { type: 'json' };
 import type { AccountService } from '../service/account.ts';
 import type { ClientConfig, DryRunService } from '../service/dry-run.ts';
 import type { HeldService } from '../service/held.ts';
+import type { RunsService } from '../service/runs.ts';
 import type { ImportService } from '../service/import.ts';
 import { API_KEY_SECRET } from '../service/permissions.ts';
 
@@ -84,6 +85,8 @@ export interface OsirisStarted {
   runs: DryRunService;
   imports: ImportService;
   held: HeldService;
+  /** The run report's reads. */
+  reports: RunsService;
   account: AccountService;
   /** Every log line the kernel wrote (trace level). */
   logLines: string[];
@@ -232,6 +235,7 @@ export function useOsiris() {
         runs: own.runs,
         imports: own.imports,
         held: own.held,
+        reports: own.reports,
         account: own.account,
         logLines,
         async runJob(name) {

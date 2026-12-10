@@ -15068,6 +15068,23 @@ export interface paths {
                                 issued: string | null;
                                 /** @description Whether the date that counts (`issued`, else `metadata.issued`) names a month. The Publications KPI needs one for every publication. */
                                 monthKnown: boolean;
+                                /** @description Where the publication came from when another module put it there (the registry `biblio.publicationOrigin`), in registry order; empty for one a person added. */
+                                origins: {
+                                    /** @description The module that put the publication there (an entry of `biblio.publicationOrigin`). */
+                                    source: string;
+                                    /** @description A short label, such as "From OSIRIS". */
+                                    label: {
+                                        en: string;
+                                        /** @description Absent when the contribution has no German text. */
+                                        de?: string;
+                                    };
+                                    /** @description What to know before changing the publication here. */
+                                    hint: {
+                                        en: string;
+                                        /** @description Absent when the contribution has no German text. */
+                                        de?: string;
+                                    };
+                                }[];
                             }[];
                             /** @description The citations of the whole service (all pages): "312 citations, 4 of 5 found". */
                             citations: {
@@ -16638,6 +16655,617 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/osiris/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The stored runs of the OSIRIS import
+         * @description The runs of the import and of the dry run with their counts, newest first (then by id). Runs older than the setting `runRetentionDays` are gone.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page number, counted from 0. */
+                    page?: string;
+                    /** @description Items per page, 1 to 100. */
+                    pageSize?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of runs. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            metadata: {
+                                currentPage: number;
+                                pageSize: number;
+                                totalCount: number;
+                                totalPages: number;
+                            };
+                            result: {
+                                /** Format: uuid */
+                                id: string;
+                                /**
+                                 * @description `dry`: read and reported only. `import`: also wrote publications.
+                                 * @enum {string}
+                                 */
+                                mode: "dry" | "import";
+                                /** Format: date-time */
+                                startedAt: string;
+                                /** Format: date-time */
+                                finishedAt: string;
+                                /** @description Why the run stopped before it read the services: its account (`no-account`, `account-inactive`, `account-without-admin`) or the adapter’s reason code for the infrastructure list. */
+                                error: string | null;
+                                /** @description Services with an identifier of the scheme. */
+                                services: number;
+                                /** @description Of them, those OSIRIS lists. */
+                                found: number;
+                                /** @description Of them, those whose activity list could not be read completely. */
+                                skipped: number;
+                                activities: number;
+                                publications: number;
+                                withoutDoi: number;
+                                added: number;
+                                removed: number;
+                                /** @description Removals the hold limit kept back for an admin. */
+                                held: number;
+                                /** @description Activity rows whose id was read from `_id.$oid`. */
+                                idFallbacks: number;
+                                problems: number;
+                                /** @description Held removals of this run that wait for a decision. A later import that reads the service again replaces them. */
+                                heldOpen: number;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/osiris/runs/{runId}/problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The problems of one run
+         * @description The run with its counts, and its problem lines by kind (in the order of the report), then service id, activity id and id. `kind` keeps one kind.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page number, counted from 0. */
+                    page?: string;
+                    /** @description Items per page, 1 to 100. */
+                    pageSize?: string;
+                    kind?: "not-in-osiris" | "fetch-failed" | "bad-id" | "bad-row" | "no-doi" | "write-failed" | "removals-held" | "removals-blocked";
+                };
+                header?: never;
+                path: {
+                    /** @description The id of a run. */
+                    runId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The run and one page of its problems. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            metadata: {
+                                currentPage: number;
+                                pageSize: number;
+                                totalCount: number;
+                                totalPages: number;
+                            };
+                            result: {
+                                /** Format: uuid */
+                                id: string;
+                                /**
+                                 * Format: uuid
+                                 * @description `null` for a line about the infrastructure list.
+                                 */
+                                serviceId: string | null;
+                                /** @description `null` when the service no longer exists. */
+                                service: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    slug: string;
+                                    name: string;
+                                } | null;
+                                infrastructureId: string | null;
+                                activityId: string | null;
+                                /** @description One of not-in-osiris, fetch-failed, bad-id, bad-row, no-doi, write-failed, removals-held, removals-blocked (an older run may hold others). */
+                                kind: string;
+                                detail: string;
+                            }[];
+                            run: {
+                                /** Format: uuid */
+                                id: string;
+                                /**
+                                 * @description `dry`: read and reported only. `import`: also wrote publications.
+                                 * @enum {string}
+                                 */
+                                mode: "dry" | "import";
+                                /** Format: date-time */
+                                startedAt: string;
+                                /** Format: date-time */
+                                finishedAt: string;
+                                /** @description Why the run stopped before it read the services: its account (`no-account`, `account-inactive`, `account-without-admin`) or the adapter’s reason code for the infrastructure list. */
+                                error: string | null;
+                                /** @description Services with an identifier of the scheme. */
+                                services: number;
+                                /** @description Of them, those OSIRIS lists. */
+                                found: number;
+                                /** @description Of them, those whose activity list could not be read completely. */
+                                skipped: number;
+                                activities: number;
+                                publications: number;
+                                withoutDoi: number;
+                                added: number;
+                                removed: number;
+                                /** @description Removals the hold limit kept back for an admin. */
+                                held: number;
+                                /** @description Activity rows whose id was read from `_id.$oid`. */
+                                idFallbacks: number;
+                                problems: number;
+                                /** @description Held removals of this run that wait for a decision. A later import that reads the service again replaces them. */
+                                heldOpen: number;
+                            };
+                            /** @description Every kind the run reported (whatever the filter), in the order of the report. */
+                            kinds: {
+                                kind: string;
+                                lines: number;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such run (or it is past the retention). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/osiris/runs/{runId}/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The removals one run held
+         * @description One item per service whose removals the run held over the hold limit, by service name then id, with the publications and what was decided. Only the newest undecided set of a service is kept: a later import that read the service again replaced older ones.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page number, counted from 0. */
+                    page?: string;
+                    /** @description Items per page, 1 to 100. */
+                    pageSize?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description The id of a run. */
+                    runId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of held sets. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            metadata: {
+                                currentPage: number;
+                                pageSize: number;
+                                totalCount: number;
+                                totalPages: number;
+                            };
+                            result: {
+                                /** Format: uuid */
+                                serviceId: string;
+                                /** @description `null` when the service no longer exists. */
+                                service: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    slug: string;
+                                    name: string;
+                                } | null;
+                                /**
+                                 * @description `released`: removed. `dismissed`: kept, and the import no longer removes them. `null`: waiting.
+                                 * @enum {string|null}
+                                 */
+                                decision: "released" | "dismissed" | null;
+                                /** Format: date-time */
+                                decidedAt: string | null;
+                                /**
+                                 * Format: uuid
+                                 * @description The admin who decided.
+                                 */
+                                decidedBy: string | null;
+                                publications: {
+                                    /** Format: uuid */
+                                    publicationId: string;
+                                    activityId: string;
+                                    /** @description `null` when the publication is gone. */
+                                    doi: string | null;
+                                    title: string | null;
+                                }[];
+                            }[];
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No such run (or it is past the retention). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/osiris/runs/{runId}/held/{serviceId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the publications a run held
+         * @description Removes the publications the run held for the service, as the caller (the audit names them). A held removal a later run made moot is left alone (`stale`). One transaction.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of a run. */
+                    runId: string;
+                    /** @description The id of a service whose removals the run held. */
+                    serviceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the decision did. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Publications removed (release). */
+                            removed: number;
+                            /** @description Publications kept; the import no longer removes them (dismiss). */
+                            kept: number;
+                            /** @description Publications a person had removed already. */
+                            gone: number;
+                            /** @description Left alone: a later run saw the activity again, or the import row changed since the run held it. */
+                            stale: number;
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The run held no removal of this service (or a later run replaced them). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description These held removals were decided already. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/osiris/runs/{runId}/held/{serviceId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep the publications a run held
+         * @description Keeps the publications the run held for the service; the import no longer owns them and never removes them. One transaction.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of a run. */
+                    runId: string;
+                    /** @description The id of a service whose removals the run held. */
+                    serviceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the decision did. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Publications removed (release). */
+                            removed: number;
+                            /** @description Publications kept; the import no longer removes them (dismiss). */
+                            kept: number;
+                            /** @description Publications a person had removed already. */
+                            gone: number;
+                            /** @description Left alone: a later run saw the activity again, or the import row changed since the run held it. */
+                            stale: number;
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The run held no removal of this service (or a later run replaced them). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description These held removals were decided already. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The input is not valid. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
