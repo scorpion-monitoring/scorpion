@@ -1441,3 +1441,21 @@ What sprint 1 of M16c (identifiers of a service, the SRP id) found outside its s
 - **An identifier route for editable schemes.** `setIdentifier` needs `…service.manage` and no route calls it. The first editable
   scheme (bio.tools) needs a route that refuses a scheme with `editable: false` and allows the provider's members, and a field of the
   service form; the permission split (members may set an editable identifier) wants an ADR-0036 note.
+
+## OSIRIS follow-ups (M16c sprint 2, docs/osiris-publications-plan.md)
+
+What sprint 2 of M16c (the `osiris` module's skeleton and dry run) found outside its scope. The plan's own out-of-scope list (§13)
+is not repeated here.
+
+- **One account service for module accounts.** `osiris/service/account.ts` is a copy of `denbi-srp/service/account.ts` with
+  another username (`osiris-sync`): neither module may import the other. Once a role registry gives each account a narrow role
+  (see "A narrow role for the sync's account" above), move "find or create an account with a role, never give a role to a found
+  one" into core.identity's public service and let both modules call it.
+- **The identifier scheme in the settings form.** `osiris`' setting `identifierScheme` is free text checked only for the form of a
+  scheme id; a scheme no module contributes makes the dry run find no service (it says `services: 0`). A picker of the contributed
+  schemes (a settings widget, as bibliometrics' indicator picker) and a `settings.check` that refuses an unknown scheme would
+  catch a typo on save.
+- **The doi.org lookup of imported publications.** `bibliometrics`' setting `enabled` is on by default (the plan's D2 assumed it
+  off), so each publication the import adds (sprint 3) is looked up at doi.org after its transaction. The first import may add
+  hundreds (the dry run's "with a DOI" count says how many). Decide for `denbi` instances whether to keep it on, and whether the
+  import should batch or skip the lookup for DOIs whose metadata is stored already.
