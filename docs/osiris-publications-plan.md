@@ -337,7 +337,7 @@ current OSIRIS release).
   counts its calls. Infrastructure ids are checked before they go into the path.
 - **Base address.** Empty by default (the docs name no host): without it, as without the key, the dry run makes no request and
   stores no run, and the command prints one line. A path prefix is kept (`https://host/api` → `https://host/api/portfolio/…`).
-- **Problem kinds:** the four of the item and **`bad-row`** (a row with an id whose other fields are of a wrong shape), which the
+- **Problem kinds:** the four of the item and **`bad-row`** (a row with an id whose other fields are of a wrong shape, also a row of the infrastructure list), which the
   item did not name. A detail that OSIRIS does not show (`not-found`) is reported as `fetch-failed` with detail `not-found`.
 - **`osiris_run`** has columns for every count of §5 (`services`, `found`, `skipped`, `activities`, `publications`,
   `without_doi`, `added`, `removed`, `held`, `id_fallbacks`, `problems`) and `summary` for the rest, so sprint 3 adds no column; a

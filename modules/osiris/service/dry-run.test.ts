@@ -283,6 +283,25 @@ describe('dryRunAsSystem', () => {
     ).toEqual([{ state: 'failed' }]);
   });
 
+  it('reports a row of the infrastructure list of a wrong shape as bad-row', async () => {
+    const { s } = await start({
+      ...OSIRIS_FIXTURE,
+      infrastructures: {
+        status: 200,
+        count: 2,
+        data: [{ id: OSIRIS_FIXTURE_IDS.aligner, name: 7 }, { id: OSIRIS_FIXTURE_IDS.browser }],
+      },
+    });
+    const report = await s.runs.dryRunAsSystem();
+    if (report.status !== 'ok') throw new Error('not ok');
+    expect(report.summary).toMatchObject({ found: 1, notInOsiris: 2, badRows: 1 });
+    expect(report.problems.find((line) => line.kind === 'bad-row')).toMatchObject({
+      serviceId: null,
+      infrastructureId: OSIRIS_FIXTURE_IDS.aligner,
+      detail: expect.stringContaining('name') as unknown,
+    });
+  });
+
   it('reports a row of a wrong shape as bad-row with its id', async () => {
     const { s } = await start({
       ...OSIRIS_FIXTURE,

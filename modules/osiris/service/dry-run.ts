@@ -146,6 +146,18 @@ export function createDryRunService(ctx: ModuleContext, deps: DryRunDeps): DryRu
         await store(listed.reason);
         return { status: 'failed', runId, reason: listed.reason };
       }
+      // A row of the list that is of a wrong shape may be a service's infrastructure: that service is then reported as not in
+      // OSIRIS, and this line says why.
+      for (const bad of listed.invalid) {
+        summary.badRows += 1;
+        problems.push({
+          serviceId: null,
+          infrastructureId: bad.id,
+          activityId: null,
+          kind: 'bad-row',
+          detail: `infrastructure row ${bad.position}: ${bad.problems.join('; ')}`,
+        });
+      }
       const known = new Set(listed.rows.map((row) => row.id));
       summary.infrastructures = listed.count;
       const claimed = new Set(holders.map((holder) => holder.value));

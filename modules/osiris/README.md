@@ -64,7 +64,7 @@ found. Runs and their problems older than `runRetentionDays` (default 90) are de
 | `not-in-osiris` | OSIRIS does not list the service's id. A notice: the service is not asked for its activities.                                                                                                                                               |
 | `fetch-failed`  | The service's activity list could not be read completely (the service is skipped), or a publication's detail failed or is not shown (`not-found`: hidden, or its subtype is not in the portfolio). The detail is the adapter's reason code. |
 | `bad-id`        | A row without a readable id (neither `id` nor `_id.$oid`, or not 24 hex characters). The import will not remove anything for that service in that run.                                                                                      |
-| `bad-row`       | A row with an id whose other fields are of a wrong shape. The detail names the fields, never a value.                                                                                                                                       |
+| `bad-row`       | A row with an id whose other fields are of a wrong shape, in an activity list or in the infrastructure list (then the service of that infrastructure is reported as not in OSIRIS). The detail names the fields, never a value.             |
 | `no-doi`        | A publication without a DOI (or with something that is not one). It is not imported.                                                                                                                                                        |
 
 ## The id of an activity
