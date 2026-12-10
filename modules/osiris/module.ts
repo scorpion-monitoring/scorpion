@@ -1,10 +1,12 @@
 // The module `osiris` (docs/osiris-publications-plan.md, decision D3): the publications of services from an OSIRIS instance's
-// Portfolio API. Sprint 2 builds the adapter's use, the activity cache, the run tables, the account `osiris-sync` and the dry run;
-// the import (sprint 3) adds the job, the writes through bibliometrics and the held removals.
+// Portfolio API. Sprint 2 built the adapter's use, the activity cache, the run tables, the account `osiris-sync` and the dry run;
+// sprint 3 adds the weekly import with its writes through bibliometrics, its guards and the held removals. The run report pages
+// come with sprint 4.
 //
 // It finds a service's OSIRIS infrastructure by the service's identifier of the scheme its setting names (`denbi` by default,
 // the SRP id), read through registry.services (ADR-0061); it never imports denbi.srp. Without an address or the secret
 // `osiris.api-key` it reads nothing.
+import type { BibliometricsPublic } from '@scorpion/bibliometrics/public';
 import type { AuthzService } from '@scorpion/core-authz/public';
 import type { IdentityService } from '@scorpion/core-identity/public';
 import type { SettingsService } from '@scorpion/core-settings/public';
@@ -13,23 +15,42 @@ import {
   createStubOsirisClient,
   type OsirisClient,
 } from '@scorpion/integrations';
-import { defineModule } from '@scorpion/kernel';
+import { defineModule, type JobResult } from '@scorpion/kernel';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
 import { createAccountService, type AccountService } from './service/account.ts';
-import { createAccountCommand, createDryRunCommand } from './service/commands.ts';
+import {
+  createAccountCommand,
+  createDryRunCommand,
+  createImportCommand,
+} from './service/commands.ts';
 import { createDryRunService, type ClientConfig, type DryRunService } from './service/dry-run.ts';
-import { API_KEY_SECRET } from './service/permissions.ts';
+import { RUN_FINISHED_EVENT, runFinishedSchema } from './service/events.ts';
+import { createHeldService, type HeldService } from './service/held.ts';
+import { createImportService, type ImportService } from './service/import.ts';
+import { IMPORT_JOB, importJobResult } from './service/job.ts';
+import { API_KEY_SECRET, PERMISSION_ADMIN } from './service/permissions.ts';
 import { settingsSchema, type OsirisSettings } from './settings-schema.ts';
 
 export { settingsSchema, type OsirisSettings } from './settings-schema.ts';
 export type { DryRunReport, DryRunService, DryRunSummary } from './service/dry-run.ts';
 export type { AccountResult, AccountService, AccountState } from './service/account.ts';
+export type {
+  ImportFailure,
+  ImportReport,
+  ImportService,
+  ImportSummary,
+} from './service/import.ts';
+export type { HeldOutcome, HeldService } from './service/held.ts';
 export { SYNC_USERNAME } from './service/account.ts';
 
 /** What the module registers as its service. */
 export interface OsirisModuleService {
   /** The dry run (the command `osiris-dry-run`). */
   runs: DryRunService;
+  /** The import (the job `osiris.import` and the command `osiris-import`). */
+  imports: ImportService;
+  /** The removals an import held: release or dismiss them (`osiris.admin`). */
+  held: HeldService;
   /** The account the import writes as (the command `osiris-account`). */
   account: AccountService;
 }
@@ -57,8 +78,7 @@ export function createOsirisModule(options: OsirisOptions = {}) {
 
   return defineModule<
     OsirisModuleService,
-    // bibliometrics joins with the import (sprint 3), the first code that writes publications through its public service.
-    'core.authz' | 'core.identity' | 'core.settings' | 'registry.services',
+    'bibliometrics' | 'core.authz' | 'core.identity' | 'core.settings' | 'registry.services',
     never,
     OsirisSettings
   >({
@@ -67,7 +87,12 @@ export function createOsirisModule(options: OsirisOptions = {}) {
     version: '0.1.0',
     // The default prefix of the id: `osiris_` (ADR-0004).
 
-    // No permission yet: nothing of sprint 2 checks one. `osiris.admin` comes with the held removals (sprint 3).
+    permissions: {
+      [PERMISSION_ADMIN]: {
+        description:
+          'Release or dismiss the removals an OSIRIS import held, and read the run reports (Admin only)',
+      },
+    },
 
     // Edited with core.settings.write in the settings form; the Portfolio API key (the secret `osiris.api-key`) with
     // `pnpm scorpion set-secret osiris.api-key`.
@@ -76,8 +101,29 @@ export function createOsirisModule(options: OsirisOptions = {}) {
     schema: () => import('./db/schema.ts'),
     migrations: new URL('./migrations', import.meta.url),
 
+    events: {
+      // One per run, dry or import: ids and counts only. Nothing listens yet.
+      emits: { [RUN_FINISHED_EVENT]: runFinishedSchema },
+    },
+
+    jobs: [
+      {
+        // Weekly, Mondays at 02:00 UTC (before bibliometrics' monthly citation refresh of days 1 to 7 at 04:00), and once
+        // right after the schedule is created. Without the address or the secret osiris.api-key it does nothing: no request,
+        // no run row, one log line at info. A run that cannot read OSIRIS, or whose account cannot write, is stored with its
+        // reason and fails, so pg-boss tries again (three times, with backoff).
+        name: IMPORT_JOB,
+        schedule: '0 2 * * 1',
+        retry: { limit: 3, delaySeconds: 300, backoff: true },
+        timeoutSeconds: 3600,
+        handler: async (job, ctx): Promise<JobResult> =>
+          importJobResult(await need().imports.importAsSystem({ signal: job.signal }), ctx.log),
+      },
+    ],
+
     commands: [
       createDryRunCommand(() => need().runs),
+      createImportCommand(() => need().imports),
       // The account the import writes as (ADR-0052 decision 5; Admin, decision D5 of the plan).
       createAccountCommand(() => need().account),
     ],
@@ -86,20 +132,30 @@ export function createOsirisModule(options: OsirisOptions = {}) {
       const settingsService: SettingsService = ctx.deps['core.settings'];
       const services: ServicesPublic = ctx.deps['registry.services'];
       const testing = process.env.NODE_ENV === 'test';
-      const runs = createDryRunService(ctx, {
+      const reading = {
         settings: () => ctx.settings.get(),
         // Trusted read of the secrets store; the key goes only into the adapter's X-API-Key header.
         apiKey: () => settingsService.getSecret(API_KEY_SECRET),
         client:
           options.client ??
-          (testing ? () => createStubOsirisClient() : (config) => createOsirisClient(config)),
+          (testing
+            ? () => createStubOsirisClient()
+            : (config: ClientConfig) => createOsirisClient(config)),
         services,
         ...(options.clock ? { clock: options.clock } : {}),
-      });
+      };
+      const runs = createDryRunService(ctx, reading);
       const identity: IdentityService = ctx.deps['core.identity'];
       const authz: AuthzService = ctx.deps['core.authz'];
+      const publications: BibliometricsPublic['publications'] = ctx.deps.bibliometrics.publications;
       const account = createAccountService({ db: ctx.db, identity, authz });
-      service = { runs, account };
+      const imports = createImportService(ctx, { ...reading, account, publications });
+      const held = createHeldService(ctx, {
+        authz,
+        publications,
+        ...(options.clock ? { clock: options.clock } : {}),
+      });
+      service = { runs, imports, held, account };
       return service;
     },
   });

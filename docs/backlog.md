@@ -1458,4 +1458,25 @@ is not repeated here.
 - **The doi.org lookup of imported publications.** `bibliometrics`' setting `enabled` is on by default (the plan's D2 assumed it
   off), so each publication the import adds (sprint 3) is looked up at doi.org after its transaction. The first import may add
   hundreds (the dry run's "with a DOI" count says how many). Decide for `denbi` instances whether to keep it on, and whether the
-  import should batch or skip the lookup for DOIs whose metadata is stored already.
+  import should batch or skip the lookup for DOIs whose metadata is stored already. **Measured in sprint 3:** one lookup per DOI
+  added (`add` skips it when the DOI's metadata is stored `ok` already, e.g. from another service); the de.NBI instance's first
+  import adds 18 (December 2026), so nothing is needed yet. Each lookup happens inside the transaction of its publication's write
+  (plan §9, "As built"): with hundreds of adds and a slow doi.org, the job's 60 minutes are the limit to watch.
+
+## OSIRIS follow-ups (M16c sprint 3, docs/osiris-publications-plan.md)
+
+What sprint 3 of M16c (the import) found outside its scope.
+
+- **A command for held removals.** `releaseHeld` and `dismissHeld` have no entry point until sprint 4's routes and page. If a
+  held removal must be decided before sprint 4 ships, a command `osiris-held <run> <service> release|dismiss` (as a named admin,
+  `--as <username>`, so the audit names a person) would do; not built, the plan asks for none.
+- **The infrastructure list carries images.** The real `/portfolio/infrastructures` answers each infrastructure's `description`
+  and, for some, an `image` with base64 data (about 70 KB for one logo; 135 KB for five rows). With many infrastructures the page
+  of 100 could reach the adapter's 5 MB body cap (`too-large`, the run fails). Watch it; if it happens, ask OSIRIS for a smaller
+  page or a field list, or lower the page size of that list.
+- **Old held removals pile up.** Each run that finds the same removals over the hold limit stores them again (one set per run),
+  until an admin decides one; deciding the newest set makes the older ones `stale` at their decision. Sprint 4's page should show
+  only the latest undecided set per service, or a run should drop the undecided sets of a service it holds again.
+- **The DOI cache is read again monthly.** Since sprint 3 every detail, one with a DOI too, is read again after `refetchAfterDays`
+  (default 30): about one OSIRIS request per publication per month. If that grows large, a separate, longer refetch for `ok`
+  details is the knob.

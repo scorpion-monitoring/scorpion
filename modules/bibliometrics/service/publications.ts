@@ -15,9 +15,15 @@ import {
 } from '@scorpion/contracts';
 import type { AuthzService } from '@scorpion/core-authz/public';
 import { normaliseDoi, type DoiResolver, type DoiResult } from '@scorpion/integrations';
-import { ids, type AuditActor, type Db, type ModuleContext } from '@scorpion/kernel';
+import {
+  activeTransaction,
+  ids,
+  type AuditActor,
+  type Db,
+  type ModuleContext,
+} from '@scorpion/kernel';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { doiMetadata, publication } from '../db/schema.ts';
 import type { CitationService, ServiceCitations } from './citations.ts';
 import type { RetrievalService, RetrievalState } from './retrieval.ts';
@@ -106,6 +112,13 @@ export interface PublicationsService {
     publicationId: string,
     issued: unknown,
   ): Promise<Publication>;
+  /**
+   * The ids of the service's publications of these DOIs, by normalised DOI; a DOI the service does not list is absent, and one
+   * that is not a DOI is ignored. **A trusted read**: it checks no permission and no route calls it. For trusted code that adds
+   * publications and must find the one a 409 points to (the OSIRIS import, docs/osiris-publications-plan.md §5 step 4) without
+   * reading the message of the error. Reads through the caller's transaction when there is one.
+   */
+  findByDoisAsSystem(serviceId: string, dois: readonly string[]): Promise<Map<string, string>>;
 }
 
 export interface PublicationsDeps {
@@ -510,6 +523,33 @@ export function createPublicationsService(
       const [meta] = await db.select().from(doiMetadata).where(eq(doiMetadata.doi, row.doi));
       const known = (await deps.citations.latest([row.doi])).counts.get(row.doi);
       return publicationOf(row, meta ?? null, known);
+    },
+
+    async findByDoisAsSystem(serviceId, dois) {
+      const found = new Map<string, string>();
+      if (!uuidPattern.test(serviceId)) return found;
+      const wanted = [
+        ...new Set(
+          dois.flatMap((raw) => {
+            const checked = normaliseDoi(raw);
+            return checked.ok ? [checked.doi] : [];
+          }),
+        ),
+      ];
+      const reader = activeTransaction() ?? db;
+      for (let i = 0; i < wanted.length; i += 500) {
+        const rows = await reader
+          .select({ id: publication.id, doi: publication.doi })
+          .from(publication)
+          .where(
+            and(
+              eq(publication.serviceId, serviceId.toLowerCase()),
+              inArray(publication.doi, wanted.slice(i, i + 500)),
+            ),
+          );
+        for (const row of rows) found.set(row.doi, row.id);
+      }
+      return found;
     },
   };
 }

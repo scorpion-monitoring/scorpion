@@ -1,6 +1,6 @@
 # Implementation plan: publications of services from OSIRIS
 
-Status: **sprints 1 and 2 built, 2026-12-10** (D1 to D5 decided). Milestone **M16c**, released as `0.22.0` (D1). Scope comes from a
+Status: **sprints 1 to 3 built, 2026-12-10** (D1 to D5 decided). Milestone **M16c**, released as `0.22.0` (D1). Scope comes from a
 brainstorm with the maintainer on 2026-12-10; the decisions taken there are listed in §2 and are not open again.
 
 Size M: **four sprints, one pull request each**. It adds **one module** (`modules/osiris`, package `@scorpion/osiris`, id
@@ -105,11 +105,32 @@ pages of the wiki. Every row holds; what the docs say beyond it or differently:
   matters only for browsers.
 - **Rendered fields** (`html`, `print`, `icon`) carry HTML and `**PORTAL**` placeholders; the adapter drops them (they name authors).
 
-**Counts of the dry run against the real OSIRIS** (§8's "done when"): **to be filled** when the address and a key are at hand.
+**Counts of the dry run against the real OSIRIS** (§8's "done when"), 2026-12-10, `https://osiris.denbi.de` with a Portfolio key:
+the module's adapter (`createOsirisClient`) and the dry run's counting rules over the 146 SRP ids of the dev instance's copy
+(`docs/srp-settings/service-srp-ids.tsv`), not the command on a deployed instance (no test instance with the services was at hand).
 
 | Services with an id | Found in OSIRIS | Not in OSIRIS | Activities | Publications | With a DOI | Without a DOI | Affiliated | `idFallbacks` |
 | ------------------- | --------------- | ------------- | ---------- | ------------ | ---------- | ------------- | ---------- | ------------- |
-| –                   | –               | –             | –          | –            | –          | –             | –          | –             |
+| 146                 | 5               | 141           | 19         | 19           | 18         | 1             | 9          | 19            |
+
+OSIRIS lists five public infrastructures, no unclaimed one, no row of a wrong shape and no bad id; 18 distinct DOIs. Four of the
+five infrastructures have no activity yet; CATS has 19 publications.
+
+**Checked against the real responses on 2026-12-10 (sprint 3).** Every row of the tables above holds; what the real answers show
+beyond them:
+
+- **The infrastructure ids are SRP ids** (lower-case UUIDs): all five, ACEseq, Alfred, AlignmentAndQCWorkflows, BacDive and CATS,
+  are the SRP ids of approved services of the dev instance. §2 item 2 holds (§3's hand check).
+- **The activity list** answers exactly the docs' shape: `_id.$oid` and no `id` on every row (so `idFallbacks` is every row), with
+  `limit` and `offset` on a page that has rows. **An empty list answers `{ status: 200, count: 0, data: [] }` without `limit` and
+  `offset`**; the adapter takes it as complete.
+- **The detail** answers an object (`count` 22 to 24, the number of its fields), with `month: null` for one publication (and
+  `doi: null` for the same), and fields the docs do not name: `journal`, `fields`, `bibtex`, `ris`, `infrastructures`, `topics`,
+  `depts`, `connected_activities`, `news`. The parse drops them; `bibtex`, `ris`, `fields` and `print` name the authors.
+- **The infrastructure list is heavy:** each row carries its `description`, and one an `image` object with about 70 KB of base64
+  and its uploader's name (135 KB for five rows). Backlog: the body cap.
+- The adapter read every real answer without a change. A sanitised copy is the fixture `OSIRIS_REAL_SNAPSHOT`
+  (`packages/integrations/src/fixtures/osiris/real/`), next to the invented one, which keeps the cases the real data lacks.
 
 ## 2. Decided in the brainstorm (2026-12-10)
 
@@ -135,6 +156,12 @@ pages of the wiki. Every row holds; what the docs say beyond it or differently:
 - [ ] A **snapshot of real responses** for the fixtures: the infrastructure list, the activities of two infrastructures (one
       with a publication without a DOI, one with a non-publication activity) and the details of their publications, with
       the personal data removed (`authors[].name`, `orcid`). It goes under `packages/integrations/src/fixtures/osiris/`.
+
+**At sprint 3 (2026-12-10):** the base URL (`https://osiris.denbi.de`) and a Portfolio key came from the maintainer; the
+infrastructure list answered 200. The hand check holds for every infrastructure OSIRIS lists (five, all SRP ids of approved
+services, §1). A snapshot was taken and sanitised into `OSIRIS_REAL_SNAPSHOT`; the invented fixtures stay for the edge cases the
+real data lacks (only one infrastructure has activities, none of them is no publication, none is hidden). The run on a test
+instance (§9's "done when") is still to do.
 
 **Still open after sprint 2 (2026-12-10):** none of the three was at hand. Sprint 2 built the adapter on the shapes of the docs and
 wrote **invented** fixtures (`packages/integrations/src/fixtures/osiris/`, said so in their header); the real snapshot is still
@@ -388,6 +415,55 @@ adds it again (D4).
 
 **Done when:** on the test instance, a run adds the publications OSIRIS lists for the services with an id, a second run
 writes nothing, and removing a test activity's infrastructure tag in OSIRIS removes its publication at the next run.
+
+**As built (2026-12-10), where it differs from the items above:**
+
+- **"Done when" over the real snapshot, not on the test instance.** No test instance with the services was at hand.
+  `osiris/service/import.test.ts` ("§9's done when") runs the import over the sanitised real snapshot (Testcontainers, two services
+  carrying the CATS and ACEseq ids): the first run adds 18 publications (one without a DOI skipped), the second writes nothing (no
+  publication, no audit entry, only its own event), and dropping one activity from CATS' list (its tag removed) removes its
+  publication at the next run. The run on the test instance stays to do.
+- **The id a 409 points to (step 0.2).** `bibliometrics`' `Conflict` carries the id only in its message, and none after a race of
+  two adds (unique violation). The import never parses the message: `bibliometrics` gained the trusted read
+  `publications.findByDoisAsSystem(serviceId, dois)` (ids by normalised DOI, through the caller's transaction when there is one),
+  documented in its README and tested (another service's never answered, the race, inside a transaction). The import also uses it
+  before any add, to link a DOI the service lists already without calling `add`, and to see that a person removed an owned
+  publication (D4: added again) or added it again (theirs: not owned).
+- **The unit of one service (step 0.3).** `add` and `remove` join a caller's transaction: their `db.tx()` becomes a savepoint
+  of it (the kernel's AsyncLocalStorage, as ADR-0061 decision 5), tested in `bibliometrics`. But `add` reads through `db`, and looks
+  the DOI up at doi.org before it returns, so one transaction per service would hold a connection across every lookup and hide
+  the service's own uncommitted publications from `add`'s duplicate check. **The unit is one publication:** its write through
+  bibliometrics and its `osiris_import` row in one transaction of `osiris`, so neither is ever left without the other. §4 still
+  holds: every write of a service is planned after its complete read and before any write; the adds go first and a failed add
+  stops the service's removals for the run; a failing service is caught, reported (`write-failed`) and the run goes on; a crash
+  mid-service leaves whole units only, and the next run continues from them.
+- **A changed DOI (decided with the maintainer).** §5's table said an `ok` detail is never read again, which made step 5's "DOI
+  changed" unreachable. Every detail, one with a DOI too, is now read again after `refetchAfterDays` (dry run and import alike;
+  sprint 2's test changed). `osiris_import` has a column **`doi`**, the DOI the row stands for, which the plan's list did not name.
+  A changed DOI adds the new one first, then removes the old (one unit); a detail now without a DOI removes an owned publication; a
+  detail not shown or failed keeps the row as it is.
+- **Two activities, one DOI.** The second gets a row from the 409, not owned. When the owning activity goes while the other stays,
+  the other row takes the ownership over and nothing is removed; the publication goes when the last one goes.
+- **The hold limit** counts the owned rows whose publication would be removed, against the service's owned rows. Held and blocked
+  removals leave their rows as they were (not marked seen), so `releaseHeld` can tell a removal still due from one a later run saw
+  again (`stale`, by the UUIDv7 order of the runs). Non-owned rows of activities that are gone are deleted with the removals (under
+  the same guards); they never remove anything.
+- **Held removals.** `osiris_held_removal` has a `decision` (`released`, `dismissed`) next to `decided_at` and `decided_by` (a
+  check: all three or none). `releaseHeld` and `dismissHeld` answer `{ removed, kept, gone, stale }`: 403 without `osiris.admin`,
+  422 for an id that is no UUID, 404 when the run held nothing of the service, 409 when it was decided. Each is one transaction
+  with the audit entry `osiris.held.released` or `.dismissed` (subject the run); the removals are bibliometrics' as the admin. No
+  command (backlog).
+- **New problem kinds** `write-failed`, `removals-held` and `removals-blocked`; the import's summary adds `linked`, `writeFailed`
+  and `blocked`. The event's payload is the one the sprint named; the dry run emits it too.
+- **The doi.org lookup (step 0.4).** `bibliometrics`' default is unchanged. One lookup per DOI added, none when its metadata is
+  stored `ok` already (another service's add of the same DOI): 2 for 3 adds in the stub test, **18** for the real snapshot's first
+  run, so the de.NBI instance's first import costs 18 lookups.
+- **The account and permissions (step 0.5).** Admin holds every permission, so `osiris-sync` holds the scoped
+  `bibliometrics.publication.write` on any service; `remove` deletes by id and service and answers 404 for another service's
+  publication (bibliometrics' tests). `osiris.admin` is Admin only: no role grant, no route, so the token tree and
+  `docs/security/authorization.md` are unchanged (`authorization-doc.test.ts` passes).
+- **The job** has the plan's schedule, retry and timeout. In the e2e stack (no address, no key) it logs one line at info and stores
+  nothing. **`makeOsirisImport`** joined `packages/testing`.
 
 ## 10. Sprint 4: report, origin on the list, release
 

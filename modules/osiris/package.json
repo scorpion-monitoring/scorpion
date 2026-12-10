@@ -13,6 +13,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@scorpion/bibliometrics": "workspace:*",
     "@scorpion/contracts": "workspace:*",
     "@scorpion/core-authz": "workspace:*",
     "@scorpion/core-identity": "workspace:*",
@@ -24,7 +25,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@scorpion/bibliometrics": "workspace:*",
     "@scorpion/core-audit": "workspace:*",
     "@scorpion/core-blob": "workspace:*",
     "@scorpion/core-notifications": "workspace:*",

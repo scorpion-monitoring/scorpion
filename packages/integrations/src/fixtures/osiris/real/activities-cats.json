@@ -1,0 +1,293 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "status": 200,
+  "count": 19,
+  "data": [
+    {
+      "_id": {
+        "$oid": "6925ba02a9fbd391d60eded2"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2025,
+      "month": 2,
+      "day": null,
+      "affiliated": true,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "691ee05d419a9256bb0e3222"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2025,
+      "month": 1,
+      "day": 18,
+      "affiliated": true,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "691ee28432a3b2ee1c058d92"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2024,
+      "month": 12,
+      "day": 19,
+      "affiliated": true,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "680b6ca95f1887b7920e44ed"
+      },
+      "type": "publication",
+      "year": 2024,
+      "month": null,
+      "day": null,
+      "subtype": "article",
+      "affiliated": true,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6960f65dff6c3bf83b0d0342"
+      },
+      "type": "publication",
+      "subtype": "chapter",
+      "year": 2022,
+      "month": 4,
+      "day": 16,
+      "affiliated": true,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Book chapter'><i class='ph text-publication ph-book-bookmark'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a66ebf3f11278c107ef85"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2020,
+      "month": 12,
+      "day": 10,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a6723ba7b2f680c027c92"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2020,
+      "month": 12,
+      "day": 10,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6960f772ff6c3bf83b0d0343"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2020,
+      "month": 6,
+      "day": 11,
+      "affiliated": true,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6960f7e293db4d58b3036002"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2020,
+      "month": 5,
+      "day": null,
+      "affiliated": true,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a677cb47fbc341d07af54"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2019,
+      "month": 10,
+      "day": 15,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a67a51ddcfde8b205e504"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2019,
+      "month": 7,
+      "day": null,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a6822f3f11278c107ef86"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2019,
+      "month": 2,
+      "day": null,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a67ffb6136f865f063e02"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2019,
+      "month": 1,
+      "day": null,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6960f8833e7427066f049ec2"
+      },
+      "type": "publication",
+      "subtype": "chapter",
+      "year": 2018,
+      "month": 8,
+      "day": 19,
+      "affiliated": true,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Book chapter'><i class='ph text-publication ph-book-bookmark'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a6898d8ba74cf3d0022a3"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2017,
+      "month": 11,
+      "day": null,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a68bb11d18cf8000cd203"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2017,
+      "month": 11,
+      "day": null,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6960f9e00c9fc1b01c0a9562"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2017,
+      "month": 8,
+      "day": 15,
+      "affiliated": true,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a68f6b2c339e9190dac22"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2016,
+      "month": 3,
+      "day": null,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    },
+    {
+      "_id": {
+        "$oid": "6b1a686bba7b2f680c027c93"
+      },
+      "type": "publication",
+      "subtype": "article",
+      "year": 2014,
+      "month": null,
+      "day": null,
+      "affiliated": false,
+      "html": "(removed: names people)",
+      "print": "(removed: names people)",
+      "search": "(removed: names people)",
+      "icon": "<span data-toggle='tooltip' data-title='Journal Article'><i class='ph text-publication ph-file-text'></i></span>"
+    }
+  ]
+}

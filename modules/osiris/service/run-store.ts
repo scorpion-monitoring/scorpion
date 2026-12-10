@@ -1,8 +1,9 @@
-// The writes of the module's own tables that the dry run (and the import of sprint 3) share: the activity cache and the run with
-// its problems.
+// The writes of the module's own tables that the dry run and the import share: the activity cache, and the run with its
+// problems, its held removals and its event.
 import { ids, type ModuleContext } from '@scorpion/kernel';
 import { inArray, lt } from 'drizzle-orm';
-import { activity, problem, run } from '../db/schema.ts';
+import { activity, heldRemoval, problem, run } from '../db/schema.ts';
+import { RUN_FINISHED_EVENT, type RunFinished } from './events.ts';
 import type { ActivityState, ProblemLine, RunMode } from './kinds.ts';
 
 /** A row of the activity cache. */
@@ -75,11 +76,23 @@ export interface StoredRun {
   error: string | null;
   counts: RunCounts;
   problems: readonly ProblemLine[];
+  /** The removals the hold limit kept back (an import only). */
+  held?: readonly HeldLine[];
   summary: object;
 }
 
-/** Stores the run and its problems and deletes the runs older than the retention, in one transaction. */
-export async function storeRun(ctx: Pick<ModuleContext, 'db'>, input: StoredRun) {
+/** A removal the hold limit kept back: the publication the import would have removed, and the activity it stood for. */
+export interface HeldLine {
+  serviceId: string;
+  publicationId: string;
+  activityId: string;
+}
+
+/**
+ * Stores the run, its problems and its held removals, deletes the runs older than the retention, and emits
+ * `osiris.run.finished`, in one transaction.
+ */
+export async function storeRun(ctx: Pick<ModuleContext, 'db' | 'events'>, input: StoredRun) {
   const retention = new Date(input.finishedAt.getTime() - input.retentionDays * 86_400_000);
   await ctx.db.tx(async (tx) => {
     await tx.delete(run).where(lt(run.startedAt, retention));
@@ -102,5 +115,27 @@ export async function storeRun(ctx: Pick<ModuleContext, 'db'>, input: StoredRun)
           detail: line.detail.slice(0, 2000),
         })),
       );
+    const held = input.held ?? [];
+    for (let i = 0; i < held.length; i += 500)
+      await tx
+        .insert(heldRemoval)
+        .values(
+          held.slice(i, i + 500).map((line) => ({ id: ids.uuidv7(), runId: input.runId, ...line })),
+        );
+    const payload: RunFinished = {
+      runId: input.runId,
+      mode: input.mode,
+      failed: input.error,
+      services: input.counts.services,
+      found: input.counts.found,
+      skipped: input.counts.skipped,
+      publications: input.counts.publications,
+      added: input.counts.added,
+      removed: input.counts.removed,
+      held: input.counts.held,
+      idFallbacks: input.counts.idFallbacks,
+      problems: input.problems.length,
+    };
+    await ctx.events.emit(RUN_FINISHED_EVENT, payload);
   });
 }

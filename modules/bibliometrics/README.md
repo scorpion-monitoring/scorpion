@@ -8,8 +8,9 @@ Status: M16 done (sprint 3). The service page has a section "Publications"; the 
 Bibliographic KPIs, new citations and publications per month ([below](#the-bibliographic-kpis)).
 
 Dependencies: `core.authz`, `core.settings`, `registry.services`, `kpi.framework` (the indicator of the KPI) and
-`kpi.ingestion` (its trusted write); `core.ui-shell` is an optional peer (the `ui` entry runs in its web app). Nothing
-depends on `bibliometrics`.
+`kpi.ingestion` (its trusted write); `core.ui-shell` is an optional peer (the `ui` entry runs in its web app). `osiris` depends
+on it: its import adds and removes publications through `publications.add` and `remove` as its account, and reads
+`findByDoisAsSystem` ([below](#for-trusted-code)).
 
 The manifest (`module.ts`) is the reference for the permissions, the settings and their meaning
 (`pnpm scorpion docs:export`). This file says what the manifest cannot.
@@ -232,6 +233,15 @@ the month or day a member of the provider gives; it wins over the agency's date 
 Publications KPI, and `null` takes it back. Not before 1900 and not after the current month (422 naming `issued`).
 The list answers it as `issued`, says per row whether a month is known (`monthKnown`) and counts the service's
 publications without one (`undated`).
+
+## For trusted code
+
+`publications.findByDoisAsSystem(serviceId, dois)` answers the ids of the service's publications of these DOIs, by normalised
+DOI (a DOI the service does not list is absent; one that is not a DOI is ignored). It checks no permission and no route calls it.
+It exists so that trusted code which adds publications can find the publication a 409 points to without reading the error's
+message, also when two adds raced and the 409 carries no id. Inside a caller's `ctx.db.tx()` it reads through that transaction.
+`add` and `remove` join a caller's transaction too (their own `tx()` becomes a savepoint of it), but `add` looks the DOI up at
+doi.org before it returns: a caller that wraps it holds its transaction open for that lookup.
 
 ## Audit
 

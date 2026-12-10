@@ -940,6 +940,9 @@ importers:
 
   modules/osiris:
     dependencies:
+      '@scorpion/bibliometrics':
+        specifier: workspace:*
+        version: link:../bibliometrics
       '@scorpion/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -968,9 +971,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@scorpion/bibliometrics':
-        specifier: workspace:*
-        version: link:../bibliometrics
       '@scorpion/core-audit':
         specifier: workspace:*
         version: link:../core-audit

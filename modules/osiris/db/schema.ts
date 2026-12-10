@@ -1,9 +1,10 @@
 // The tables of osiris (docs/osiris-publications-plan.md §5). Names start with `osiris_` (the default prefix of the id).
 // Create a migration after a change: `pnpm db:generate --filter @scorpion/osiris`.
 //
-// Sprint 2 builds the activity cache, the run and the problem tables; sprint 3 adds the import and the held removals. No pg
-// enum: the mode and the state are checked by constraints, the problem kinds are text. No column refers to another module's
-// tables: a service id is a plain uuid checked through registry.services.
+// Sprint 2 built the activity cache, the run and the problem tables; sprint 3 adds the import and the held removals. No pg
+// enum: the mode, the state and the decision are checked by constraints, the problem kinds are text. No column refers to
+// another module's tables: a service id is a plain uuid checked through registry.services, a publication id a plain uuid of
+// bibliometrics, changed only through its public service.
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -12,11 +13,12 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { ACTIVITY_STATES, RUN_MODES } from '../service/kinds.ts';
+import { ACTIVITY_STATES, HELD_DECISIONS, RUN_MODES } from '../service/kinds.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const inList = (column: string, values: readonly string[]) =>
@@ -97,4 +99,64 @@ export const problem = pgTable(
     detail: text().notNull().default(''),
   },
   (table) => [index('osiris_problem_run_idx').on(table.runId)],
+);
+
+/**
+ * What the import knows of one activity of one service (plan §5): the publication it stands for and whether the import added
+ * it (`owned`). Only owned rows are ever removed; a row made from a 409 (the service listed the DOI already) is never owned.
+ * `doi` is the DOI the row was made for, so a DOI changed in OSIRIS is seen. The run ids are UUIDv7 (ordered by time) and refer
+ * to no row: a run is deleted after `runRetentionDays`, its import rows stay.
+ */
+export const importRow = pgTable(
+  'osiris_import',
+  {
+    serviceId: uuid('service_id').notNull(),
+    activityId: text('activity_id').notNull(),
+    publicationId: uuid('publication_id'),
+    doi: text().notNull(),
+    owned: boolean().notNull(),
+    firstSeenRun: uuid('first_seen_run').notNull(),
+    lastSeenRun: uuid('last_seen_run').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.serviceId, table.activityId] }),
+    check('osiris_import_activity_check', sql`${table.activityId} ~ '^[0-9a-f]{24}$'`),
+    // An owned row always names the publication the import added.
+    check(
+      'osiris_import_owned_check',
+      sql`not ${table.owned} or ${table.publicationId} is not null`,
+    ),
+    index('osiris_import_publication_idx').on(table.serviceId, table.publicationId),
+  ],
+);
+
+/**
+ * A removal the hold limit kept back (plan §5 "Settings"): the import found it but did not remove the publication. An admin
+ * releases it (the publication is removed, as that admin) or dismisses it (the publication stays and its import row is no
+ * longer owned). Deleted with its run.
+ */
+export const heldRemoval = pgTable(
+  'osiris_held_removal',
+  {
+    id: uuid().primaryKey(), // UUIDv7
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => run.id, { onDelete: 'cascade' }),
+    serviceId: uuid('service_id').notNull(),
+    publicationId: uuid('publication_id').notNull(),
+    activityId: text('activity_id').notNull(),
+    decision: text(),
+    decidedAt: timestamptz('decided_at'),
+    /** The user who released or dismissed it (core.identity); no foreign key, as the audit keeps the name. */
+    decidedBy: uuid('decided_by'),
+  },
+  (table) => [
+    check(
+      'osiris_held_removal_decision_check',
+      sql.raw(
+        `(decision is null and decided_at is null and decided_by is null) or (decision in (${HELD_DECISIONS.map((value) => `'${value}'`).join(', ')}) and decided_at is not null and decided_by is not null)`,
+      ),
+    ),
+    index('osiris_held_removal_run_idx').on(table.runId, table.serviceId),
+  ],
 );
