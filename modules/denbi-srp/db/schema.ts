@@ -95,7 +95,7 @@ export const link = pgTable(
       .primaryKey()
       .references(() => record.srpId),
     decision: text().notNull(),
-    /** A service of registry.services, checked through its public service; no foreign key into `svc_*`. */
+    /** A service of registry.services, checked through its public service; no foreign key into the tables of registry.services. */
     serviceId: uuid('service_id').unique('denbi_srp_link_service_unique'),
     /** The user who decided; an opaque id, no foreign key (a purged account keeps its decisions). */
     decidedBy: uuid('decided_by').notNull(),
@@ -118,7 +118,7 @@ export const link = pgTable(
  * `description` gets the plain text. One row per service the sync wrote; none when the SRP has no description.
  */
 export const description = pgTable('denbi_srp_description', {
-  /** A service of registry.services; no foreign key into `svc_*`. */
+  /** A service of registry.services; no foreign key into the tables of registry.services. */
   serviceId: uuid('service_id').primaryKey(),
   markdown: text().notNull(),
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),

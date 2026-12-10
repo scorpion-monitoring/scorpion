@@ -15764,6 +15764,119 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/denbi-srp/mappings/unmapped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the last run saw without a mapping
+         * @description The host institute labels, service centers and SRP categories of the newest run that read the SRP, each with its number of records, that the settings do not map (or map to something that does not exist or fit), compared with the settings as they are now. A mapping is written through `PUT /settings/denbi.srp`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The unmapped values and the warnings. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The run the lists come from: the newest that read the SRP. `null` before the first. */
+                            run: {
+                                /** Format: uuid */
+                                id: string;
+                                /** @enum {string} */
+                                mode: "dry" | "sync";
+                                /** Format: date-time */
+                                finishedAt: string;
+                            } | null;
+                            /** @description Host institute labels without a provider, most records first. */
+                            institutes: {
+                                label: string;
+                                records: number;
+                                /**
+                                 * @description `unmapped`: no row of the setting names it. `invalid`: its row names an organisation that is gone or of the wrong type, or a KPI set slug that names no set.
+                                 * @enum {string}
+                                 */
+                                state: "unmapped" | "invalid";
+                            }[];
+                            /** @description Service centers without a consortium, most records first. */
+                            serviceCenters: {
+                                id: string;
+                                shortName: string | null;
+                                records: number;
+                                /**
+                                 * @description `unmapped`: no row of the setting names it. `invalid`: its row names an organisation that is gone or of the wrong type, or a KPI set slug that names no set.
+                                 * @enum {string}
+                                 */
+                                state: "unmapped" | "invalid";
+                            }[];
+                            /** @description SRP categories without a KPI set, by id. */
+                            categories: {
+                                id: number;
+                                name: string;
+                                records: number;
+                                /**
+                                 * @description `unmapped`: no row of the setting names it. `invalid`: its row names an organisation that is gone or of the wrong type, or a KPI set slug that names no set.
+                                 * @enum {string}
+                                 */
+                                state: "unmapped" | "invalid";
+                            }[];
+                            /** @description Records of the run that an empty setting would hit: every create fails without `newServiceStage`; every contact address is left out without `contactType`. `null`: set, or nothing hit. */
+                            warnings: {
+                                newServiceStage: number | null;
+                                contactType: number | null;
+                            };
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not allowed. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/denbi-srp/records": {
         parameters: {
             query?: never;

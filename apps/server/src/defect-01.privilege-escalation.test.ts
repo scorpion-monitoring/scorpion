@@ -1795,7 +1795,7 @@ describe('defect 1: the publication routes', () => {
 
 describe('defect 1: the SRP sync routes', () => {
   // denbi.srp (the `denbi` and `full` profiles, docs/srp-sync-plan.md). Sprint 1's dry run is a CLI command; sprint 2 adds the routes of the
-  // matching page and the run report, every one behind `denbi.srp.admin` (Admin only; no other role holds it), checked by the
+  // matching page and the run report, sprint 4 the read of the mappings page, every one behind `denbi.srp.admin` (Admin only; no other role holds it), checked by the
   // pipeline and again by the service. `ok` is the status an Admin gets for the sample.
   const RECORD = 'b0000000-0000-4000-8000-0000000000d1';
   const SRP_SAMPLES: Record<
@@ -1829,6 +1829,11 @@ describe('defect 1: the SRP sync routes', () => {
     'GET /denbi-srp/runs/{runId}/problems': {
       ok: 200,
       sample: (run) => ({ method: 'GET', path: `/denbi-srp/runs/${run}/problems` }),
+    },
+    // Sprint 4: what the last run saw without a mapping. The mappings themselves are saved through PUT /settings/{module}.
+    'GET /denbi-srp/mappings/unmapped': {
+      ok: 200,
+      sample: () => ({ method: 'GET', path: '/denbi-srp/mappings/unmapped' }),
     },
   };
   const startSrp = () => app.start({ tokenCacheTtlMs: 0, srp: true });

@@ -4,16 +4,20 @@ Keeps the services of a de.NBI instance in step with the de.NBI **Service Regist
 service's metadata, Scorpion its KPIs. In the profiles `denbi` and `full` (`full` so that the e2e tests cover its pages; ADR-0058, amended). Spec: [docs/srp-sync-spec.md](../../docs/srp-sync-spec.md);
 plan: [docs/srp-sync-plan.md](../../docs/srp-sync-plan.md).
 
-**Sprint 3 (this state):** the SRP adapter, the settings, the dry run and the sync's account (sprint 1); the matching page with
-its reverse list and the run report (sprint 2); the daily sync job and the command `srp-sync`, which write services, KPI sets
-and logos (sprint 3). The mapping pickers and EDAM topics in schema.org (sprint 4) are not built yet.
+**Sprint 4 (this state, built as planned):** the SRP adapter, the settings, the dry run and the sync's account (sprint 1); the
+matching page with its reverse list and the run report (sprint 2); the daily sync job and the command `srp-sync`, which write
+services, KPI sets and logos (sprint 3); the mappings page with its pickers, the EDAM topics in the Schema.org profile and the
+notice to the provider when the sync changed a service's KPIs (sprint 4). Decisions: [ADR-0060](../../docs/adr/0060-denbi-srp-sync.md).
 
-The permissions, settings, the event, the job, the commands, the pages and their navigation entry are declared in the manifest
-([module.ts](module.ts)); this file says what the manifest cannot.
+The permissions, settings, the event, the job, the commands, the pages and their navigation entry, the mail template, the
+Schema.org contributor and the settings check are declared in the manifest ([module.ts](module.ts)); this file says what the
+manifest cannot.
 
-**Depends on** core.authz, core.blob (its upload cap for logos), core.identity, core.settings, registry.organisations,
-registry.services (reads; `create`, `update`, `get`, `setIcon`, `setPublication` as the sync's account) and kpi.framework
-(`sets.list`, `sets.get`, `serviceKpis.get`, `serviceKpis.set` as the sync's account, and `MAX_EXTRAS`). The logo fetch and the
+**Depends on** core.authz, core.blob (its upload cap for logos), core.identity, core.notifications (`enqueueTemplate`, for the
+notice), core.settings, registry.organisations (reads, and `listApprovedMemberIdsAsSystem` for the notice's recipients),
+registry.services (reads; `create`, `update`, `get`, `setIcon`, `setPublication` as the sync's account; its registry
+`service.profileContributor`) and kpi.framework (`sets.list`, `sets.get`, `serviceKpis.get`, `serviceKpis.set` as the sync's
+account, and `MAX_EXTRAS`). The logo fetch and the
 address-range check come from `packages/integrations`. No new runtime dependency.
 
 ## Before the first run
@@ -72,9 +76,33 @@ Next to them, `terminatedStage` (default `TERM`, a key of the stage vocabulary) 
 `newServiceStage`, `newServicePublic` and `contactType` say what a created service gets. A KPI set slug that names no set is
 reported once as `mapping-invalid` and its category counts as unmapped.
 
-The organisation of a mapping must exist and have the right type (provider, consortium); an entry that does not is ignored
-and reported once as `mapping-invalid`. Until the pickers of sprint 4, the organisation id is the UUID in the organisation's
-page address.
+The organisation of a mapping must exist and have the right type (provider, consortium). **Every save checks it** (the
+module's entry of `settings.check`, ADR-0057): a row that is new or names another organisation than before is refused with a 422
+at that row (`is not a provider`, `is not a consortium`, `names no organisation`), from the mappings page, the generic settings
+form or code alike. A row saved before, whose organisation was deleted later, never blocks saving the other settings: the run
+ignores it and reports it once as `mapping-invalid`. A KPI set slug is not checked on save (kpi.framework offers no trusted read
+of sets by slug); the run reports one that names no set.
+
+### The mappings page
+
+Administration → SRP matching → **Mappings** (`/admin/srp/mappings`, `denbi.srp.admin`) lists, from the newest run that read the
+SRP (dry or not; a failed run is skipped), the **host institute labels without a provider**, the **service centers without a
+consortium** and the **SRP categories without a KPI set**, each with the number of that run's records that use it, compared with
+the settings **as they are now**: a row goes as soon as it is mapped. A row whose mapping names something that does not exist or
+does not fit is listed as such.
+
+- **Choose a provider…** and **Choose a consortium…** search the organisations of that type (registry.organisations'
+  `GET /organisations`) and save the row; **KPI set** with **Save** does the same for a category. A save goes through core.settings'
+  own `PUT /settings/denbi.srp` with the version the page read: when someone saved meanwhile it is refused (409) and the page
+  reloads. This module has no write route for the settings.
+- An organisation that does not exist yet is not created here: the dialog links to the organisation form
+  (`/admin/organisations/new`).
+- **Warnings** above the lists: "Stage of a new service" empty while records of that run would be created (each would fail
+  `write-failed`), and "Contact type" empty while records would be written (each would lose its contact address), with the number
+  of records and a link to the settings.
+
+The read behind it is `GET /api/internal/denbi-srp/mappings/unmapped` (`denbi.srp.admin`, checked again in the service). Every run
+stores the categories, labels and centers it saw in its summary, so a sync run feeds the page as a dry run does.
 
 ## The problems
 
@@ -131,9 +159,9 @@ problem lines grouped by kind in the order of [the problems table](#the-problems
 and a filter per kind.
 
 All of this goes through the internal API under `/api/internal/denbi-srp/` (records, a record's decision, the unlinked services,
-the runs, a run's problems), every route behind `denbi.srp.admin`, checked again in the service. Lists use the envelope with
+the runs, a run's problems, and the mappings page's unmapped values), every route behind `denbi.srp.admin`, checked again in the service. Lists use the envelope with
 0-based pages and a stable sort. The services are read through `registry.services` (every provider's services, since
-`listForPickerAsSystem` stops at 200); a link holds a plain service id, never a foreign key into `svc_*`.
+`listForPickerAsSystem` stops at 200); a link holds a plain service id, never a foreign key into the tables of registry.services.
 
 ### Deciding the approved records
 
@@ -217,3 +245,30 @@ service), `.publish` when new services are made public, `kpi.framework.service.k
 `registry.organisations.organisation.read`. A module cannot contribute a role of its own yet: core.authz seeds three fixed roles,
 and `authz.defaultRole` only adds permissions to them, so a narrow role needs a change to core.authz (backlog). The dry run
 needs no account: it only reads. The sync checks the account before it reads the SRP.
+
+## EDAM topics in the Schema.org profile
+
+The module contributes one entry to registry.services' `service.profileContributor` (`denbi-srp-edam`): the EDAM **topics** the
+sync stored for a service (`denbi_srp_edam_term`, kind `topic`) become the profile's `category`, each **its EDAM URI as a
+string** (`http://edamontology.org/topic_0080`), sorted, at most 50 (the builder's limit per property; more would drop the
+property). Only `http` and `https` URIs are given; a service without topics gets no `category`. EDAM **operations** are stored and
+never exposed.
+
+Why not a `DefinedTerm` with its label (spec §5.4): registry.services' builder and the public v1 route
+`GET /api/v1/services/{id}/schema-org` accept a string or a list of strings for `category`. An object there widens a v1 response
+type, which the OpenAPI diff counts as breaking (a v2 question; `docs/backlog.md`). The builder's allow-list already holds
+`category`, so nothing in registry.services changed.
+
+## The notice to the provider
+
+When the sync **changes the KPI set or the extras** of a linked service (a change of its categories in the SRP), every approved
+member of the service's provider (registry.organisations' `listApprovedMemberIdsAsSystem`, read when it is sent) with an active
+account gets the notice `denbi.srp.kpis-changed`: an inbox item and, unless they switched the category `srp-sync` off, a mail in
+their language (English or German). It names the service, the KPI set it has now and the one before, and the number of extras,
+and links to the service; it names nobody.
+
+- It is written **in the record's transaction** (core.notifications' outbox): a record that fails or rolls back sends nothing.
+- Only a KPI write sends it: a run that writes nothing, or a change of metadata only, sends none. One change, one notice per
+  person.
+- A service the sync **creates** gets none: it had no KPIs to change, and its provider learns of it from the service itself.
+- The sync's own account is never a recipient.

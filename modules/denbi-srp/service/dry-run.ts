@@ -19,7 +19,7 @@ import { linkedServiceOf, type LinkDecision } from './decisions.ts';
 import { mapRecord } from './mapping.ts';
 import { classify, suggest, type MatchClass } from './names.ts';
 import { actionOf, type ProblemLine } from './problems.ts';
-import { mappingContext, seenOf, storeRun } from './run-store.ts';
+import { mappingContext, seenOf, seenValues, storeRun, type SeenValues } from './run-store.ts';
 import { decide, statusAction, type Outcome } from './status.ts';
 
 export interface ClientConfig {
@@ -61,14 +61,9 @@ export interface DryRunSummary {
   matches: Record<MatchClass, number>;
   /** Mapped records with more than one KPI set: the first is the service's set, the others give its extras (spec §5.1). */
   withExtras: number;
-  categories: { id: number; name: string; records: number; kpiSet: string | null }[];
-  institutes: { label: string; records: number; provider: string | null }[];
-  serviceCenters: {
-    id: string;
-    shortName: string | null;
-    records: number;
-    consortium: string | null;
-  }[];
+  categories: SeenValues['categories'];
+  institutes: SeenValues['institutes'];
+  serviceCenters: SeenValues['serviceCenters'];
 }
 
 export type DryRunReport =
@@ -162,9 +157,6 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
       const outcomes = ZERO_OUTCOMES();
       const decided: DryRunSummary['decisions'] = { linked: 0, new: 0, ignored: 0, open: 0 };
       const statuses = new Map<string, number>();
-      const categories = new Map<number, { name: string; records: number }>();
-      const institutes = new Map<string, number>();
-      const centers = new Map<string, { shortName: string | null; records: number }>();
       const matches: Record<MatchClass, number> = { exact: 0, close: 0, none: 0 };
       let withExtras = 0;
       const matchRows: MatchRow[] = [];
@@ -180,20 +172,6 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
 
       for (const item of listed.records) {
         bump(statuses, item.status);
-        for (const category of item.service_categories) {
-          const seen = categories.get(category.id) ?? { name: category.name, records: 0 };
-          seen.records += 1;
-          categories.set(category.id, seen);
-        }
-        if (item.host_institute !== null) bump(institutes, item.host_institute);
-        if (item.service_center !== null) {
-          const seen = centers.get(item.service_center.id) ?? {
-            shortName: item.service_center.short_name,
-            records: 0,
-          };
-          seen.records += 1;
-          centers.set(item.service_center.id, seen);
-        }
 
         const linkOf = links.get(item.id);
         decided[linkOf?.decision ?? 'open'] += 1;
@@ -270,15 +248,6 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
         }
       }
 
-      const instituteMap = new Map(
-        settings.institutes.map((row) => [row.label, row.organisationId]),
-      );
-      const centerMap = new Map(
-        settings.serviceCenters.map((row) => [row.serviceCenterId, row.organisationId]),
-      );
-      const setMap = new Map(settings.categorySets.map((row) => [row.categoryId, row.kpiSet]));
-      const nameOf = (id: string | undefined, valid: ReadonlyMap<string, string>, key: string) =>
-        id !== undefined && valid.has(key) ? (names.get(id) ?? id) : null;
       const summary: DryRunSummary = {
         count: listed.count,
         pages: listed.pages,
@@ -294,23 +263,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
           })),
         matches,
         withExtras,
-        categories: [...categories]
-          .sort((a, b) => a[0] - b[0])
-          .map(([id, seen]) => ({ id, ...seen, kpiSet: setMap.get(id) ?? null })),
-        institutes: [...institutes]
-          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-          .map(([label, records]) => ({
-            label,
-            records,
-            provider: nameOf(instituteMap.get(label), context.institutes, label),
-          })),
-        serviceCenters: [...centers]
-          .sort((a, b) => b[1].records - a[1].records || a[0].localeCompare(b[0]))
-          .map(([id, seen]) => ({
-            id,
-            ...seen,
-            consortium: nameOf(centerMap.get(id), context.serviceCenters, id),
-          })),
+        ...seenValues(listed.records, settings, context, names),
       };
       const seen = listed.records.length + listed.invalid.length;
       await storeRun(ctx, {

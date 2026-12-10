@@ -30,14 +30,23 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { description, edamTerm, link, record, syncExtra } from '../db/schema.ts';
 import type { SrpSettings } from '../settings-schema.ts';
 import type { AccountService } from './account.ts';
+import type { KpiNoticeSender } from './notice.ts';
 import { readAllServices } from './catalogue.ts';
 import { extraIndicators } from './category.ts';
+import { setIdsBySlug } from './kpi-sets.ts';
 import { linkedServiceOf, type EdamKind, type LinkDecision } from './decisions.ts';
 import type { ClientConfig } from './dry-run.ts';
 import { mapRecord, type MappedRecord } from './mapping.ts';
 import { AUDIT_DECIDED, AUDIT_SUBJECT } from './matching.ts';
 import { actionOf, type ProblemKind, type ProblemLine } from './problems.ts';
-import { mappingContext, seenOf, storeRun, upsertRecords } from './run-store.ts';
+import {
+  mappingContext,
+  seenOf,
+  seenValues,
+  storeRun,
+  upsertRecords,
+  type SeenValues,
+} from './run-store.ts';
 import { freeSlug, slugOf } from './slug.ts';
 import { decide, statusAction, type Outcome } from './status.ts';
 
@@ -61,7 +70,7 @@ export type SyncReport =
       problems: ProblemLine[];
     };
 
-export interface SyncSummary {
+export interface SyncSummary extends SeenValues {
   count: number;
   pages: number;
   invalid: number;
@@ -97,6 +106,8 @@ export interface SyncDeps {
     serviceKpis: Pick<KpiFrameworkPublic['serviceKpis'], 'get' | 'set'>;
   };
   account: Pick<AccountService, 'stateAsSystem'>;
+  /** The notice to the provider's members when a record's KPI set or extras change (plan §9 item 3). */
+  notice: KpiNoticeSender;
   /** Fetches a logo (https only, public addresses only, capped). */
   fetchLogo: (url: string, signal?: AbortSignal) => Promise<PublicFetchResult>;
   clock?: () => Date;
@@ -115,12 +126,14 @@ export interface SyncService {
 /** A KPI set as the sync reads it: its id and its indicators. */
 interface SetInfo {
   id: string;
+  name: string;
   indicators: string[];
 }
 
 /** What a record's categories give: the set, its indicators and the extras of the other categories. */
 interface KpiPlan {
   setId: string;
+  setName: string;
   setIndicators: string[];
   categoryExtras: string[];
 }
@@ -173,13 +186,7 @@ export function createSyncService(
 
   /** Every KPI set by slug (without case), read as the account; the sets of the mapping with their indicators. */
   async function kpiCatalogue(actor: UserActor, settings: SrpSettings) {
-    const bySlug = new Map<string, string>();
-    const pageSize = 100;
-    for (let page = 0; ; page++) {
-      const { sets, total } = await deps.kpis.sets.list(actor, {}, { page, pageSize });
-      for (const set of sets) bySlug.set(set.slug.toLowerCase(), set.id);
-      if (sets.length === 0 || (page + 1) * pageSize >= total) break;
-    }
+    const bySlug = await setIdsBySlug(deps.kpis.sets, actor);
     const sets = new Map<string, SetInfo>();
     const categorySets: SrpSettings['categorySets'] = [];
     const problems: ProblemLine[] = [];
@@ -198,7 +205,11 @@ export function createSyncService(
       categorySets.push(row);
       if (!sets.has(row.kpiSet)) {
         const view = await deps.kpis.sets.get(actor, id);
-        sets.set(row.kpiSet, { id, indicators: view.indicators.map((row) => row.indicatorId) });
+        sets.set(row.kpiSet, {
+          id,
+          name: view.name,
+          indicators: view.indicators.map((row) => row.indicatorId),
+        });
       }
     }
     return { sets, categorySets, problems };
@@ -216,7 +227,12 @@ export function createSyncService(
       mapped.extraSets.map((slug) => sets.get(slug)!.indicators),
     );
     if (categoryExtras.length > MAX_EXTRAS) return { tooMany: categoryExtras.length };
-    return { setId: primary.id, setIndicators: primary.indicators, categoryExtras };
+    return {
+      setId: primary.id,
+      setName: primary.name,
+      setIndicators: primary.indicators,
+      categoryExtras,
+    };
   }
 
   /** The contact point to send: both parts or neither; `undefined` to leave it as it is (with the reason). */
@@ -279,7 +295,7 @@ export function createSyncService(
       await ctx.db.tx((tx) => upsertRecords(tx, listed.records.map(seenOf), runId));
 
       const catalogue = await kpiCatalogue(actor, settings);
-      const { context, problems } = await mappingContext(
+      const { context, names, problems } = await mappingContext(
         deps,
         settings,
         listed.records,
@@ -320,6 +336,8 @@ export function createSyncService(
         unchanged: 0,
         waiting: 0,
         failed: 0,
+        // What the admin page lists without a mapping (sprint 4), as the dry run stores it.
+        ...seenValues(listed.records, settings, context, names),
       };
 
       for (const bad of listed.invalid)
@@ -686,6 +704,18 @@ export function createSyncService(
       }
       if (kpis) {
         if (kpis.write) {
+          // The notice to the provider's members, in the record's transaction: a KPI write that fails takes it back with the
+          // record, and a run that writes no KPIs sends none.
+          await deps.notice.notify(tx, {
+            serviceId,
+            serviceName: fields.name ?? before.name,
+            providerId: mapped.provider ?? idsOf(PROVIDER_ROLE)[0],
+            kpiSet: w.kpis!.setName,
+            previousSet: kpis.previous?.name ?? null,
+            setChanged: kpis.previous?.id !== kpis.write.setId,
+            extras: kpis.write.extras.length,
+            actorId: actor.userId,
+          });
           await deps.kpis.serviceKpis.set(actor, serviceId, kpis.write);
           changed = true;
         }
@@ -723,7 +753,11 @@ export function createSyncService(
       return undefined;
     }
     const same = current.set?.id === plan.setId && sameIds(wanted, currentExtras);
-    return { write: same ? undefined : { setId: plan.setId, extras: wanted }, added };
+    return {
+      write: same ? undefined : { setId: plan.setId, extras: wanted },
+      added,
+      previous: current.set,
+    };
   }
 
   /** `terminate`: the stage of the settings, nothing else, nothing deleted. */

@@ -3,7 +3,7 @@
 // and the run report: the records with name suggestions, the services no record links to, the runs, the problems of one run.
 //
 // Every method checks `denbi.srp.admin` itself (the routes check it too). The records come from `denbi_srp_record`, which the
-// runs fill; nothing here calls the SRP. Services are read and checked through registry.services, never `svc_*`.
+// runs fill; nothing here calls the SRP. Services are read and checked through registry.services, never through their tables.
 //
 // A write is one transaction with its audit entry (ADR-0021): an admin action without a domain event, since nothing listens
 // for a decision yet (the sync of sprint 3 reads the table when it runs).

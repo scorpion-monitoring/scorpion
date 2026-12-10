@@ -7,8 +7,11 @@ import type { Kernel } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
 import {
+  inboxRows,
+  mailbox,
   makeIndicator,
   makeKpiSet,
+  makeMembership,
   makeOrganisation,
   makeService,
   makeServiceKpis,
@@ -992,5 +995,204 @@ describe('two runs at once', () => {
     expect(
       await rows(s.pool, 'select srp_id from denbi_srp_link where service_id is not null'),
     ).toHaveLength(2);
+  });
+});
+
+describe('the notice to the provider (plan §9 item 3)', () => {
+  /** The notices of the module in the queue: who, and what the text says. */
+  const notices = async (pool: Kernel['pool']) =>
+    (await mailbox(pool).of('denbi.srp.kpis-changed')).map((mail) => ({
+      userId: mail.userId,
+      text: mail.text,
+    }));
+
+  /** A linked service with the KPI set `tools`, and four people around its provider; returns the one approved, active member. */
+  async function linkedWithMembers(answer: { records: Record<string, unknown>[] }) {
+    let serviceId = '';
+    let member = '';
+    const { s, w } = await start(answer, {
+      prepare: async (pool, w2) => {
+        serviceId = (await makeService(pool, { name: 'Invented Service 1', provider: w2.provider }))
+          .id;
+        await makeServiceKpis(pool, { serviceId, setId: w2.sets.tools });
+        member = (await makeUser(pool)).id;
+        await makeMembership(pool, { organisationId: w2.provider, userId: member });
+        // A deactivated member, one who only asked to join, and a member of another provider: none is written to.
+        const inactive = await makeUser(pool, { status: 'deactivated' });
+        await makeMembership(pool, { organisationId: w2.provider, userId: inactive.id });
+        const asked = await makeUser(pool);
+        await makeMembership(pool, {
+          organisationId: w2.provider,
+          userId: asked.id,
+          state: 'requested',
+        });
+        const elsewhere = await makeUser(pool);
+        await makeMembership(pool, { organisationId: w2.other, userId: elsewhere.id });
+      },
+    });
+    await link(s, { [idOf(1)]: serviceId });
+    return { s, w, serviceId, member };
+  }
+
+  it('is sent once per KPI change, to the approved members, never on a run without changes or for metadata only', async () => {
+    const answer = { records: [rec(1)] };
+    const { s, member } = await linkedWithMembers(answer);
+
+    // tools → data (category 3): one notice to the one approved, active member.
+    expect(await s.sync.syncAsSystem()).toMatchObject({ updated: 1 });
+    const first = await notices(s.pool);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ userId: member });
+    expect(first[0]!.text).toContain('its KPI set is now Data (before: Tools)');
+
+    // The same SRP state again: nothing written, nothing sent.
+    expect(await s.sync.syncAsSystem()).toMatchObject({ updated: 0 });
+    expect(await notices(s.pool)).toHaveLength(1);
+
+    // A new name only: the service is updated, its KPIs are not, and no notice goes out.
+    answer.records = [rec(1, { service_name: 'Renamed', updated_at: '2026-12-05T00:00:00Z' })];
+    expect(await s.sync.syncAsSystem()).toMatchObject({ updated: 1 });
+    expect(await notices(s.pool)).toHaveLength(1);
+
+    // Category 5 joins: the set stays, the extras change, one more notice that says so.
+    answer.records = [
+      rec(1, {
+        service_name: 'Renamed',
+        updated_at: '2026-12-06T00:00:00Z',
+        service_categories: [
+          { id: 3, name: 'Data' },
+          { id: 5, name: 'Training' },
+        ],
+      }),
+    ];
+    expect(await s.sync.syncAsSystem()).toMatchObject({ updated: 1 });
+    const all = await notices(s.pool);
+    expect(all).toHaveLength(2);
+    expect(all[1]!.text).toContain('its KPI set stays Data');
+    // An inbox item for each, too.
+    expect(
+      (await inboxRows(s.pool)).filter(
+        (row) => row.user_id === member && row.template === 'denbi.srp.kpis-changed',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('rolls back with the record when its KPI write fails [rollback]', async () => {
+    const answer = { records: [rec(1)] };
+    let serviceId = '';
+    const { s } = await start(answer, {
+      prepare: async (pool, w) => {
+        serviceId = (await makeService(pool, { name: 'Original', provider: w.provider })).id;
+        await makeMembership(pool, {
+          organisationId: w.provider,
+          userId: (await makeUser(pool)).id,
+        });
+      },
+      serviceKpis: (real) => ({
+        get: (actor, id) => real.get(actor, id),
+        set: () => Promise.reject(new Error('refused')),
+      }),
+    });
+    await link(s, { [idOf(1)]: serviceId });
+    expect(await s.sync.syncAsSystem()).toMatchObject({ updated: 0, kept: 1 });
+    expect(await notices(s.pool)).toEqual([]);
+  });
+
+  it('is not sent when the account may not write [denied]', async () => {
+    const answer = { records: [rec(1)] };
+    const into: { world?: World } = {};
+    const s = await srp.start({
+      client: () => createStubSrpClient([page(answer.records)]),
+      prepare: async (pool) => {
+        const settings = await world(pool, into);
+        const serviceId = (
+          await makeService(pool, { name: 'Invented', provider: into.world!.provider })
+        ).id;
+        await makeMembership(pool, {
+          organisationId: into.world!.provider,
+          userId: (await makeUser(pool)).id,
+        });
+        into.world = { ...into.world!, linked: serviceId } as World;
+        return settings;
+      },
+    });
+    await link(s, { [idOf(1)]: (into.world as World & { linked: string }).linked });
+    await makeUser(s.pool, { username: 'srp-sync' });
+    expect(await s.sync.syncAsSystem()).toMatchObject({ reason: 'account-without-admin' });
+    expect(await notices(s.pool)).toEqual([]);
+  });
+
+  it('is not sent for a service the sync creates: it had no KPIs to change', async () => {
+    const { s } = await start(
+      { records: [rec(1)] },
+      {
+        prepare: async (pool, w) => {
+          await makeMembership(pool, {
+            organisationId: w.provider,
+            userId: (await makeUser(pool)).id,
+          });
+        },
+      },
+    );
+    expect(await s.sync.syncAsSystem()).toMatchObject({ created: 1 });
+    expect(await notices(s.pool)).toEqual([]);
+  });
+});
+
+describe('the EDAM topics in the Schema.org profile (spec §5.4)', () => {
+  /** registry.services' own Schema.org read, which runs every contributor through its builder. */
+  const profileOf = async (s: SrpStarted, serviceId: string) =>
+    (
+      s.kernel.services.get('registry.services') as {
+        schemaOrg(actor: unknown, id: string): Promise<Record<string, unknown>>;
+      }
+    ).schemaOrg(await s.actor('admin'), serviceId);
+
+  const topic = (n: number) => ({
+    uri: `http://edamontology.org/topic_${String(n).padStart(4, '0')}`,
+    accession: `topic_${n}`,
+    label: `Topic ${n}`,
+  });
+
+  it('gives a synced service its topics as `category`, which the builder keeps, and never its operations', async () => {
+    const { s } = await start({
+      records: [
+        rec(1, {
+          edam_topics: [
+            topic(80),
+            topic(3),
+            // Not a web address: stored, never in the public profile.
+            { uri: 'javascript:alert(1)', accession: null, label: 'Bad' },
+          ],
+        }),
+        rec(2, { edam_topics: [] }),
+      ],
+    });
+    await s.sync.syncAsSystem();
+    const [one, two] = await rows<{ service_id: string; srp_id: string }>(
+      s.pool,
+      'select service_id, srp_id from denbi_srp_link order by srp_id',
+    );
+    const profile = await profileOf(s, one!.service_id);
+    expect(profile.category).toEqual([
+      'http://edamontology.org/topic_0003',
+      'http://edamontology.org/topic_0080',
+    ]);
+    expect(JSON.stringify(profile)).not.toContain('operation_');
+    expect(JSON.stringify(profile)).not.toContain('javascript:');
+    // A service without topics gets no `category` at all.
+    expect(await profileOf(s, two!.service_id)).not.toHaveProperty('category');
+  });
+
+  it('stays within the builder’s limit of 50 items, so many topics never drop the property', async () => {
+    const { s } = await start({
+      records: [rec(1, { edam_topics: Array.from({ length: 60 }, (_, i) => topic(i + 1)) })],
+    });
+    await s.sync.syncAsSystem();
+    const [one] = await rows<{ service_id: string }>(
+      s.pool,
+      'select service_id from denbi_srp_link',
+    );
+    expect(((await profileOf(s, one!.service_id)).category as string[]).length).toBe(50);
   });
 });

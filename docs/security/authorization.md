@@ -151,6 +151,7 @@ the same file answers 401 and 403 on every non-public route.
 | `POST /ui/dashboard/import`                                                    | core.ui-shell          | `core.ui-shell.dashboard.write`              | default    | yes            |
 | `PUT /ui/dashboard`                                                            | core.ui-shell          | `core.ui-shell.dashboard.write`              | default    | yes            |
 | `DELETE /denbi-srp/records/{srpId}/decision`                                   | denbi.srp              | `denbi.srp.admin`                            | default    | yes            |
+| `GET /denbi-srp/mappings/unmapped`                                             | denbi.srp              | `denbi.srp.admin`                            | default    | no             |
 | `GET /denbi-srp/records`                                                       | denbi.srp              | `denbi.srp.admin`                            | default    | no             |
 | `GET /denbi-srp/runs`                                                          | denbi.srp              | `denbi.srp.admin`                            | default    | no             |
 | `GET /denbi-srp/runs/{runId}/problems`                                         | denbi.srp              | `denbi.srp.admin`                            | default    | no             |

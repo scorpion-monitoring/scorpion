@@ -23,6 +23,7 @@ import {
   type RunRow,
   type UnlinkedService,
 } from './service/matching.ts';
+import type { MappingsService, UnmappedView } from './service/mappings.ts';
 import { PERMISSION_ADMIN } from './service/permissions.ts';
 import { PROBLEM_KINDS } from './service/problems.ts';
 
@@ -250,6 +251,68 @@ export const listProblemsRoute = createRoute({
   },
 });
 
+const mappingState = z
+  .enum(['unmapped', 'invalid'])
+  .describe(
+    '`unmapped`: no row of the setting names it. `invalid`: its row names an organisation that is gone or of the wrong type, or a KPI set slug that names no set.',
+  );
+
+export const unmappedSchema = z.object({
+  run: z
+    .object({ id: z.uuid(), mode: z.enum(['dry', 'sync']), finishedAt: z.iso.datetime() })
+    .nullable()
+    .describe(
+      'The run the lists come from: the newest that read the SRP. `null` before the first.',
+    ),
+  institutes: z
+    .array(
+      z.object({
+        label: z.string(),
+        records: z.number().int().min(0),
+        state: mappingState,
+      }),
+    )
+    .describe('Host institute labels without a provider, most records first.'),
+  serviceCenters: z
+    .array(
+      z.object({
+        id: z.string(),
+        shortName: z.string().nullable(),
+        records: z.number().int().min(0),
+        state: mappingState,
+      }),
+    )
+    .describe('Service centers without a consortium, most records first.'),
+  categories: z
+    .array(
+      z.object({
+        id: z.number().int(),
+        name: z.string(),
+        records: z.number().int().min(0),
+        state: mappingState,
+      }),
+    )
+    .describe('SRP categories without a KPI set, by id.'),
+  warnings: z
+    .object({
+      newServiceStage: z.number().int().min(1).nullable(),
+      contactType: z.number().int().min(1).nullable(),
+    })
+    .describe(
+      'Records of the run that an empty setting would hit: every create fails without `newServiceStage`; every contact address is left out without `contactType`. `null`: set, or nothing hit.',
+    ),
+});
+
+export const unmappedRoute = createRoute({
+  method: 'get',
+  path: `${BASE}/mappings/unmapped`,
+  permission: PERMISSION_ADMIN,
+  summary: 'What the last run saw without a mapping',
+  description:
+    'The host institute labels, service centers and SRP categories of the newest run that read the SRP, each with its number of records, that the settings do not map (or map to something that does not exist or fit), compared with the settings as they are now. A mapping is written through `PUT /settings/denbi.srp`.',
+  responses: { 200: ok('The unmapped values and the warnings.', unmappedSchema) },
+});
+
 const iso = (date: Date) => date.toISOString();
 const noStore = (c: Context<AppEnv>) => c.header('Cache-Control', 'no-store');
 
@@ -289,7 +352,22 @@ const runOut = (row: RunRow) => ({
 
 const problemOut = (row: ProblemRow) => ({ ...row });
 
-export function registerRoutes(r: RouteRegistrar, matching: MatchingService) {
+const unmappedOut = (view: UnmappedView) => ({
+  ...view,
+  run: view.run ? { ...view.run, finishedAt: iso(view.run.finishedAt) } : null,
+});
+
+export function registerRoutes(
+  r: RouteRegistrar,
+  matching: MatchingService,
+  mappings: MappingsService,
+) {
+  r.internal(unmappedRoute, (async (c) => {
+    const view = await mappings.unmapped(c.get('actor'));
+    noStore(c);
+    return c.json(unmappedOut(view), 200);
+  }) satisfies RouteHandler<typeof unmappedRoute, AppEnv>);
+
   r.internal(listRecordsRoute, (async (c) => {
     const query = c.req.valid('query');
     const page = await matching.listRecords(c.get('actor'), query);

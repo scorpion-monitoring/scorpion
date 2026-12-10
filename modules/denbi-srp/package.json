@@ -18,6 +18,7 @@
     "@scorpion/core-authz": "workspace:*",
     "@scorpion/core-blob": "workspace:*",
     "@scorpion/core-identity": "workspace:*",
+    "@scorpion/core-notifications": "workspace:*",
     "@scorpion/core-settings": "workspace:*",
     "@scorpion/integrations": "workspace:*",
     "@scorpion/kernel": "workspace:*",
@@ -38,7 +39,6 @@
   },
   "devDependencies": {
     "@scorpion/core-audit": "workspace:*",
-    "@scorpion/core-notifications": "workspace:*",
     "@scorpion/core-ui-shell": "workspace:*",
     "@scorpion/testing": "workspace:*",
     "@scorpion/ui-kit": "workspace:*"
