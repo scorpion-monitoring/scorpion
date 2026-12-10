@@ -1,8 +1,7 @@
 # Implementation plan: `denbi.srp`, sync of de.NBI services from the SRP
 
-Status: **draft, 2026-12-08**, for the maintainer's decisions in §10. Scope source: [srp-sync-spec.md](srp-sync-spec.md)
-(referred to as "the spec"). Not in the milestone plan: like the Matomo plan (M13b), it needs an entry in
-`implementation.md` §2 before sprint 1 (decision D1).
+Status: **built, 2026-12-10** (milestone M16b, to be released as `0.21.0`; [ADR-0060](adr/0060-denbi-srp-sync.md)). Written as a
+draft on 2026-12-08. Scope source: [srp-sync-spec.md](srp-sync-spec.md) (referred to as "the spec").
 
 Size M: **four sprints, one pull request each**. It adds **one module** (`modules/denbi-srp`, package `@scorpion/denbi-srp`,
 `denbi` and `full` profiles (ADR-0058, amended 2026-12-09), table prefix `denbi_srp_`), **one adapter** in `packages/integrations` (the SRP API), **no runtime
@@ -75,7 +74,7 @@ sprint 3: the report does not show the values, and those services would keep the
 
 ## 2. Before sprint 1
 
-- [ ] D1 decided: milestone name and version.
+- [x] D1 decided: milestone name and version (M16b, `0.21.0`, 2026-12-10).
 - [ ] A **read-only SRP admin key** from the SRP admins (spec Q1), with the working header format confirmed by one `curl`.
 - [ ] Spec Q6 answered: the stage of a created service, and public or private.
 - [ ] A fixed **snapshot of real SRP responses** (a few pages) for the adapter's fixtures, with personal data removed
@@ -314,6 +313,34 @@ second run reports everything as kept.
 **Tests:** the contributor's output against the schema.org builder (allowed property, not rejected); the picker writes a
 valid setting and a plain user gets 403; the notice is sent once per change.
 
+**As built (2026-12-10), where it differs from the items above:**
+
+- **No write route of the module.** The mappings page (`/admin/srp/mappings`) saves through core.settings' own
+  `PUT /settings/denbi.srp` with the version it read (409 on a stale version, then the page reloads). A `settings.check` of
+  the module (ADR-0057) refuses, with 422 at `values.<list>.<n>.organisationId`, a host-institute mapping to an
+  organisation that is not a provider, a service-center mapping to one that is not a consortium, and one that names no
+  organisation; it checks only the rows that changed, so an old row whose organisation went away does not block other
+  saves. The only new route is the read `GET /denbi-srp/mappings/unmapped` (`denbi.srp.admin`).
+- **What the page lists.** The newest stored run that finished (dry run or sync) is the source; each label, centre and
+  category is shown with its number of records when it has no mapping, or a mapping that no longer names an organisation
+  of the right type or a KPI set ("invalid"). Creating an organisation is a link to the organisation form.
+- **A KPI set slug is not checked on save:** kpi.framework has no trusted read of a set by slug. A slug that names no set
+  is still reported by each run (`mapping-invalid`) and shown as invalid on the page.
+- **The warnings** count the records of that run that a sync would create (no decision and `autoCreate` on, or decided
+  `new` without a service) and write (those plus the linked ones), and are shown when "Stage of a new service" is empty
+  while some would be created, or "Contact type" is empty while some would be written.
+- **EDAM topics as URIs** (decided 2026-12-10): `category` is a list of EDAM topic URIs (http or https, sorted, at most 50),
+  not `DefinedTerm`s. The builder's values and public v1's response type are strings; widening the type is a breaking v1
+  change. Nothing in registry.services was widened. A service without topics gets no `category`.
+- **The notice** (`denbi.srp.kpis-changed`) is sent when a run changes the KPI set **or** the extras of a linked service, to
+  the provider's approved members (`listApprovedMemberIdsAsSystem`), active accounts only, never to the sync's account. A
+  service the run creates gets none: its KPI set is part of the create.
+- **The e2e journey runs the sync in a second node** (`apps/server/src/testing/run-srp-sync.ts`, like the reminder run;
+  decided 2026-12-10) over the fixtures of `packages/integrations`, tagged per base path, with no logo fetch. The stack's own
+  server stores `baseUrl` `https://srp.invalid`, so its daily job can never reach the real SRP; the dummy key is stored with
+  `set-secret` on the stack only. No "run now" route.
+- **Release:** D1 decided (M16b, `0.21.0`). No `release/*` branch was made in this sprint.
+
 ## 10. Decisions for the maintainer
 
 | #   | Question                                        | Recommendation                                                                                                                                                                                                                                                                                                   |
@@ -327,7 +354,7 @@ valid setting and a plain user gets 403; the notice is sent once per change.
 
 **Decided on 2026-12-08:** D2 Admin for now, as ADR-0052 did, because a module cannot contribute a role yet (§1); the narrow
 role, which needs a role registry in core.authz (an ADR and a V8 change), is in the backlog. D3, D4 and D5 as recommended.
-D1 is open.
+D1 decided on 2026-12-10: milestone M16b, released as `0.21.0`.
 
 **Decided on 2026-12-09:** a service in several SRP categories is valid and needed. The mapped category with the lowest id gives
 the KPI set; the indicators of the other mapped categories' sets join the service as extras (spec §5.1). The problem kind
@@ -347,5 +374,5 @@ the extras it put there (sprint 3). `denbi.srp` is in `full` as well, so that th
 ## 12. Out of scope (goes to `docs/backlog.md`)
 
 Read-only SRP fields in Scorpion's forms; Markdown descriptions in `registry.services` (needs an ADR); EDAM operations in
-schema.org (widen the allow-list); closing "create service" in the `denbi` profile (a setting now, not a profile check, since `full` has the module too); publications from `publication_pmids`;
+schema.org (widen the allow-list); EDAM topic labels as `DefinedTerm`s (a v2 response type); closing "create service" in the `denbi` profile (a setting now, not a profile check, since `full` has the module too); publications from `publication_pmids`;
 OSIRIS. See the spec, §7 P2.
