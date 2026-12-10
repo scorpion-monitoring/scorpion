@@ -2,7 +2,13 @@
 // `count`, the body's own `status`, the retry on 429 and 5xx, the body cap, an HTML error page and the key that stays in its
 // header. The stub over the invented fixture snapshot (docs/osiris-publications-plan.md §3: a real snapshot is still owed).
 import { describe, expect, it, vi } from 'vitest';
-import { OSIRIS_FIXTURE, OSIRIS_FIXTURE_IDS } from './fixtures/osiris/index.ts';
+import { normaliseDoi } from './doi.ts';
+import {
+  OSIRIS_FIXTURE,
+  OSIRIS_FIXTURE_IDS,
+  OSIRIS_REAL_IDS,
+  OSIRIS_REAL_SNAPSHOT,
+} from './fixtures/osiris/index.ts';
 import {
   createOsirisClient,
   createStubOsirisClient,
@@ -499,5 +505,43 @@ describe('createStubOsirisClient', () => {
       pages: 0,
     });
     expect(await failing.getActivity(A)).toEqual({ status: 'failed', reason: 'network' });
+  });
+});
+
+describe('the real snapshot (de.NBI OSIRIS, 2026-12-10)', () => {
+  it('reads every row: five infrastructures, 19 publications by _id.$oid, an empty list without limit and offset', async () => {
+    const client = createStubOsirisClient(OSIRIS_REAL_SNAPSHOT);
+    const infrastructures = await client.listInfrastructures();
+    expect(infrastructures).toMatchObject({ status: 'complete', count: 5, invalid: [] });
+    if (infrastructures.status !== 'complete') throw new Error('not complete');
+    // Every id is the SRP id of a service: a UUID, not the Mongo id.
+    expect(infrastructures.rows.map((r) => r.id)).toContain(OSIRIS_REAL_IDS.cats);
+    for (const r of infrastructures.rows)
+      expect(r.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+
+    const cats = await client.listActivities(OSIRIS_REAL_IDS.cats);
+    if (cats.status !== 'complete') throw new Error('not complete');
+    expect(cats).toMatchObject({ count: 19, pages: 1, invalid: [] });
+    expect(new Set(cats.rows.map((r) => `${r.type} ${r.idSource}`))).toEqual(
+      new Set(['publication oid']),
+    );
+    expect(await client.listActivities(OSIRIS_REAL_IDS.aceseq)).toMatchObject({
+      status: 'complete',
+      count: 0,
+      rows: [],
+    });
+
+    // Every detail parses; 18 have a DOI, one has none and no month.
+    const dois: string[] = [];
+    for (const r of cats.rows) {
+      const detail = await client.getActivity(r.id);
+      if (detail.status !== 'ok') throw new Error(`detail ${r.id}: ${detail.status}`);
+      expect(detail.activity).not.toHaveProperty('authors');
+      const doi = detail.activity.doi === null ? undefined : normaliseDoi(detail.activity.doi);
+      if (doi?.ok) dois.push(doi.doi);
+      else expect(detail.activity).toMatchObject({ doi: null, month: null, year: 2024 });
+    }
+    expect(dois).toHaveLength(18);
+    expect(new Set(dois).size).toBe(18);
   });
 });
