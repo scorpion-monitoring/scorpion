@@ -1,12 +1,22 @@
 // The tables of denbi.srp (docs/srp-sync-plan.md §4). Names start with `denbi_srp_` (the default prefix of the id).
 // Create a migration after a change: `pnpm db:generate --filter @scorpion/denbi-srp`.
 //
-// Sprint 1 built the record, run and problem tables, sprint 2 the link table; the description and EDAM tables come with
-// sprint 3. No pg enum: the mode and the decision are checked by constraints, the problem kinds are text. No column refers to
+// Sprint 1 built the record, run and problem tables, sprint 2 the link table, sprint 3 the description, EDAM and sync-extras
+// tables. No pg enum: the mode and the decision are checked by constraints, the problem kinds are text. No column refers to
 // another module's tables: a service id is a plain uuid checked through registry.services.
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { LINK_DECISIONS } from '../service/decisions.ts';
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { EDAM_KINDS, LINK_DECISIONS } from '../service/decisions.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -26,6 +36,8 @@ export const record = pgTable('denbi_srp_record', {
   firstSeenAt: timestamptz('first_seen_at').notNull().defaultNow(),
   syncedHash: text('synced_hash'),
   syncedSrpUpdatedAt: timestamptz('synced_srp_updated_at'),
+  /** The `logo_url` whose file the sync stored as the service's icon; a failed fetch leaves it, so the next run tries again. */
+  syncedLogoUrl: text('synced_logo_url'),
 });
 
 /** One run of the sync or of the dry run, with its counts. `error` is the adapter's reason code when the SRP could not be read. */
@@ -72,8 +84,9 @@ export const problem = pgTable(
 
 /**
  * The admin's decision for one SRP record (spec §4): `linked` to an existing service, `new` (the sync creates one), or
- * `ignored`. Set by a person on the matching page (or, from sprint 3, `new` by the sync when it creates a service) and never
- * recomputed by name. `service_id` is set only for `linked`, and a service is linked to one record at most.
+ * `ignored`. Set by a person on the matching page (or `new` by the sync when it creates a service) and never recomputed by
+ * name. `service_id` is set for `linked`, never for `ignored`, and for `new` once the sync created the service; a service
+ * belongs to one record at most.
  */
 export const link = pgTable(
   'denbi_srp_link',
@@ -95,7 +108,52 @@ export const link = pgTable(
     ),
     check(
       'denbi_srp_link_service',
-      sql`(${table.decision} = 'linked') = (${table.serviceId} is not null)`,
+      sql`${table.decision} = 'new' or (${table.decision} = 'linked') = (${table.serviceId} is not null)`,
     ),
   ],
+);
+
+/**
+ * The SRP's Markdown description of a synced service, kept for a later Markdown description (spec §9); the service's
+ * `description` gets the plain text. One row per service the sync wrote; none when the SRP has no description.
+ */
+export const description = pgTable('denbi_srp_description', {
+  /** A service of registry.services; no foreign key into `svc_*`. */
+  serviceId: uuid('service_id').primaryKey(),
+  markdown: text().notNull(),
+  updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+});
+
+/** The EDAM topics and operations of a synced service (spec §5), by kind and URI. Topics reach schema.org in sprint 4. */
+export const edamTerm = pgTable(
+  'denbi_srp_edam_term',
+  {
+    serviceId: uuid('service_id').notNull(),
+    kind: text().notNull(),
+    uri: text().notNull(),
+    accession: text(),
+    label: text(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.serviceId, table.kind, table.uri] }),
+    check(
+      'denbi_srp_edam_term_kind',
+      sql.raw(`kind in (${EDAM_KINDS.map((k) => `'${k}'`).join(', ')})`),
+    ),
+  ],
+);
+
+/**
+ * The extra indicators the sync itself gave a service (decision D6 of the plan): the indicators of its other mapped categories'
+ * KPI sets. Each run sets the service's extras to (its current extras minus these) plus today's, and stores today's here, so
+ * an extra a provider added by hand stays and the extras of a category removed in the SRP go.
+ */
+export const syncExtra = pgTable(
+  'denbi_srp_sync_extra',
+  {
+    serviceId: uuid('service_id').notNull(),
+    /** An indicator of kpi.framework; no foreign key into `kpif_*`. */
+    indicatorId: uuid('indicator_id').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.serviceId, table.indicatorId] })],
 );

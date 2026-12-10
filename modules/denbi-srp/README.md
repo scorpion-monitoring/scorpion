@@ -4,13 +4,17 @@ Keeps the services of a de.NBI instance in step with the de.NBI **Service Regist
 service's metadata, Scorpion its KPIs. In the profiles `denbi` and `full` (`full` so that the e2e tests cover its pages; ADR-0058, amended). Spec: [docs/srp-sync-spec.md](../../docs/srp-sync-spec.md);
 plan: [docs/srp-sync-plan.md](../../docs/srp-sync-plan.md).
 
-**Sprint 2 (this state):** the SRP adapter, the settings, the dry run and the sync's account (sprint 1); the matching page with
-its reverse list and the run report (sprint 2). The module reads the SRP and reports what a sync would do; it writes no service,
-organisation or KPI set, only its own tables. The scheduled sync (sprint 3) and the mapping pickers (sprint 4) are not built
-yet.
+**Sprint 3 (this state):** the SRP adapter, the settings, the dry run and the sync's account (sprint 1); the matching page with
+its reverse list and the run report (sprint 2); the daily sync job and the command `srp-sync`, which write services, KPI sets
+and logos (sprint 3). The mapping pickers and EDAM topics in schema.org (sprint 4) are not built yet.
 
-The permissions, settings, the event, the commands, the pages and their navigation entry are declared in the manifest
+The permissions, settings, the event, the job, the commands, the pages and their navigation entry are declared in the manifest
 ([module.ts](module.ts)); this file says what the manifest cannot.
+
+**Depends on** core.authz, core.blob (its upload cap for logos), core.identity, core.settings, registry.organisations,
+registry.services (reads; `create`, `update`, `get`, `setIcon`, `setPublication` as the sync's account) and kpi.framework
+(`sets.list`, `sets.get`, `serviceKpis.get`, `serviceKpis.set` as the sync's account, and `MAX_EXTRAS`). The logo fetch and the
+address-range check come from `packages/integrations`. No new runtime dependency.
 
 ## Before the first run
 
@@ -64,6 +68,10 @@ form edits lists, not maps), and a key may appear once per list.
 | `institutes`     | SRP host institute label → provider                  | Exact label (trimmed). Several labels may name one provider. Unknown: never guessed, reported                                                          |
 | `serviceCenters` | SRP service center id → consortium                   | Unknown: the service is written without that consortium, reported                                                                                      |
 
+Next to them, `terminatedStage` (default `TERM`, a key of the stage vocabulary) is the stage `terminate` sets, and
+`newServiceStage`, `newServicePublic` and `contactType` say what a created service gets. A KPI set slug that names no set is
+reported once as `mapping-invalid` and its category counts as unmapped.
+
 The organisation of a mapping must exist and have the right type (provider, consortium); an entry that does not is ignored
 and reported once as `mapping-invalid`. Until the pickers of sprint 4, the organisation id is the UUID in the organisation's
 page address.
@@ -82,7 +90,10 @@ page address.
 | `no-mapped-category`     | None of its categories gives a KPI set                                               |
 | `several-licences`       | More than one licence; the first is used (cleanup list)                              |
 | `field-rejected`         | A value this instance's field rules refuse; that field is left out                   |
-| `mapping-invalid`        | A mapping names an organisation that does not exist or has the wrong type            |
+| `logo-failed`            | The logo could not be fetched (a reason code) or core.blob refused it; icon kept     |
+| `too-many-extras`        | More than 200 extras (`MAX_EXTRAS`); none of the record's KPIs is written            |
+| `write-failed`           | The services refused or failed the record's write; nothing of the record is written  |
+| `mapping-invalid`        | A mapping names an organisation or a KPI set that does not exist (or a wrong type)   |
 
 Only records the sync would write (or will write after the matching) are mapped and can have mapping problems; a draft or a
 submitted record is counted, not checked.
@@ -94,14 +105,17 @@ seen (`denbi_srp_record`), never a live call to the SRP: run `srp-dry-run` first
 shows its SRP status with what the sync does in it, and either its decision or, while it is open, the three services whose
 names are most similar (only services no other record links to: linking one of those would be refused).
 
-| Decision                                        | Stored as | What the dry run (and the sync of sprint 3) does with the record                                                                                         |
-| ----------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Same as** a suggestion, or **Other service…** | `linked`  | The outcomes of a linked service (spec §3): approved updates it, deprecated terminates it, submitted and the like keep it, rejected keeps and reports it |
-| **New service**                                 | `new`     | Approved creates a service even while **Create new services** is off: deciding "new" is the admin's consent. Other statuses: nothing                     |
-| **Ignore**                                      | `ignored` | Nothing, and no problem line                                                                                                                             |
+| Decision                                        | Stored as | What the dry run and the sync do with the record                                                                                                              |
+| ----------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Same as** a suggestion, or **Other service…** | `linked`  | The outcomes of a linked service (spec §3): approved updates it, deprecated terminates it, submitted and the like keep it, rejected keeps and reports it      |
+| **New service**                                 | `new`     | Approved creates a service even while **Create new services** is off: deciding "new" is the admin's consent. Other statuses: nothing. Once created, as linked |
+| **Ignore**                                      | `ignored` | Nothing, and no problem line                                                                                                                                  |
 
 - **Deciding again replaces the decision**; no undo is needed first. The same decision again changes nothing. **Undo** opens
   the record again.
+- When the sync creates a service, it stores the link as `new` **with that service** (by the account `srp-sync`, with an audit
+  entry), so the record is linked from then on. Deciding "new" again keeps that service; "ignore" or a link to another service
+  replaces it, and the created service stays (it is then in the reverse list).
 - A service is linked to **one record at most**: linking a service that another record links to is refused (409) until that
   link is undone or changed. A record linked to a service that is later deleted is reported as `link-broken`.
 - Every decision and undo is one transaction with an entry in the audit trail (`denbi.srp.link.decided`,
@@ -138,9 +152,54 @@ The adapter (`packages/integrations/src/srp.ts`) keeps only the fields of spec �
 The key goes only into the `Authorization` header; a `next` link is followed only on the same origin and path, and no
 redirect is followed, so it never reaches another host. Runs older than `runRetentionDays` (90) are deleted at the next run.
 
+## The sync
+
+```bash
+pnpm scorpion srp-sync
+```
+
+The job `denbi.srp.sync` runs the same every day at 03:00 UTC (pg-boss; three retries with backoff; 30 minutes at most); the
+command runs it at once in its own process. **Without the secret `denbi.srp.api-key` it does nothing**: no request, no run
+row, one log line at info (the job's result says `ran: false`); this is the state of the `full` image and its e2e stack. A
+run that cannot read the SRP, or whose account is missing, deactivated or without Admin, is stored with its reason and
+writes nothing; the job attempt then fails, so pg-boss tries again. Exit codes of the command: 0 done, 1 stopped with a
+reason, 2 no key or a wrong argument.
+
+A run reads every page, stores the records it saw, then handles each record **in one transaction** as the account `srp-sync`:
+
+- **Skip.** A linked record whose SRP `updated_at` and mapped values (a hash, which covers the mappings and the KPI sets'
+  indicators too) are what the sync last wrote is not written; its problem lines are reported again.
+- **Status.** The action of its status (spec §3). `update` of a linked service writes only what differs (read with `get`
+  first): name, description (plain text), website, `sameAs`, licence, contact point, provider (kept when the label is not
+  mapped), consortium (kept when the center is unknown; none when the SRP has none). `update` of an unlinked record creates a
+  service only while **Create new services** is on or the record is decided `new`, and only with a mapped provider and a
+  `newServiceStage`; its slug comes from the name (`-2`, `-3` when taken), set once. `terminate` sets `terminatedStage` and
+  nothing else; nothing is deleted.
+- **KPIs.** The set of the first mapped category and, as extras, the indicators of the other mapped categories' sets that
+  the first lacks (spec §5.1), through `kpi.framework`; written only when the set or the extras differ, so the history gets a
+  row only for a real change. **The sync owns only the extras it added** (plan D6, table `denbi_srp_sync_extra`): each run
+  sets the extras to (the current extras minus those it added last time) plus today's category extras, and stores what it
+  added. An extra a provider chose by hand stays; the extras of a category removed in the SRP go. A record without a mapped
+  category keeps its KPI set and extras.
+- **Own tables.** The SRP's Markdown description (`denbi_srp_description`, for a later Markdown description; the service
+  gets the plain text) and the EDAM topics and operations (`denbi_srp_edam_term`).
+- A record that fails (`write-failed`) leaves nothing of itself behind, and the run goes on with the next one.
+
+**The logo** is handled after the record's transaction: fetched only when `logo_url` differs from the one stored last
+(`denbi_srp_record.synced_logo_url`), **https only, no private, loopback, link-local or other non-public address** (checked
+after the DNS lookup and again for every redirect, at most three; the connection goes to the checked address), at most 8 MB
+(core.blob's upload cap) within 10 seconds; then registry.services' `setIcon`, where core.blob re-encodes a raster and
+sanitises an SVG under its own size limit. A failure keeps the icon, is reported as `logo-failed` and is tried again at the
+next run. An empty `logo_url` keeps the icon. A created service is made public after its transaction when
+`newServicePublic` is on.
+
+The run stores its report (counts and problem lines) and emits `denbi.srp.run.finished@1` with `mode: 'sync'`; a run in which
+no record changed writes nothing else and emits no other event. Two runs at once cannot create a service twice: the link of
+the record is locked and checked inside the record's transaction.
+
 ## The sync's account
 
-Scorpion has no system actor. The sync of sprint 3 writes through `registry.services` and `kpi.framework` as an account of
+Scorpion has no system actor. The sync writes through `registry.services` and `kpi.framework` as an account of
 its own, as the legacy migration does (ADR-0052 decision 5), so every write passes the same permission check as a request and
 the audit trail names the sync. Create it once:
 
@@ -157,4 +216,4 @@ Why Admin (plan decision D2, 2026-12-08): the sync needs `registry.services.serv
 service), `.publish` when new services are made public, `kpi.framework.service.kpis.edit` and `kpi.framework.set.read`, and
 `registry.organisations.organisation.read`. A module cannot contribute a role of its own yet: core.authz seeds three fixed roles,
 and `authz.defaultRole` only adds permissions to them, so a narrow role needs a change to core.authz (backlog). The dry run
-needs no account: it only reads.
+needs no account: it only reads. The sync checks the account before it reads the SRP.

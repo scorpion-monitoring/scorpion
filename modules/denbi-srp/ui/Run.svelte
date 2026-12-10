@@ -51,7 +51,11 @@
     <dd>{t(`admin.srp.mode.${data.run.mode}`)}</dd>
     {#if data.run.error}
       <dt class="font-medium">{t('admin.srp.run.error')}</dt>
-      <dd>{data.run.error}</dd>
+      <dd>
+        {t(`admin.srp.reason.${data.run.error}`) === `admin.srp.reason.${data.run.error}`
+          ? data.run.error
+          : t(`admin.srp.reason.${data.run.error}`)}
+      </dd>
     {/if}
     <dt class="font-medium">{t('admin.srp.runs.col.seen')}</dt>
     <dd>{data.run.seen}</dd>

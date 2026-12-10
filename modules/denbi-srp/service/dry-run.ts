@@ -2,28 +2,25 @@
 // Scorpion services by name for the records that wait for the matching, and stores the run with its problems. It writes no
 // service, no organisation and no KPI set; its only writes are this module's own tables, in one transaction at the end.
 //
-// It honours the matching (sprint 2): a `linked` record gets the outcomes of a linked service (update, keep, terminate,
-// report), a `new` one counts as created whatever `autoCreate` says, an `ignored` one as nothing, without a problem line. A
-// link whose service no longer exists is reported (`link-broken`) and nothing is done. The records without a decision get
-// name suggestions among the services no record links to: how many match exactly, closely or not at all sizes the manual
-// matching, and the categories, host institute labels and service centers seen fill the first mappings.
-import { CONSORTIUM_TYPE, type OrganisationsPublic } from '@scorpion/registry-organisations/public';
+// It honours the matching (sprint 2): a `linked` record, and a `new` one whose service the sync created, gets the outcomes
+// of a linked service (update, keep, terminate, report); a `new` one not yet created counts as created whatever `autoCreate`
+// says; an `ignored` one as nothing, without a problem line. A link whose service no longer exists is reported
+// (`link-broken`) and nothing is done. The records without a decision get name suggestions among the services no record
+// links to: how many match exactly, closely or not at all sizes the manual matching, and the categories, host institute
+// labels and service centers seen fill the first mappings.
+import type { OrganisationsPublic } from '@scorpion/registry-organisations/public';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
-import type { SrpClient, SrpFailure, SrpListResult } from '@scorpion/integrations';
+import type { SrpClient, SrpFailure } from '@scorpion/integrations';
 import { ids, type ModuleContext } from '@scorpion/kernel';
-import { lt, sql } from 'drizzle-orm';
-import { link, problem, record, run } from '../db/schema.ts';
+import { link } from '../db/schema.ts';
 import type { SrpSettings } from '../settings-schema.ts';
 import { readAllServices } from './catalogue.ts';
-import type { LinkDecision } from './decisions.ts';
-import { RUN_FINISHED_EVENT, type RunFinished } from './events.ts';
-import { firstLicence, mapRecord, type MappingContext } from './mapping.ts';
+import { linkedServiceOf, type LinkDecision } from './decisions.ts';
+import { mapRecord } from './mapping.ts';
 import { classify, suggest, type MatchClass } from './names.ts';
 import { actionOf, type ProblemLine } from './problems.ts';
+import { mappingContext, seenOf, storeRun } from './run-store.ts';
 import { decide, statusAction, type Outcome } from './status.ts';
-
-/** The organisation type of a provider (a key of registry.organisations' `org.type`). */
-const PROVIDER_TYPE = 'provider';
 
 export interface ClientConfig {
   baseUrl: string;
@@ -124,144 +121,6 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
     );
   }
 
-  /**
-   * The mappings of the settings with their organisations checked: an entry whose organisation does not exist or is of the
-   * wrong type is left out and reported once.
-   */
-  async function mappingContext(
-    settings: SrpSettings,
-    records: SrpListResult & { status: 'ok' },
-  ): Promise<{ context: MappingContext; names: Map<string, string>; problems: ProblemLine[] }> {
-    const wanted = [
-      ...settings.institutes.map((row) => row.organisationId),
-      ...settings.serviceCenters.map((row) => row.organisationId),
-    ];
-    const organisations = new Map(
-      (await deps.organisations.findByIdsAsSystem(wanted)).map((org) => [org.id, org]),
-    );
-    const problems: ProblemLine[] = [];
-    const checked = (
-      rows: readonly { key: string; organisationId: string }[],
-      type: string,
-      what: string,
-    ) => {
-      const out = new Map<string, string>();
-      for (const row of rows) {
-        const org = organisations.get(row.organisationId);
-        if (org?.type === type) out.set(row.key, row.organisationId);
-        else
-          problems.push({
-            srpId: null,
-            serviceName: null,
-            kind: 'mapping-invalid',
-            detail: `${what} "${row.key}" → ${row.organisationId}: ${org ? `not a ${type}` : 'no such organisation'}`,
-            action: actionOf('mapping-invalid', undefined),
-          });
-      }
-      return out;
-    };
-    const institutes = checked(
-      settings.institutes.map((row) => ({ key: row.label, organisationId: row.organisationId })),
-      PROVIDER_TYPE,
-      'host institute',
-    );
-    const serviceCenters = checked(
-      settings.serviceCenters.map((row) => ({
-        key: row.serviceCenterId,
-        organisationId: row.organisationId,
-      })),
-      CONSORTIUM_TYPE,
-      'service center',
-    );
-    const firstLicences = records.records
-      .map(firstLicence)
-      .filter((id): id is string => id !== undefined);
-    const known = await deps.services.findLicencesAsSystem(firstLicences);
-    const licences = new Map(Object.entries(known).map(([key, value]) => [key, value.id]));
-    const names = new Map([...organisations.values()].map((org) => [org.id, org.name]));
-    return {
-      context: {
-        institutes,
-        serviceCenters,
-        categorySets: settings.categorySets,
-        contactType: settings.contactType,
-        licences,
-      },
-      names,
-      problems,
-    };
-  }
-
-  /** Stores the run, its problems and the records seen, and emits the event, in one transaction. */
-  async function store(input: {
-    runId: string;
-    startedAt: Date;
-    settings: SrpSettings;
-    error: SrpFailure | null;
-    seen: number;
-    outcomes: Record<Outcome, number>;
-    problems: ProblemLine[];
-    summary: DryRunSummary | Record<string, never>;
-    records: { srpId: string; serviceName: string; status: string; srpUpdatedAt: Date }[];
-  }) {
-    const finishedAt = clock();
-    // The SRP may list one submission twice when it changes between two pages: the row keeps the last.
-    const records = [...new Map(input.records.map((row) => [row.srpId, row])).values()];
-    const retention = new Date(finishedAt.getTime() - input.settings.runRetentionDays * 86_400_000);
-    await ctx.db.tx(async (tx) => {
-      await tx.delete(run).where(lt(run.startedAt, retention));
-      await tx.insert(run).values({
-        id: input.runId,
-        mode: 'dry',
-        startedAt: input.startedAt,
-        finishedAt,
-        error: input.error,
-        seen: input.seen,
-        // A dry run writes nothing: these say what the sync would have done.
-        created: input.outcomes.create,
-        updated: input.outcomes.update,
-        kept: input.outcomes.keep + input.outcomes.skip + input.outcomes.wait,
-        terminated: input.outcomes.terminate,
-        problems: input.problems.length,
-        summary: input.summary,
-      });
-      for (let i = 0; i < input.problems.length; i += 500) {
-        await tx.insert(problem).values(
-          input.problems.slice(i, i + 500).map((line) => ({
-            id: ids.uuidv7(),
-            runId: input.runId,
-            ...line,
-          })),
-        );
-      }
-      for (let i = 0; i < records.length; i += 500) {
-        await tx
-          .insert(record)
-          .values(records.slice(i, i + 500).map((row) => ({ ...row, lastSeenRun: input.runId })))
-          .onConflictDoUpdate({
-            target: record.srpId,
-            set: {
-              serviceName: sql`excluded.service_name`,
-              status: sql`excluded.status`,
-              srpUpdatedAt: sql`excluded.srp_updated_at`,
-              lastSeenRun: sql`excluded.last_seen_run`,
-            },
-          });
-      }
-      const payload: RunFinished = {
-        runId: input.runId,
-        mode: 'dry',
-        failed: input.error,
-        seen: input.seen,
-        created: input.outcomes.create,
-        updated: input.outcomes.update,
-        terminated: input.outcomes.terminate,
-        problems: input.problems.length,
-      };
-      await ctx.events.emit(RUN_FINISHED_EVENT, payload);
-    });
-  }
-
   return {
     async dryRunAsSystem() {
       const settings = await deps.settings();
@@ -273,21 +132,25 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
         .client({ baseUrl: settings.baseUrl, apiKey, authScheme: settings.authScheme })
         .listSubmissions();
       if (listed.status === 'failed') {
-        await store({
+        await storeRun(ctx, {
           runId,
+          mode: 'dry',
           startedAt,
-          settings,
+          finishedAt: clock(),
+          retentionDays: settings.runRetentionDays,
           error: listed.reason,
           seen: 0,
-          outcomes: ZERO_OUTCOMES(),
+          created: 0,
+          updated: 0,
+          kept: 0,
+          terminated: 0,
           problems: [],
           summary: {},
-          records: [],
         });
         return { status: 'failed', runId, reason: listed.reason };
       }
 
-      const { context, names, problems } = await mappingContext(settings, listed);
+      const { context, names, problems } = await mappingContext(deps, settings, listed.records);
       const links = await decisions();
       const all = await readAllServices(deps.services);
       const existing = new Set(all.map((service) => service.id));
@@ -351,16 +214,18 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
           outcomes.skip += 1;
           continue;
         }
+        // `linked`, or `new` once the sync created the service: the record has a service.
+        const serviceId = linkedServiceOf(linkOf);
         // A link to a service that no longer exists: nothing until it is decided again.
-        if (linkOf?.decision === 'linked' && !existing.has(linkOf.serviceId!)) {
-          line('link-broken', `service ${linkOf.serviceId}`, 'skip');
+        if (serviceId !== null && !existing.has(serviceId)) {
+          line('link-broken', `service ${serviceId}`, 'skip');
           outcomes.skip += 1;
           continue;
         }
         // `new`: the admin decided the sync creates it, so it does not wait for `autoCreate`.
         const decision = decide(
           statusAction(settings.statusActions, item.status),
-          linkOf?.decision === 'linked',
+          serviceId !== null,
           linkOf?.decision === 'new' || settings.autoCreate,
         );
         if (decision.problem)
@@ -448,21 +313,22 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
           })),
       };
       const seen = listed.records.length + listed.invalid.length;
-      await store({
+      await storeRun(ctx, {
         runId,
+        mode: 'dry',
         startedAt,
-        settings,
+        finishedAt: clock(),
+        retentionDays: settings.runRetentionDays,
         error: null,
         seen,
-        outcomes,
+        // A dry run writes nothing: these say what the sync would have done.
+        created: outcomes.create,
+        updated: outcomes.update,
+        kept: outcomes.keep + outcomes.skip + outcomes.wait,
+        terminated: outcomes.terminate,
         problems,
         summary,
-        records: listed.records.map((item) => ({
-          srpId: item.id,
-          serviceName: item.service_name,
-          status: item.status,
-          srpUpdatedAt: new Date(item.updated_at),
-        })),
+        records: listed.records.map(seenOf),
       });
       return { status: 'ok', runId, seen, summary, matchRows, problems };
     },

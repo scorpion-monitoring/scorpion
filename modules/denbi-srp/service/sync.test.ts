@@ -1,0 +1,996 @@
+// The sync against real Postgres with a stubbed SRP (records written here, every name invented): each row of the spec's
+// status table (§3), the acceptance criteria of spec §7 P0, the KPI set and extras of several categories with decision D6,
+// the transaction per record, a second run that writes nothing, the account it writes as, and the logo's refusals. No test
+// reaches the network: the logo fetch is the real `fetchPublicFile` over a fake resolver and a fake GET.
+import { createStubSrpClient, fetchPublicFile, type PublicResponse } from '@scorpion/integrations';
+import type { Kernel } from '@scorpion/kernel';
+import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
+import type { ServicesPublic } from '@scorpion/registry-services/public';
+import {
+  makeIndicator,
+  makeKpiSet,
+  makeOrganisation,
+  makeService,
+  makeServiceKpis,
+  makeUser,
+} from '@scorpion/testing';
+import { describe, expect, it } from 'vitest';
+import { useSrp, type SrpStarted, type SrpStartOptions } from '../test/harness.ts';
+import { RUN_FINISHED_EVENT } from './events.ts';
+
+const srp = useSrp();
+
+const CENTER = 'c0000000-0000-4000-8000-000000000001';
+const idOf = (n: number) => `b0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const UPDATED = '2026-12-01T10:00:00Z';
+
+/** An approved SRP record in category 3 of the provider "University of Exampleton"; `overrides` change it. */
+function rec(n: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: idOf(n),
+    service_name: `Invented Service ${n}`,
+    service_description: `**Invented** service ${n}.\n\n- one\n- two`,
+    website_url: `https://s${n}.example.org`,
+    public_contact_email: `help@s${n}.example.org`,
+    logo_url: null,
+    biotools_url: `https://registry.example.org/tools/s${n}`,
+    github_url: null,
+    fairsharing_url: null,
+    other_registry_url: null,
+    licenses: ['MIT'],
+    service_categories: [{ id: 3, name: 'Data' }],
+    host_institute: 'University of Exampleton',
+    service_center: { id: CENTER, short_name: 'EXC', full_name: null, website: null },
+    edam_topics: [
+      {
+        uri: 'http://edamontology.org/topic_0080',
+        accession: 'topic_0080',
+        label: 'Sequence analysis',
+      },
+    ],
+    edam_operations: [
+      {
+        uri: 'http://edamontology.org/operation_0292',
+        accession: 'operation_0292',
+        label: 'Sequence alignment',
+      },
+    ],
+    status: 'approved',
+    updated_at: UPDATED,
+    ...overrides,
+  };
+}
+
+const page = (records: readonly Record<string, unknown>[]) => ({
+  count: records.length,
+  next: null,
+  previous: null,
+  results: records,
+});
+
+const rows = async <T>(pool: Kernel['pool'], sql: string, params: unknown[] = []) =>
+  (await pool.query(sql, params)).rows as T[];
+
+interface World {
+  provider: string;
+  other: string;
+  consortium: string;
+  /** Indicators 1 to 6. */
+  ind: string[];
+  sets: { data: string; tools: string; training: string };
+}
+
+/**
+ * Two providers, a consortium, six indicators and three KPI sets: `data` (1, 2), `tools` (2, 3, 4), `training` (5).
+ * Categories 3 → data, 5 → training, 7 → tools.
+ */
+async function world(pool: Kernel['pool'], into: { world?: World }, extra = {}) {
+  const provider = await makeOrganisation(pool, {
+    type: 'provider',
+    name: 'University of Exampleton',
+  });
+  const other = await makeOrganisation(pool, {
+    type: 'provider',
+    name: 'Institute of Imaginary Biology',
+  });
+  const consortium = await makeOrganisation(pool, {
+    type: 'consortium',
+    name: 'Example Consortium',
+  });
+  const ind: string[] = [];
+  for (let i = 1; i <= 6; i++) ind.push((await makeIndicator(pool, { name: `Count ${i}` })).id);
+  const rowsOf = (...n: number[]) =>
+    n.map((i) => ({ indicatorId: ind[i - 1]!, necessity: 'mandatory' }));
+  const data = await makeKpiSet(pool, { slug: 'data', name: 'Data', indicators: rowsOf(1, 2) });
+  const tools = await makeKpiSet(pool, {
+    slug: 'tools',
+    name: 'Tools',
+    indicators: rowsOf(2, 3, 4),
+  });
+  const training = await makeKpiSet(pool, {
+    slug: 'training',
+    name: 'Training',
+    indicators: rowsOf(5),
+  });
+  into.world = {
+    provider: provider.id,
+    other: other.id,
+    consortium: consortium.id,
+    ind,
+    sets: { data: data.id, tools: tools.id, training: training.id },
+  };
+  return {
+    institutes: [
+      { label: 'University of Exampleton', organisationId: provider.id },
+      { label: 'IIB', organisationId: other.id },
+    ],
+    serviceCenters: [{ serviceCenterId: CENTER, organisationId: consortium.id }],
+    categorySets: [
+      { categoryId: 3, kpiSet: 'data' },
+      { categoryId: 5, kpiSet: 'training' },
+      { categoryId: 7, kpiSet: 'tools' },
+    ],
+    contactType: 'helpdesk',
+    newServiceStage: 'PROD',
+    autoCreate: true,
+    ...extra,
+  };
+}
+
+/** Starts the module with the SRP answering `answer.records` (changed between runs by the test) and the account created. */
+async function start(
+  answer: { records: Record<string, unknown>[] },
+  options: Omit<SrpStartOptions, 'client' | 'prepare'> & {
+    settings?: Record<string, unknown>;
+    prepare?: (pool: Kernel['pool'], w: World) => Promise<void>;
+  } = {},
+) {
+  const into: { world?: World } = {};
+  const s = await srp.start({
+    ...options,
+    client: () => createStubSrpClient([page(answer.records)]),
+    prepare: async (pool) => {
+      const settings = await world(pool, into, options.settings);
+      await options.prepare?.(pool, into.world!);
+      return settings;
+    },
+  });
+  await s.account.ensureAccountAsSystem();
+  return { s, w: into.world! };
+}
+
+/** Links an SRP record to a service as an admin decides it on the matching page (a dry run stores the records first). */
+async function link(s: SrpStarted, links: Record<string, string>) {
+  await s.srp.dryRunAsSystem();
+  const admin = await s.actor('admin');
+  for (const [srpId, serviceId] of Object.entries(links))
+    await s.matching.decide(admin, srpId, 'linked', serviceId);
+}
+
+const kpis = (s: SrpStarted) => s.kernel.services.get('kpi.framework') as KpiFrameworkPublic;
+
+async function serviceRow(pool: Kernel['pool'], id: string) {
+  const [row] = await rows<{
+    name: string;
+    stage: string;
+    description: string | null;
+    url: string | null;
+    license: string | null;
+    contact_email: string | null;
+    contact_type: string | null;
+    same_as: string[];
+    icon_blob_id: string | null;
+    updated_at: Date;
+  }>(pool, 'select * from svc_service where id = $1', [id]);
+  return row!;
+}
+
+/** The domain events written by anything but the run's own event. */
+const otherEvents = async (pool: Kernel['pool']) =>
+  (
+    await rows<{ name: string }>(
+      pool,
+      'select name from kernel_outbox where name <> $1 order by occurred_at',
+      [RUN_FINISHED_EVENT],
+    )
+  ).map((row) => row.name);
+
+/** The current KPIs of a service: set id and sorted extras, straight from kpi.framework's read. */
+async function kpiState(s: SrpStarted, serviceId: string) {
+  const admin = await s.actor('admin');
+  const view = await kpis(s).serviceKpis.get(admin, serviceId);
+  return {
+    setId: view.set?.id ?? null,
+    extras: view.extras.map((row) => row.indicatorId).sort(),
+  };
+}
+
+const history = (pool: Kernel['pool'], serviceId: string) =>
+  rows<{ set_id: string | null; extras: string[]; valid_to: Date | null }>(
+    pool,
+    'select set_id, extras, valid_to from kpif_service_kpi_history where service_id = $1 order by valid_from',
+    [serviceId],
+  );
+
+describe('syncAsSystem: the status table (spec §3)', () => {
+  it('updates, keeps, terminates and reports each status as the table says, for linked and unlinked records', async () => {
+    const answer = { records: [] as Record<string, unknown>[] };
+    const linkedFor: Record<string, string> = {};
+    const { s } = await start(answer, {
+      settings: { autoCreate: false },
+      prepare: async (pool, w) => {
+        for (const n of [1, 2, 3, 4, 5, 6, 7])
+          linkedFor[idOf(n)] = (
+            await makeService(pool, { name: `Old Name ${n}`, provider: w.provider })
+          ).id;
+      },
+    });
+    // Linked records 1 to 7, each in another status, with a new name the sync would write if it wrote; unlinked 11 to 17.
+    const statuses = [
+      'approved',
+      'submitted',
+      'under_review',
+      'draft',
+      'rejected',
+      'deprecated',
+      'archived',
+    ];
+    answer.records = statuses.flatMap((status, i) => [
+      rec(i + 1, { status, service_name: `New Name ${i + 1}` }),
+      rec(i + 11, { status }),
+    ]);
+    await link(s, linkedFor);
+    const before = await rows<{ id: string }>(s.pool, 'select id from svc_service');
+
+    const report = await s.sync.syncAsSystem();
+    if (report.status !== 'ok') throw new Error(JSON.stringify(report));
+
+    const linkedRow = (n: number) => serviceRow(s.pool, linkedFor[idOf(n)]!);
+    // approved + linked: updated.
+    expect((await linkedRow(1)).name).toBe('New Name 1');
+    // submitted, under_review, draft, rejected + linked: kept as they are.
+    for (const n of [2, 3, 4, 5]) expect((await linkedRow(n)).name).toBe(`Old Name ${n}`);
+    // deprecated + linked: stage TERM, nothing else written.
+    expect(await linkedRow(6)).toMatchObject({ name: 'Old Name 6', stage: 'TERM' });
+    // An unknown status + linked: kept as it is.
+    expect(await linkedRow(7)).toMatchObject({ name: 'Old Name 7', stage: 'PROD' });
+    // Not linked: nothing is created for any status (approved waits, since autoCreate is off).
+    expect(await rows(s.pool, 'select id from svc_service')).toHaveLength(before.length);
+
+    const kinds = report.problems.map((line) => [line.srpId, line.kind, line.action]);
+    expect(kinds).toContainEqual([
+      idOf(11),
+      'waiting-for-matching',
+      'nothing: waits for the matching',
+    ]);
+    expect(kinds).toContainEqual([idOf(5), 'status-reported', 'service kept as it is']);
+    expect(kinds).toContainEqual([idOf(7), 'unknown-status', 'service kept as it is']);
+    expect(kinds).toContainEqual([idOf(17), 'unknown-status', 'nothing']);
+    // Nothing else of the held, deprecated or unlinked records is reported.
+    expect(
+      report.problems
+        .filter((line) => [2, 3, 4, 6, 12, 13, 14, 15, 16].map(idOf).includes(line.srpId!))
+        .map((line) => line.kind),
+    ).toEqual([]);
+    expect(report).toMatchObject({ seen: 14, created: 0, updated: 1, terminated: 1, kept: 12 });
+  });
+});
+
+describe('syncAsSystem: the acceptance criteria (spec §7 P0)', () => {
+  it('creates nothing while autoCreate is off and reports the record as waiting', async () => {
+    const { s } = await start({ records: [rec(1)] }, { settings: { autoCreate: false } });
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ status: 'ok', created: 0 });
+    expect(await rows(s.pool, 'select id from svc_service')).toEqual([]);
+    expect((report as { problems: { kind: string }[] }).problems.map((line) => line.kind)).toEqual([
+      'waiting-for-matching',
+    ]);
+  });
+
+  it('changes nothing when a linked record goes from approved to submitted', async () => {
+    const answer = { records: [rec(1)] };
+    let serviceId = '';
+    const { s } = await start(answer, {
+      prepare: async (pool, w) => {
+        serviceId = (await makeService(pool, { name: 'Kept', provider: w.provider })).id;
+      },
+    });
+    await link(s, { [idOf(1)]: serviceId });
+    await s.sync.syncAsSystem();
+    const synced = await serviceRow(s.pool, serviceId);
+    const events = await otherEvents(s.pool);
+    answer.records = [
+      rec(1, {
+        status: 'submitted',
+        service_name: 'Unreviewed Edit',
+        updated_at: '2026-12-05T00:00:00Z',
+      }),
+    ];
+    await s.sync.syncAsSystem();
+    expect(await serviceRow(s.pool, serviceId)).toEqual(synced);
+    expect(await otherEvents(s.pool)).toEqual(events);
+  });
+
+  it('terminates a deprecated service without touching its KPI history', async () => {
+    const answer = { records: [rec(1)] };
+    let serviceId = '';
+    const { s } = await start(answer, {
+      prepare: async (pool, w) => {
+        serviceId = (await makeService(pool, { name: 'Invented Service 1', provider: w.provider }))
+          .id;
+      },
+    });
+    await link(s, { [idOf(1)]: serviceId });
+    await s.sync.syncAsSystem();
+    const kept = await history(s.pool, serviceId);
+    expect(kept.length).toBeGreaterThan(0);
+    answer.records = [rec(1, { status: 'deprecated', updated_at: '2026-12-06T00:00:00Z' })];
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ terminated: 1, updated: 0 });
+    expect((await serviceRow(s.pool, serviceId)).stage).toBe('TERM');
+    expect(await history(s.pool, serviceId)).toEqual(kept);
+    // Nothing is deleted; a second run over the same record changes nothing.
+    expect(await s.sync.syncAsSystem()).toMatchObject({ terminated: 0, kept: 1 });
+  });
+
+  it('creates nothing for an unmapped host institute and names the label', async () => {
+    const { s } = await start({ records: [rec(1, { host_institute: 'Unheard-of Institute' })] });
+    const report = await s.sync.syncAsSystem();
+    expect(await rows(s.pool, 'select id from svc_service')).toEqual([]);
+    expect((report as { problems: unknown[] }).problems).toContainEqual(
+      expect.objectContaining({
+        srpId: idOf(1),
+        kind: 'unknown-host-institute',
+        detail: '"Unheard-of Institute"',
+        action: 'not created',
+      }),
+    );
+  });
+
+  it.each([
+    ['7 then 3', [7, 3], [3, 7]],
+    ['3 then 7', [3, 7], [7, 3]],
+  ])(
+    'gives categories %s the set of 3 and the extras of 7, and a run with the order reversed writes nothing',
+    async (_label, first, second) => {
+      const cats = (ids: number[]) => ids.map((id) => ({ id, name: `Category ${id}` }));
+      const answer = { records: [rec(1, { service_categories: cats(first) })] };
+      const { s, w } = await start(answer);
+      const report = await s.sync.syncAsSystem();
+      expect(report).toMatchObject({ created: 1 });
+      const [created] = await rows<{ service_id: string }>(
+        s.pool,
+        'select service_id from denbi_srp_link where srp_id = $1',
+        [idOf(1)],
+      );
+      // The set of category 3 (data: 1, 2); the extras: tools (2, 3, 4) without what data holds.
+      expect(await kpiState(s, created!.service_id)).toEqual({
+        setId: w.sets.data,
+        extras: [w.ind[2]!, w.ind[3]!].sort(),
+      });
+      const historyRows = await history(s.pool, created!.service_id);
+      const events = await otherEvents(s.pool);
+
+      answer.records = [rec(1, { service_categories: cats(second) })];
+      const again = await s.sync.syncAsSystem();
+      expect(again).toMatchObject({ created: 0, updated: 0, kept: 1 });
+      expect(await history(s.pool, created!.service_id)).toEqual(historyRows);
+      expect(await otherEvents(s.pool)).toEqual(events);
+    },
+  );
+
+  it('writes nothing and emits nothing but its run event when no record changed', async () => {
+    const answer = { records: [rec(1), rec(2, { service_categories: [{ id: 5, name: 'T' }] })] };
+    const { s } = await start(answer);
+    expect(await s.sync.syncAsSystem()).toMatchObject({ created: 2 });
+    const before = {
+      services: await rows(s.pool, 'select * from svc_service order by id'),
+      kpis: await rows(
+        s.pool,
+        'select * from kpif_service_kpi_history order by service_id, valid_from',
+      ),
+      own: await rows(s.pool, 'select * from denbi_srp_description order by service_id'),
+      events: await otherEvents(s.pool),
+    };
+    const second = await s.sync.syncAsSystem();
+    expect(second).toMatchObject({ status: 'ok', created: 0, updated: 0, terminated: 0, kept: 2 });
+    expect({
+      services: await rows(s.pool, 'select * from svc_service order by id'),
+      kpis: await rows(
+        s.pool,
+        'select * from kpif_service_kpi_history order by service_id, valid_from',
+      ),
+      own: await rows(s.pool, 'select * from denbi_srp_description order by service_id'),
+      events: await otherEvents(s.pool),
+    }).toEqual(before);
+    // The run itself is stored, with its event: the report of a run that found nothing to do.
+    expect(
+      await rows(s.pool, `select name from kernel_outbox where name = $1`, [RUN_FINISHED_EVENT]),
+    ).toHaveLength(2);
+  });
+
+  it('writes the other records when one fails, and reports the failed one', async () => {
+    const answer = { records: [rec(1), rec(2), rec(3)] };
+    const linkedFor: Record<string, string> = {};
+    const { s } = await start(answer, {
+      prepare: async (pool, w) => {
+        for (const n of [1, 2, 3])
+          linkedFor[idOf(n)] = (
+            await makeService(pool, { name: `Old ${n}`, provider: w.provider })
+          ).id;
+      },
+      // The KPI write of record 2's service fails.
+      serviceKpis: (real) => ({
+        get: (actor, id) => real.get(actor, id),
+        set: (actor, id, input) =>
+          id === linkedFor[idOf(2)]
+            ? Promise.reject(new Error('the database went away'))
+            : real.set(actor, id, input),
+      }),
+    });
+    await link(s, linkedFor);
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ status: 'ok', updated: 2, kept: 1 });
+    expect((await serviceRow(s.pool, linkedFor[idOf(1)]!)).name).toBe('Invented Service 1');
+    expect((await serviceRow(s.pool, linkedFor[idOf(3)]!)).name).toBe('Invented Service 3');
+    expect((report as { problems: unknown[] }).problems).toContainEqual(
+      expect.objectContaining({
+        srpId: idOf(2),
+        kind: 'write-failed',
+        detail: 'an unexpected error (see the server log)',
+        action: 'nothing of this record written',
+      }),
+    );
+  });
+});
+
+describe('syncAsSystem: one transaction per record', () => {
+  it('leaves no service change behind when the record’s KPI write fails [rollback]', async () => {
+    const answer = { records: [rec(1, { service_name: 'Renamed In The SRP' })] };
+    let serviceId = '';
+    const { s } = await start(answer, {
+      prepare: async (pool, w) => {
+        serviceId = (await makeService(pool, { name: 'Original', provider: w.provider })).id;
+      },
+      serviceKpis: (real) => ({
+        get: (actor, id) => real.get(actor, id),
+        set: () => Promise.reject(new Error('refused')),
+      }),
+    });
+    await link(s, { [idOf(1)]: serviceId });
+    const before = await serviceRow(s.pool, serviceId);
+    const events = await otherEvents(s.pool);
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ updated: 0, kept: 1 });
+    expect(await serviceRow(s.pool, serviceId)).toEqual(before);
+    expect(await otherEvents(s.pool)).toEqual(events);
+    expect(await rows(s.pool, 'select * from denbi_srp_description')).toEqual([]);
+    expect(await rows(s.pool, 'select * from denbi_srp_edam_term')).toEqual([]);
+    // The change marks roll back too: the next run tries the record again.
+    expect(
+      await rows(s.pool, 'select synced_hash from denbi_srp_record where srp_id = $1', [idOf(1)]),
+    ).toEqual([{ synced_hash: null }]);
+  });
+});
+
+describe('syncAsSystem: what a created and an updated service get', () => {
+  it('creates a service with its fields, provider, consortium, KPI set, description, EDAM terms and link', async () => {
+    const { s, w } = await start(
+      { records: [rec(1, { service_name: 'Über Aligner', licenses: ['MIT', 'Apache-2.0'] })] },
+      { settings: { newServicePublic: true } },
+    );
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ created: 1 });
+    const [linked] = await rows<{ decision: string; service_id: string; decided_by: string }>(
+      s.pool,
+      'select decision, service_id, decided_by from denbi_srp_link where srp_id = $1',
+      [idOf(1)],
+    );
+    const account = await s.account.stateAsSystem();
+    expect(linked).toMatchObject({ decision: 'new', decided_by: account!.userId });
+    const admin = await s.actor('admin');
+    const services = s.kernel.services.get('registry.services') as ServicesPublic;
+    const view = await services.get(admin, linked!.service_id);
+    expect(view).toMatchObject({
+      slug: 'uber-aligner',
+      name: 'Über Aligner',
+      stage: 'PROD',
+      license: 'MIT',
+      description: expect.stringContaining('Invented service 1.') as unknown,
+      url: 'https://s1.example.org',
+      sameAs: ['https://registry.example.org/tools/s1'],
+      contactEmail: 'help@s1.example.org',
+      contactType: 'helpdesk',
+      public: true,
+    });
+    expect(view.description).not.toContain('**');
+    expect(view.organisations.map((org) => [org.role, org.id]).sort()).toEqual(
+      [
+        ['consortium', w.consortium],
+        ['provider', w.provider],
+      ].sort(),
+    );
+    expect(await kpiState(s, view.id)).toEqual({ setId: w.sets.data, extras: [] });
+    expect(
+      await rows(s.pool, 'select markdown from denbi_srp_description where service_id = $1', [
+        view.id,
+      ]),
+    ).toEqual([{ markdown: '**Invented** service 1.\n\n- one\n- two' }]);
+    expect(
+      await rows(
+        s.pool,
+        'select kind, uri, accession, label from denbi_srp_edam_term where service_id = $1 order by kind',
+        [view.id],
+      ),
+    ).toEqual([
+      {
+        kind: 'operation',
+        uri: 'http://edamontology.org/operation_0292',
+        accession: 'operation_0292',
+        label: 'Sequence alignment',
+      },
+      {
+        kind: 'topic',
+        uri: 'http://edamontology.org/topic_0080',
+        accession: 'topic_0080',
+        label: 'Sequence analysis',
+      },
+    ]);
+    expect((report as { problems: unknown[] }).problems).toContainEqual(
+      expect.objectContaining({ kind: 'several-licences', action: 'the first licence used' }),
+    );
+    // The account is the author.
+    expect(
+      await rows(s.pool, 'select created_by from svc_service where id = $1', [view.id]),
+    ).toEqual([{ created_by: account!.userId }]);
+  });
+
+  it('keeps the provider of a linked service whose label is not mapped, and the consortium of an unknown center', async () => {
+    const answer = {
+      records: [
+        rec(1, {
+          host_institute: 'Renamed Label',
+          service_center: { id: 'c9', short_name: null, full_name: null, website: null },
+        }),
+      ],
+    };
+    let serviceId = '';
+    const { s, w } = await start(answer, {
+      prepare: async (pool, w2) => {
+        serviceId = (
+          await makeService(pool, { name: 'X', provider: w2.other, consortia: [w2.consortium] })
+        ).id;
+      },
+    });
+    await link(s, { [idOf(1)]: serviceId });
+    const report = await s.sync.syncAsSystem();
+    const admin = await s.actor('admin');
+    const services = s.kernel.services.get('registry.services') as ServicesPublic;
+    const view = await services.get(admin, serviceId);
+    expect(view.name).toBe('Invented Service 1');
+    expect(view.organisations.map((org) => [org.role, org.id]).sort()).toEqual(
+      [
+        ['consortium', w.consortium],
+        ['provider', w.other],
+      ].sort(),
+    );
+    const lines = (report as { problems: { kind: string; action: string }[] }).problems;
+    expect(lines).toContainEqual(
+      expect.objectContaining({ kind: 'unknown-host-institute', action: 'provider kept' }),
+    );
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        kind: 'unknown-service-center',
+        action: 'written without that consortium',
+      }),
+    );
+  });
+});
+
+describe('syncAsSystem: extras (decision D6)', () => {
+  it('drops the extras of a category removed in the SRP and keeps an extra the provider added by hand', async () => {
+    const answer = {
+      records: [
+        rec(1, {
+          service_categories: [
+            { id: 3, name: 'Data' },
+            { id: 5, name: 'Training' },
+          ],
+        }),
+      ],
+    };
+    let serviceId = '';
+    let own = '';
+    const { s, w } = await start(answer, {
+      prepare: async (pool, w2) => {
+        serviceId = (await makeService(pool, { name: 'X', provider: w2.provider })).id;
+        // The provider chose indicator 6 as an extra before the sync.
+        own = w2.ind[5]!;
+        await makeServiceKpis(pool, { serviceId, setId: w2.sets.tools, extras: [own] });
+      },
+    });
+    await link(s, { [idOf(1)]: serviceId });
+    await s.sync.syncAsSystem();
+    // The set of 3 (data), the extra of 5 (training: indicator 5), and the provider's own.
+    expect(await kpiState(s, serviceId)).toEqual({
+      setId: w.sets.data,
+      extras: [w.ind[4]!, own].sort(),
+    });
+    expect(
+      await rows(s.pool, 'select indicator_id from denbi_srp_sync_extra where service_id = $1', [
+        serviceId,
+      ]),
+    ).toEqual([{ indicator_id: w.ind[4] }]);
+
+    // Category 5 is removed in the SRP: its extra goes, the provider's stays.
+    answer.records = [rec(1, { updated_at: '2026-12-07T00:00:00Z' })];
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ updated: 1 });
+    expect(await kpiState(s, serviceId)).toEqual({ setId: w.sets.data, extras: [own] });
+    expect(
+      await rows(s.pool, 'select * from denbi_srp_sync_extra where service_id = $1', [serviceId]),
+    ).toEqual([]);
+  });
+
+  it('reports a record whose extras pass the limit and writes none of its KPIs', async () => {
+    const answer = {
+      records: [
+        rec(1, {
+          service_categories: [
+            { id: 3, name: 'Data' },
+            { id: 9, name: 'Huge' },
+          ],
+        }),
+      ],
+    };
+    let serviceId = '';
+    const { s, w } = await start(answer, {
+      settings: {
+        categorySets: [
+          { categoryId: 3, kpiSet: 'data' },
+          { categoryId: 9, kpiSet: 'huge' },
+        ],
+      },
+      prepare: async (pool, w2) => {
+        serviceId = (await makeService(pool, { name: 'X', provider: w2.provider })).id;
+        await makeServiceKpis(pool, { serviceId, setId: w2.sets.training });
+        const many = [];
+        for (let i = 0; i < 201; i++)
+          many.push({ indicatorId: (await makeIndicator(pool)).id, necessity: 'optional' });
+        await makeKpiSet(pool, { slug: 'huge', indicators: many });
+      },
+    });
+    await link(s, { [idOf(1)]: serviceId });
+    const report = await s.sync.syncAsSystem();
+    expect((report as { problems: unknown[] }).problems).toContainEqual(
+      expect.objectContaining({
+        kind: 'too-many-extras',
+        detail: '201 extras; at most 200',
+        action: 'KPI set and extras kept',
+      }),
+    );
+    // The fields are written, the KPIs are not.
+    expect((await serviceRow(s.pool, serviceId)).name).toBe('Invented Service 1');
+    expect(await kpiState(s, serviceId)).toEqual({ setId: w.sets.training, extras: [] });
+  });
+});
+
+describe('syncAsSystem: the account and the key', () => {
+  it('does nothing at all without a key: no request, no run, no row', async () => {
+    let calls = 0;
+    const s = await srp.start({
+      key: null,
+      client: () => {
+        calls += 1;
+        return createStubSrpClient([page([rec(1)])]);
+      },
+    });
+    expect(await s.sync.syncAsSystem()).toEqual({ status: 'no-key' });
+    expect(calls).toBe(0);
+    expect(await rows(s.pool, 'select * from denbi_srp_run')).toEqual([]);
+    expect(await rows(s.pool, 'select * from denbi_srp_record')).toEqual([]);
+    expect(await otherEvents(s.pool)).toEqual([]);
+  });
+
+  it('stops before reading when the account does not exist [denied]', async () => {
+    let calls = 0;
+    const s = await srp.start({
+      client: () => {
+        calls += 1;
+        return createStubSrpClient([page([rec(1)])]);
+      },
+    });
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ status: 'failed', reason: 'no-account' });
+    expect(calls).toBe(0);
+    expect(await rows(s.pool, 'select mode, error, seen from denbi_srp_run')).toEqual([
+      { mode: 'sync', error: 'no-account', seen: 0 },
+    ]);
+  });
+
+  it('writes nothing as an account that does not hold Admin [denied]', async () => {
+    const answer = { records: [rec(1)] };
+    const into: { world?: World } = {};
+    const s = await srp.start({
+      client: () => createStubSrpClient([page(answer.records)]),
+      prepare: (pool) => world(pool, into),
+    });
+    // An account named srp-sync, made by somebody else, without Admin: the sync never gives it a role.
+    await makeUser(s.pool, { username: 'srp-sync' });
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ status: 'failed', reason: 'account-without-admin' });
+    expect(await rows(s.pool, 'select id from svc_service')).toEqual([]);
+    expect(await otherEvents(s.pool)).toEqual([]);
+  });
+
+  it('stores a run with the reason when the SRP cannot be read', async () => {
+    const s = await srp.start({ client: () => createStubSrpClient({ failed: 'unauthorized' }) });
+    await s.account.ensureAccountAsSystem();
+    expect(await s.sync.syncAsSystem()).toMatchObject({ status: 'failed', reason: 'unauthorized' });
+    expect(await rows(s.pool, 'select mode, error from denbi_srp_run')).toEqual([
+      { mode: 'sync', error: 'unauthorized' },
+    ]);
+  });
+});
+
+// ----- The logo ------------------------------------------------------------------------------
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+const SVG = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script><rect width="10" height="10" onload="alert(2)"/></svg>',
+);
+
+function response(status: number, body: Uint8Array | null, location?: string): PublicResponse {
+  return {
+    status,
+    location: location ?? null,
+    contentLength: body?.byteLength ?? null,
+    body: (async function* () {
+      if (body) yield await Promise.resolve(body);
+    })(),
+    cancel: () => {},
+  };
+}
+
+/** The real fetch over a fake resolver and GET: the hosts below, and a count of the requests. */
+function logoWorld() {
+  const requests: string[] = [];
+  const hosts: Record<string, string[]> = {
+    'logos.example.org': ['93.184.215.14'],
+    'intranet.example.org': ['10.0.0.8'],
+  };
+  const pages: Record<string, () => PublicResponse> = {
+    'https://logos.example.org/ok.png': () => response(200, PNG),
+    'https://logos.example.org/evil.svg': () => response(200, SVG),
+    'https://logos.example.org/huge.png': () => response(200, new Uint8Array(9 * 1024 * 1024)),
+    'https://logos.example.org/moved.png': () =>
+      response(302, null, 'https://intranet.example.org/logo.png'),
+  };
+  return {
+    requests,
+    fetchLogo: (url: string) =>
+      fetchPublicFile(url, {
+        maxBytes: 8 * 1024 * 1024,
+        resolve: (host) => {
+          const found = hosts[host];
+          return found ? Promise.resolve(found) : Promise.reject(new Error('ENOTFOUND'));
+        },
+        get: (target) => {
+          requests.push(target.url.href);
+          return Promise.resolve(pages[target.url.href]?.() ?? response(404, null));
+        },
+      }),
+  };
+}
+
+describe('syncAsSystem: the logo', () => {
+  it('stores a logo once, refuses private addresses, redirects to them and oversized files, and keeps the icon', async () => {
+    const logos = logoWorld();
+    const answer = {
+      records: [
+        rec(1, { logo_url: 'https://logos.example.org/ok.png' }),
+        rec(2, { logo_url: 'https://127.0.0.1/logo.png' }),
+        rec(3, { logo_url: 'https://intranet.example.org/logo.png' }),
+        rec(4, { logo_url: 'https://logos.example.org/moved.png' }),
+        rec(5, { logo_url: 'https://logos.example.org/huge.png' }),
+      ],
+    };
+    const { s } = await start(answer, { fetchLogo: logos.fetchLogo });
+    const report = await s.sync.syncAsSystem();
+    if (report.status !== 'ok') throw new Error(JSON.stringify(report));
+    expect(report.created).toBe(5);
+    const serviceOf = async (n: number) =>
+      (
+        await rows<{ service_id: string }>(
+          s.pool,
+          'select service_id from denbi_srp_link where srp_id = $1',
+          [idOf(n)],
+        )
+      )[0]!.service_id;
+    expect((await serviceRow(s.pool, await serviceOf(1))).icon_blob_id).not.toBeNull();
+    for (const n of [2, 3, 4, 5])
+      expect((await serviceRow(s.pool, await serviceOf(n))).icon_blob_id).toBeNull();
+    const logoLines = report.problems
+      .filter((line) => line.kind === 'logo-failed')
+      .map((line) => [line.srpId, line.detail, line.action]);
+    expect(logoLines).toEqual([
+      [idOf(2), 'the logo could not be fetched: private-address', 'icon kept'],
+      [idOf(3), 'the logo could not be fetched: private-address', 'icon kept'],
+      [idOf(4), 'the logo could not be fetched: private-address', 'icon kept'],
+      [idOf(5), 'the logo could not be fetched: too-large', 'icon kept'],
+    ]);
+    // No request ever went to a private address; the redirect was not followed.
+    expect(logos.requests.sort()).toEqual(
+      [
+        'https://logos.example.org/huge.png',
+        'https://logos.example.org/moved.png',
+        'https://logos.example.org/ok.png',
+      ].sort(),
+    );
+
+    // A second run fetches nothing that was stored, and tries the failed ones again (they changed nothing).
+    logos.requests.length = 0;
+    const second = await s.sync.syncAsSystem();
+    expect(second).toMatchObject({ created: 0, updated: 0 });
+    expect(logos.requests).not.toContain('https://logos.example.org/ok.png');
+  });
+
+  it('stores an SVG logo only after core.blob removed its script', async () => {
+    const logos = logoWorld();
+    const { s } = await start(
+      { records: [rec(1, { logo_url: 'https://logos.example.org/evil.svg' })] },
+      { fetchLogo: logos.fetchLogo },
+    );
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ created: 1 });
+    const [stored] = await rows<{ mime: string; data: Buffer }>(
+      s.pool,
+      'select b.mime, b.data from blob_blob b join svc_service s on s.icon_blob_id = b.id',
+    );
+    expect(stored!.mime).toBe('image/svg+xml');
+    const text = stored!.data.toString('utf8');
+    expect(text).toContain('<rect');
+    expect(text).not.toMatch(/script|onload|alert/i);
+  });
+
+  it('keeps the old icon when the new logo is refused by core.blob', async () => {
+    const logos = logoWorld();
+    const answer = { records: [rec(1, { logo_url: 'https://logos.example.org/ok.png' })] };
+    const { s } = await start(answer, {
+      fetchLogo: (url) =>
+        url.endsWith('ok.png')
+          ? logos.fetchLogo(url)
+          : Promise.resolve({ status: 'ok', bytes: new TextEncoder().encode('not an image') }),
+    });
+    await s.sync.syncAsSystem();
+    const [linked] = await rows<{ service_id: string }>(
+      s.pool,
+      'select service_id from denbi_srp_link',
+    );
+    const serviceId = linked!.service_id;
+    const icon = (await serviceRow(s.pool, serviceId)).icon_blob_id;
+    expect(icon).not.toBeNull();
+    answer.records = [
+      rec(1, {
+        logo_url: 'https://logos.example.org/broken.png',
+        updated_at: '2026-12-08T00:00:00Z',
+      }),
+    ];
+    const report = await s.sync.syncAsSystem();
+    expect((report as { problems: { kind: string; detail: string }[] }).problems).toContainEqual(
+      expect.objectContaining({ kind: 'logo-failed', action: 'icon kept' }),
+    );
+    expect((await serviceRow(s.pool, serviceId)).icon_blob_id).toBe(icon);
+  });
+});
+
+describe('the command srp-sync', () => {
+  it('runs the sync and prints its counts', async () => {
+    const { s } = await start({ records: [rec(1)] });
+    const result = await s.command('srp-sync');
+    expect(result.code).toBe(0);
+    expect(result.out.join('\n')).toMatch(/Created 1, updated 0, terminated 0, kept 0\./);
+    expect(result.out.join('\n')).not.toContain('test-srp-key');
+  });
+
+  it('says what to do without a key or an account, and takes no arguments', async () => {
+    const s = await srp.start({ key: null });
+    expect(await s.command('srp-sync')).toMatchObject({ code: 2 });
+    expect((await s.command('srp-sync', ['now'])).code).toBe(2);
+    const keyed = await srp.start();
+    const failed = await keyed.command('srp-sync');
+    expect(failed.code).toBe(1);
+    expect(failed.err.join('\n')).toMatch(/no-account.*srp-account/);
+  });
+});
+
+describe('after the sync created a service', () => {
+  it('the matching keeps its service when "new" is decided again, and the dry run treats it as linked', async () => {
+    const { s } = await start({ records: [rec(1)] });
+    await s.sync.syncAsSystem();
+    const [created] = await rows<{ service_id: string }>(
+      s.pool,
+      'select service_id from denbi_srp_link where srp_id = $1',
+      [idOf(1)],
+    );
+    const admin = await s.actor('admin');
+    const decided = await s.matching.decide(admin, idOf(1), 'new');
+    expect(decided).toMatchObject({ decision: 'new', serviceId: created!.service_id });
+    // The reverse list does not offer the created service: a record links to it.
+    const unlinked = await s.matching.listUnlinkedServices(admin, { page: 0, pageSize: 50 });
+    expect(unlinked.items.map((row) => row.id)).not.toContain(created!.service_id);
+    const dry = await s.srp.dryRunAsSystem();
+    expect(dry).toMatchObject({
+      status: 'ok',
+      summary: { outcomes: { create: 0, update: 1 }, decisions: { new: 1 } },
+    });
+  });
+});
+
+describe('the sprint’s "done when", over the stub', () => {
+  it('creates, updates and terminates as the SRP says, and a second run reports everything as kept', async () => {
+    const answer = {
+      records: [
+        rec(1),
+        rec(2, { service_name: 'Renamed In The SRP' }),
+        rec(3, { status: 'deprecated' }),
+        rec(4, { status: 'submitted' }),
+      ],
+    };
+    const linkedFor: Record<string, string> = {};
+    const { s } = await start(answer, {
+      prepare: async (pool, w) => {
+        for (const n of [2, 3, 4])
+          linkedFor[idOf(n)] = (
+            await makeService(pool, { name: `Old ${n}`, provider: w.provider })
+          ).id;
+      },
+    });
+    await link(s, linkedFor);
+    expect(await s.sync.syncAsSystem()).toMatchObject({
+      status: 'ok',
+      seen: 4,
+      created: 1,
+      updated: 1,
+      terminated: 1,
+      kept: 1,
+    });
+    const events = await otherEvents(s.pool);
+    expect(await s.sync.syncAsSystem()).toMatchObject({
+      status: 'ok',
+      seen: 4,
+      created: 0,
+      updated: 0,
+      terminated: 0,
+      kept: 4,
+      problems: [],
+    });
+    expect(await otherEvents(s.pool)).toEqual(events);
+    expect(
+      await rows(
+        s.pool,
+        'select mode, seen, created, updated, terminated, kept from denbi_srp_run where mode = $1 order by started_at',
+        ['sync'],
+      ),
+    ).toEqual([
+      { mode: 'sync', seen: 4, created: 1, updated: 1, terminated: 1, kept: 1 },
+      { mode: 'sync', seen: 4, created: 0, updated: 0, terminated: 0, kept: 4 },
+    ]);
+  });
+});
+
+describe('two runs at once', () => {
+  it('create one service for a new record, never two', async () => {
+    const { s } = await start({ records: [rec(1), rec(2)] });
+    const [a, b] = await Promise.all([s.sync.syncAsSystem(), s.sync.syncAsSystem()]);
+    expect(a.status).toBe('ok');
+    expect(b.status).toBe('ok');
+    expect(await rows(s.pool, 'select id from svc_service')).toHaveLength(2);
+    expect(
+      await rows(s.pool, 'select srp_id from denbi_srp_link where service_id is not null'),
+    ).toHaveLength(2);
+  });
+});

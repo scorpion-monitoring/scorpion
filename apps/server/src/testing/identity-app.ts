@@ -156,7 +156,7 @@ export interface AppOptionsForTest extends IdentityModuleOptions {
    */
   bibliometrics?: boolean | BibliometricsOptions;
   /**
-   * Loads denbi.srp, the SRP sync of the `denbi` and `full` profiles (needs the registry modules, which are on by default); an object passes
+   * Loads denbi.srp, the SRP sync of the `denbi` and `full` profiles, with kpi.framework (needs the registry modules, which are on by default); an object passes
    * the module's options (its SRP adapter). Its adapter is the stub under `NODE_ENV=test`, so the network is never reached.
    */
   srp?: boolean | SrpOptions;
@@ -221,7 +221,10 @@ export function useIdentityApp(options: { shared?: boolean } = {}) {
           }
         : given.bibliometrics
           ? { ...given, kpi: true, ingestion: given.ingestion ?? true }
-          : given;
+          : given.srp
+            ? // denbi.srp writes the KPI set and extras of a synced service through kpi.framework (sprint 3 of the SRP plan).
+              { ...given, kpi: true }
+            : given;
       const lines: string[] = [];
       const secretsKey = options.secretsKey ?? makeSecretsKey();
       const databaseUrl = options.databaseUrl ?? (await server.createDatabase());

@@ -41,7 +41,8 @@ second stack in CI for one module, `denbi.srp` is now in `full` too:
 
 - `full` holds every module, `denbi.srp` included (last, after the modules it reads). `denbi` is again "`full` without
   `bibliometrics`"; `nfdi` is "`full` without `bibliometrics` and `denbi.srp`". `profiles/profiles.test.ts` holds both.
-- In `full` the module does nothing on its own: it has no job and no schedule, and it reads the SRP only when an administrator runs
-  it and the secret `denbi.srp.api-key` is set. Without the key a run stops before any request. The e2e stack never sets it; the
-  journey writes the records it needs into the stack's database.
+- In `full` the module does nothing on its own while the secret `denbi.srp.api-key` is not set. Since sprint 3 it has a daily job,
+  `denbi.srp.sync` (pg-boss schedules it in `full` too, and runs it once when the schedule is created), and the command
+  `srp-sync`; without the key the job and the commands stop before any request, store no run and write nothing (the job logs
+  one line at info). The e2e stack never sets the key; the journey writes the records it needs into the stack's database.
 - Its pages are behind `denbi.srp.admin`, which only Admin holds, so the `full` image shows them to nobody else.

@@ -78,7 +78,7 @@ describe('the manifest', () => {
     expect(sql).not.toMatch(/REFERENCES/i);
   });
 
-  it('is user-agnostic: it depends on authz and settings only and imports nothing from identity', () => {
+  it('is user-agnostic: it depends on authz and settings only (and the address ranges of packages/integrations) and imports nothing from identity', () => {
     const dependencies = Object.keys(packageJson.dependencies).filter((name) =>
       name.startsWith('@scorpion/'),
     );
@@ -86,6 +86,8 @@ describe('the manifest', () => {
       '@scorpion/contracts',
       '@scorpion/core-authz',
       '@scorpion/core-settings',
+      // The address-range table of the webhook, shared with the SRP sync's logo fetch.
+      '@scorpion/integrations',
       '@scorpion/kernel',
     ]);
     for (const file of sources().filter((path) => !/\.test\.ts$/.test(path))) {

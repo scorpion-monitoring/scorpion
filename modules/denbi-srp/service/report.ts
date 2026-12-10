@@ -1,6 +1,7 @@
 // The text the command `srp-dry-run` prints: the counts, the tables that fill the first mappings, the name matches and the
 // problem lines. Pure. It never holds the key: the report has none to show.
 import type { DryRunReport } from './dry-run.ts';
+import type { SyncReport } from './sync.ts';
 
 const pad = (text: string, width: number) =>
   text.length >= width ? text : text + ' '.repeat(width - text.length);
@@ -16,6 +17,33 @@ function table(header: string[], rows: string[][]): string[] {
       .join('  ')
       .trimEnd();
   return [line(header), ...rows.map(line)].map((text) => `  ${text}`);
+}
+
+/** The problem lines as a table, or nothing. */
+function problemTable(problems: ProblemRows): string[] {
+  if (problems.length === 0) return [];
+  return table(
+    ['kind', 'SRP id', 'name', 'detail', 'action'],
+    problems.map((line) => [
+      line.kind,
+      line.srpId ?? '-',
+      line.serviceName ?? '-',
+      line.detail || '-',
+      line.action,
+    ]),
+  );
+}
+
+type ProblemRows = (SyncReport & { status: 'ok' })['problems'];
+
+export function formatSync(report: SyncReport & { status: 'ok' }): string[] {
+  return [
+    `Sync ${report.runId}: read ${report.seen} records.`,
+    `Created ${report.created}, updated ${report.updated}, terminated ${report.terminated}, kept ${report.kept}.`,
+    '',
+    `Problems (${report.problems.length})`,
+    ...problemTable(report.problems),
+  ];
 }
 
 export function formatDryRun(report: DryRunReport & { status: 'ok' }): string[] {
@@ -106,18 +134,6 @@ export function formatDryRun(report: DryRunReport & { status: 'ok' }): string[] 
   );
   out.push('');
   out.push(`Problems (${problems.length})`);
-  if (problems.length > 0)
-    out.push(
-      ...table(
-        ['kind', 'SRP id', 'name', 'detail', 'action'],
-        problems.map((line) => [
-          line.kind,
-          line.srpId ?? '-',
-          line.serviceName ?? '-',
-          line.detail || '-',
-          line.action,
-        ]),
-      ),
-    );
+  out.push(...problemTable(problems));
   return out;
 }

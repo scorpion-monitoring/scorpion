@@ -29,7 +29,8 @@ export function sniff(bytes: Uint8Array): Sniffed | undefined {
   ) {
     return 'webp';
   }
-  // SVG is text: after an optional BOM, whitespace, prolog, doctype and comments comes `<svg`.
+  // SVG is text: after an optional BOM, whitespace, prolog, doctype and comments comes `<svg`, or `<p:svg` with a namespace
+  // prefix (ElementTree writes `<ns0:svg>`); the sanitiser decides whether that prefix is the SVG namespace.
   const head = Buffer.from(bytes.subarray(0, 4096))
     .toString('utf8')
     .replace(/^\uFEFF/, '');
@@ -39,7 +40,7 @@ export function sniff(bytes: Uint8Array): Sniffed | undefined {
       /^(?:<\?xml[\s\S]*?\?>\s*|<!--[\s\S]*?-->\s*|<!DOCTYPE[^>[]*(?:\[[\s\S]*?\])?\s*>\s*)+/i,
       '',
     );
-  if (/^<svg[\s>/]/i.test(withoutPreamble)) return 'svg';
+  if (/^<(?:[A-Za-z_][\w.-]*:)?svg[\s>/]/i.test(withoutPreamble)) return 'svg';
   return undefined;
 }
 

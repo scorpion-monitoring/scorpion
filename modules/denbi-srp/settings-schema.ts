@@ -147,6 +147,13 @@ export const settingsSchema = z.strictObject({
     group: 'New services',
     order: 3,
   }),
+  terminatedStage: z.string().trim().min(1).max(64).default('TERM').meta({
+    title: 'Stage of a terminated service',
+    description:
+      'The stage (a key of the stage vocabulary) a linked service gets when its SRP status says terminate. Nothing is deleted.',
+    group: 'Mappings',
+    order: 5,
+  }),
   runRetentionDays: z.number().int().min(1).max(3650).default(90).meta({
     title: 'Keep run reports (days)',
     description: 'Runs and their problem lines older than this are deleted at the next run.',
