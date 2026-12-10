@@ -54,20 +54,39 @@ describe('the denbi and nfdi profiles (ADR-0058)', () => {
   const modulesOf = async (name: string) =>
     ((await import(`./${name}.ts`)) as { default: { modules: string[] } }).default.modules;
 
-  it('denbi is every module of full but bibliometrics, in the same order', async () => {
+  // Since M16c (ADR-0058 amended 2026-12-10, decision D2 of docs/osiris-publications-plan.md) denbi holds bibliometrics and
+  // osiris too, so it is all of full: the test holds that, so a module added to full later is a decision for denbi as well.
+  it('denbi is every module of full, in the same order', async () => {
     const full = await modulesOf('full');
     expect(full).toContain('bibliometrics');
-    expect(await modulesOf('denbi')).toEqual(full.filter((id) => id !== 'bibliometrics'));
+    expect(full).toContain('osiris');
+    expect(await modulesOf('denbi')).toEqual(full);
   });
 
-  // denbi.srp is in full so that the e2e stack covers its pages (ADR-0058, amended 2026-12-09); nfdi has no use for it.
-  it('nfdi is every module of full but bibliometrics and denbi.srp, in the same order', async () => {
+  // denbi.srp is in full so that the e2e stack covers its pages (ADR-0058, amended 2026-12-09); nfdi has no use for it, nor for
+  // osiris, which reads services by their SRP id by default (amended 2026-12-10). bibliometrics stays out of nfdi.
+  it('nfdi is every module of full but bibliometrics, denbi.srp and osiris, in the same order', async () => {
     const full = await modulesOf('full');
     expect(full).toContain('denbi.srp');
-    expect(await modulesOf('nfdi')).toEqual(
-      full.filter((id) => id !== 'bibliometrics' && id !== 'denbi.srp'),
-    );
+    const left = ['bibliometrics', 'denbi.srp', 'osiris'];
+    expect(await modulesOf('nfdi')).toEqual(full.filter((id) => !left.includes(id)));
     for (const name of ['registry', 'core-only'])
-      expect(await modulesOf(name), name).not.toContain('denbi.srp');
+      for (const id of ['denbi.srp', 'osiris'])
+        expect(await modulesOf(name), `${name} ${id}`).not.toContain(id);
+  });
+
+  it('osiris comes after the modules it reads', async () => {
+    for (const name of ['full', 'denbi']) {
+      const modules = await modulesOf(name);
+      for (const dependency of [
+        'core.identity',
+        'core.settings',
+        'registry.services',
+        'bibliometrics',
+      ])
+        expect(modules.indexOf(dependency), `${name} ${dependency}`).toBeLessThan(
+          modules.indexOf('osiris'),
+        );
+    }
   });
 });

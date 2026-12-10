@@ -15,6 +15,7 @@ export const WORKSPACE_MODULES = {
   'kpi.impact': '@scorpion/kpi-impact',
   'kpi.ingestion': '@scorpion/kpi-ingestion',
   matomo: '@scorpion/matomo',
+  osiris: '@scorpion/osiris',
   'public-api': '@scorpion/public-api',
   'registry.organisations': '@scorpion/registry-organisations',
   'registry.services': '@scorpion/registry-services',

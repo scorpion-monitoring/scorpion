@@ -1,6 +1,6 @@
 # Implementation plan: publications of services from OSIRIS
 
-Status: **sprint 1 built, 2026-12-10** (D1 to D5 decided). Milestone **M16c**, released as `0.22.0` (D1). Scope comes from a
+Status: **sprints 1 and 2 built, 2026-12-10** (D1 to D5 decided). Milestone **M16c**, released as `0.22.0` (D1). Scope comes from a
 brainstorm with the maintainer on 2026-12-10; the decisions taken there are listed in §2 and are not open again.
 
 Size M: **four sprints, one pull request each**. It adds **one module** (`modules/osiris`, package `@scorpion/osiris`, id
@@ -51,6 +51,22 @@ holds. What was found differently or in addition:
 - **The SRP e2e journey tagged SRP ids as `<tag>-<uuid>`**, which the pattern refuses; the second-node sync now puts a hash of the
   tag into the UUID's first group.
 
+**Re-checked on 2026-12-10 for sprint 2 on `feature/m16c-osiris-dry-run` (`dev` at `2da9bd7`, sprint 1 merged).** The rows sprint 2
+depends on:
+
+- **`bibliometrics` in `denbi`:** held as the table says (`profiles/denbi.ts`; `profiles/profiles.test.ts` held `denbi` to "`full`
+  without `bibliometrics`"). Sprint 2 changed both on purpose (D2, ADR-0058 amended 2026-12-10): `denbi` now equals `full`.
+- **`ServicesPublic` reads:** `listIdentifiersAsSystem(scheme)` (by value; `[]` for a scheme no module contributes) and
+  `existsAsSystem(id)` are both in `ServicesPublic`. The dry run needs only the first: identifiers cascade with their service, so
+  every `serviceId` it returns exists.
+- **`normaliseDoi`** lives in `packages/integrations/src/doi.ts` and is exported from the package, which `bibliometrics` imports it
+  from too. `osiris` imports it from `@scorpion/integrations`; no `public.ts` is involved.
+- **Different from D2's wording:** `bibliometrics`' setting `enabled` is **on** by default (`settings-schema.ts`), not off. What D2
+  relies on still holds: citation retrieval is opt-in per provider and everyone starts opted out (ADR-0056, amended), so no DOI goes
+  to a citation source, and the Bibliographic KPIs (citations and publications) are written only for opted-in services. With
+  `enabled` on, a DOI that is added (by a person, or by the import in sprint 3) is looked up at doi.org for its metadata. ADR-0058's
+  amendment says so; the backlog asks whether to keep it on for `denbi`.
+
 ### In the OSIRIS Portfolio API ([docs](https://wiki.osiris-app.de/api/portfolio/))
 
 | Topic                            | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -62,6 +78,38 @@ holds. What was found differently or in addition:
 | Activities of one infrastructure | `GET /portfolio/infrastructure/{id}/activities` (singular `infrastructure`): every non-hidden activity whose `infrastructures` holds the id, **all types mixed** (publications, lectures, events…), newest first. Fields: `_id`, `type`, `subtype`, `year`, `month`, `day`, `affiliated`, rendered `html`/`print`/`search`. **No DOI, title or authors. No `id` today: only `_id.$oid`** (a known OSIRIS bug, fixed in a future release). No error for an unknown infrastructure: an empty list. |
 | Activity detail                  | `GET /portfolio/activity/{id}` (singular), `{id}` the 24-character hex ObjectID. Has `id`, `type`, `subtype`, `year`, `month`, `doi`, `pubmed`, `title`, `authors`, `affiliated`, … `404` (`Activity not found`) for a hidden activity or a subtype not enabled for the portfolio.                                                                                                                                                                                                               |
 | Limits                           | No rate limit and no version scheme documented.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+**Checked against the docs on 2026-12-10 (sprint 2), not against a real response:** no OSIRIS instance, key or snapshot was at hand
+(§3). Read: the Portfolio API's basics, `infrastructures/`, `infrastructures/activities/`, `activities/` and `activities/profile/`
+pages of the wiki. Every row holds; what the docs say beyond it or differently:
+
+- **Envelope and errors.** Errors carry `error` (`WrongCall` 400, `PermissionDenied` 403, `DataNotFound` 404) and `msg`. "The helpers
+  do not set HTTP status codes": a missing record was HTTP 200 with body `status: 404`. Invalid ObjectIDs or unresolved references
+  "can also give non-JSON errors" (the adapter's `not-json`).
+- **Paging.** `limit` and `offset`; `count` "keeps the pre-pagination value"; a sliced answer adds `limit` and `offset` fields; an
+  offset past the end answers an empty list. No default and no maximum `limit` documented (the adapter asks for 100). The detail
+  "should not be paginated" (the adapter sends no `limit` there).
+- **Infrastructures** are paged too, sorted by `name`, only `public` ones. Their `id` is a free stored identifier: the docs'
+  example is `example-lab`, not a UUID. Whether de.NBI's infrastructures carry the SRP id is still §3's hand check (§2 item 2's
+  assumption); the adapter accepts any id of letters, digits and `._:~-` (never `.` or `..`, which would change the path).
+- **Activities of one infrastructure:** sorted by year then month, descending; no infrastructure lookup ("the local sample returned
+  an empty list"), so an unknown id is an empty list as the table says. **The docs present `_id` without `id` as this list's
+  convention**, not as a bug: "context/infrastructure lists retain `_id`", while the global activity list and the detail answer a
+  string `id`. If OSIRIS keeps it, `idFallbacks` never reaches 0 and the fallback stays (§13's removal waits for an OSIRIS release
+  that sends `id`).
+- **Detail:** the docs' example answers `count: 20` next to an object in `data`; the adapter reads the object (or an array of one)
+  and ignores `count`. `authors` are `{ id, name, orcid }`, dropped by the parse. 404 `DataNotFound` "Activity not found" for a
+  missing, hidden, disabled-subtype or workflow-excluded activity. `year` and `month` are numbers (`JSON_NUMERIC_CHECK`).
+- **Key.** OSIRIS' setting is `portfolio_apikey` (not the main API's `apikey`); the local check of the docs' authors passed with a
+  wrong key, "indicating that Portfolio authentication was not active in that installation". CORS does not list `X-API-Key`, which
+  matters only for browsers.
+- **Rendered fields** (`html`, `print`, `icon`) carry HTML and `**PORTAL**` placeholders; the adapter drops them (they name authors).
+
+**Counts of the dry run against the real OSIRIS** (§8's "done when"): **to be filled** when the address and a key are at hand.
+
+| Services with an id | Found in OSIRIS | Not in OSIRIS | Activities | Publications | With a DOI | Without a DOI | Affiliated | `idFallbacks` |
+| ------------------- | --------------- | ------------- | ---------- | ------------ | ---------- | ------------- | ---------- | ------------- |
+| –                   | –               | –             | –          | –            | –          | –             | –          | –             |
 
 ## 2. Decided in the brainstorm (2026-12-10)
 
@@ -87,6 +135,11 @@ holds. What was found differently or in addition:
 - [ ] A **snapshot of real responses** for the fixtures: the infrastructure list, the activities of two infrastructures (one
       with a publication without a DOI, one with a non-publication activity) and the details of their publications, with
       the personal data removed (`authors[].name`, `orcid`). It goes under `packages/integrations/src/fixtures/osiris/`.
+
+**Still open after sprint 2 (2026-12-10):** none of the three was at hand. Sprint 2 built the adapter on the shapes of the docs and
+wrote **invented** fixtures (`packages/integrations/src/fixtures/osiris/`, said so in their header); the real snapshot is still
+owed, and when it comes the fixtures are replaced and the adapter's tests run against it. Sprint 3 needs all three before its
+"done when".
 
 ## 4. Cross-sprint rules
 
@@ -264,6 +317,51 @@ a Testcontainers database with the stub; the account command.
 **Done when:** the dry run has run against the real OSIRIS, and its counts are written under §1: services with an id, found
 in OSIRIS, activities, publications, with and without a DOI, affiliated, and `idFallbacks` (expected: every row, on the
 current OSIRIS release).
+
+**As built (2026-12-10), where it differs from the items above:**
+
+- **"Done when" over the stub.** No OSIRIS address or key was at hand (§3), so the dry run has not run against the real OSIRIS and
+  §1's table of real counts is empty. `osiris/service/dry-run.test.ts` proves it over the stubbed adapter and the invented
+  fixtures (Testcontainers): the counts, each problem kind, a service whose id OSIRIS does not list, no publication written
+  (`biblio_publication` unchanged, with a publication a person added), the cache filled and an `ok` activity not read again (and the
+  others read again after `refetchAfterDays`), a failed list or detail, nothing without the key or the address, the rollback of the
+  run's store, and the key in no report, row, printed line or log line.
+- **The adapter** (`packages/integrations/src/osiris.ts`) returns `{ status: 'complete', count, pages, rows, invalid }` or
+  `{ status: 'failed', reason }` for the lists (sprint 3's complete-read rule): `complete` only when every page answered body
+  `status` 200 and the rows reached the first page's `count` without it changing; a page that ends early, a changed `count` or more
+  rows than `count` is `incomplete`. A row of a wrong shape is listed in `invalid` with `kind` `bad-id` or `bad-row` and does not
+  make the read incomplete (sprint 3 blocks the service's removals on a `bad-id`). The detail is `ok`, `not-found` (body or HTTP 404) or `failed`. The id rule: `id` when the row has one (a present but malformed `id` is a bad id even next to a good `_id`),
+  else `_id.$oid`; stored lower case. Rows keep `type`, `subtype`, `year`, `month`, `day` and `affiliated`; the rendered `html`,
+  `print` and `search` and the detail's `authors` are dropped (they name people). The **stub** is the real client over a `fetch`
+  that serves the fixture's envelopes, paged by `limit` and `offset`, so it runs the same envelope check, paging and parse; it
+  counts its calls. Infrastructure ids are checked before they go into the path.
+- **Base address.** Empty by default (the docs name no host): without it, as without the key, the dry run makes no request and
+  stores no run, and the command prints one line. A path prefix is kept (`https://host/api` → `https://host/api/portfolio/…`).
+- **Problem kinds:** the four of the item and **`bad-row`** (a row with an id whose other fields are of a wrong shape, also a row of the infrastructure list), which the
+  item did not name. A detail that OSIRIS does not show (`not-found`) is reported as `fetch-failed` with detail `not-found`.
+- **`osiris_run`** has columns for every count of §5 (`services`, `found`, `skipped`, `activities`, `publications`,
+  `without_doi`, `added`, `removed`, `held`, `id_fallbacks`, `problems`) and `summary` for the rest, so sprint 3 adds no column; a
+  dry run leaves `added`, `removed` and `held` at 0. `idFallbacks` counts the list rows read through `_id.$oid` (per service, as the
+  other row counts); the detail's own id is not counted. `osiris_problem` has no `action` column (the SRP's has): the kind says it.
+- **The cache** (`osiris_activity`) stores the normalised DOI (`state` `ok` exactly when there is one, a table check), `pubmed` as
+  text, `title`, `subtype`, `year`, `month`, `affiliated`. A failed read never replaces a row an earlier read stored. A detail is
+  read at most once per run, also when two services list it.
+- **No permission yet.** `osiris.admin` is left to sprint 3, the first code that checks it (`releaseHeld`): nothing of sprint 2
+  checks a permission (both commands are an operator's with a shell), and a permission no code checks would only show up in the
+  role editor. No route, so `docs/security/authorization.md` is unchanged and there is no ASVS note.
+- **No event yet.** `osiris.run.finished` is left to sprint 3: its payload carries the import's `added`, `removed` and `held`, and
+  a schema published now with them always 0 would fix a contract before the run that fills it exists.
+- **`bibliometrics` is not a declared dependency yet** (only a dev dependency, so the tests prove that no publication is written):
+  nothing of sprint 2 calls it. Sprint 3 declares it with its first call. `registry.services` provides the scheme's services; the
+  tests contribute the scheme `denbi` through a fixture module, as `denbi.srp` does in a profile.
+- **`makeService`** of `packages/testing` takes `identifiers` (by scheme), so tests set an identifier without SQL.
+- **The account** is a copy of `denbi.srp`'s with the username `osiris-sync` (neither module may import the other; backlog: one
+  helper once a role registry exists).
+- **Profiles (D2):** `denbi` gained `bibliometrics` and `osiris` and now **equals `full`**; `profiles/profiles.test.ts` holds
+  `denbi` to "every module of `full`, in the same order", `nfdi` to "`full` without `bibliometrics`, `denbi.srp` and `osiris`", and
+  `osiris` after the modules it reads. `useIdentityApp` has an `osiris` option, which `authorization-doc.test.ts` turns on, so
+  sprint 4's routes land in the document without another change. The branding guard is content with the scheme id `denbi` (an id
+  in a code string, not the network's name).
 
 ## 9. Sprint 3: the import
 

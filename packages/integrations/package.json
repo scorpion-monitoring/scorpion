@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./fixtures/srp": "./src/fixtures/srp/index.ts"
+    "./fixtures/srp": "./src/fixtures/srp/index.ts",
+    "./fixtures/osiris": "./src/fixtures/osiris/index.ts"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests"

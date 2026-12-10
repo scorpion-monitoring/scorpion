@@ -11,6 +11,8 @@ import { defineProfile } from '@scorpion/kernel';
 //   Operations: backup, public-api, matomo (M13b, ADR-0054; off until an administrator turns it on)
 //   denbi.srp: the sync from the de.NBI Service Registration Platform (docs/srp-sync-plan.md). In `full` so that the e2e
 //     stack covers its pages (ADR-0058, amended 2026-12-09); it reads nothing until an administrator sets its key.
+//   osiris: publications of services from OSIRIS (docs/osiris-publications-plan.md, M16c). It reads nothing until an
+//     administrator sets its address and key.
 export default defineProfile({
   name: 'full',
   modules: [
@@ -31,5 +33,6 @@ export default defineProfile({
     'public-api',
     'matomo',
     'denbi.srp',
+    'osiris',
   ],
 });
