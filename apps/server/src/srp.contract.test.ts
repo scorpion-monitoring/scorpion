@@ -9,7 +9,6 @@ import { randomUUID } from 'node:crypto';
 import { PROBLEM_CONTENT_TYPE, problemSchema, type AppRoute, type z } from '@scorpion/contracts';
 import { createStubSrpClient } from '@scorpion/integrations';
 import { SRP_FIXTURE_PAGES } from '@scorpion/integrations/fixtures/srp';
-import type { CommandIo } from '@scorpion/kernel';
 import { makeOrganisation, makeSecret, makeService } from '@scorpion/testing';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { useIdentityApp, type Reply } from './testing/identity-app.ts';
@@ -55,6 +54,7 @@ let undoRoute: AppRoute;
 let listUnlinkedRoute: AppRoute;
 let listRunsRoute: AppRoute;
 let listProblemsRoute: AppRoute;
+let unmappedRoute: AppRoute;
 
 beforeAll(async () => {
   started = await app.start({
@@ -70,14 +70,14 @@ beforeAll(async () => {
     value: 'contract-key-not-real',
     key: started.secretsKey,
   });
-  const io: CommandIo = {
-    out: () => undefined,
-    err: (text) => {
-      throw new Error(`the dry run failed: ${text}`);
-    },
-    readSecret: () => Promise.reject(new Error('no secret is asked here')),
-  };
-  expect(await started.kernel.runCommand('srp-dry-run', [], io)).toBe(0);
+  // The dry run's own method, not `runCommand`: a command builds every module's services again, so the routes registered at the
+  // start would keep the first core.settings (and its cache) while the modules read through the second.
+  const dry = await (
+    started.kernel.services.get('denbi.srp') as {
+      runs: { dryRunAsSystem(): Promise<{ status: string }> };
+    }
+  ).runs.dryRunAsSystem();
+  expect(dry.status).toBe('ok');
   const { rows } = await pool.query<{ id: string }>('select id from denbi_srp_run');
   runId = rows[0]!.id;
   listRecordsRoute = route('get', '/denbi-srp/records');
@@ -86,6 +86,7 @@ beforeAll(async () => {
   listUnlinkedRoute = route('get', '/denbi-srp/services/unlinked');
   listRunsRoute = route('get', '/denbi-srp/runs');
   listProblemsRoute = route('get', '/denbi-srp/runs/{runId}/problems');
+  unmappedRoute = route('get', '/denbi-srp/mappings/unmapped');
   admin = await started.signedIn(`srp-admin-${suffix}`, { roles: ['admin'] });
   plain = await started.signedIn(`srp-plain-${suffix}`);
 });
@@ -322,5 +323,114 @@ describe('GET /denbi-srp/runs/{runId}/problems', () => {
     const reply = await started.get(path(), who ? session(who === 'admin' ? admin : plain) : {});
     documented(listProblemsRoute, reply);
     expect(reply.status).toBe(status);
+  });
+});
+
+describe('GET /denbi-srp/mappings/unmapped', () => {
+  it('answers what the last run saw without a mapping, never cached', async () => {
+    const reply = await started.get('/denbi-srp/mappings/unmapped', session(admin));
+    expect(reply.status).toBe(200);
+    documented(unmappedRoute, reply);
+    const body = parse<{
+      run: { id: string; mode: string } | null;
+      institutes: { label: string; records: number; state: string }[];
+      categories: { id: number }[];
+    }>(unmappedRoute, 200, reply);
+    expect(body.run).toMatchObject({ id: runId, mode: 'dry' });
+    expect(body.institutes).toContainEqual({
+      label: 'University of Exampleton',
+      records: 4,
+      state: 'unmapped',
+    });
+    expect(body.categories.map((row) => row.id)).toEqual([3, 5, 7, 12]);
+  });
+
+  it.each([
+    ['anonymous', 401, undefined],
+    ['a plain User', 403, 'plain'],
+  ] as const)('answers %s with %i', async (_label, status, who) => {
+    const reply = await started.get('/denbi-srp/mappings/unmapped', who ? session(plain) : {});
+    documented(unmappedRoute, reply);
+    expect(reply.status).toBe(status);
+  });
+});
+
+// The pickers of the mappings page save through core.settings' own route with the version they read; denbi.srp's settings
+// check (ADR-0057) refuses an organisation of the wrong type, or one that does not exist, at its row.
+describe('PUT /settings/denbi.srp from the mappings page', () => {
+  const read = async () =>
+    (await started.get('/settings/denbi.srp', session(admin))).body as {
+      version: number;
+      values: Record<string, unknown>;
+    };
+  const put = (body: unknown, who: Who = admin) =>
+    started.call('PUT', '/settings/denbi.srp', { ...session(who), body });
+
+  it('writes a provider for a label and a consortium for a center, and refuses a stale version with 409', async () => {
+    const pool = started.kernel.pool;
+    const provider = await makeOrganisation(pool, { type: 'provider', name: `Picker P ${suffix}` });
+    const consortium = await makeOrganisation(pool, {
+      type: 'consortium',
+      name: `Picker C ${suffix}`,
+    });
+    const now = await read();
+    const values = {
+      ...now.values,
+      institutes: [{ label: 'University of Exampleton', organisationId: provider.id }],
+      serviceCenters: [{ serviceCenterId: 'c-exc', organisationId: consortium.id }],
+    };
+    const saved = await put({ version: now.version, values });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ version: now.version + 1, values });
+    const listed = await started.get('/denbi-srp/mappings/unmapped', session(admin));
+    expect(
+      (listed.body as { institutes: { label: string }[] }).institutes.map((row) => row.label),
+    ).not.toContain('University of Exampleton');
+
+    const stale = await put({ version: now.version, values: { ...values, contactType: 'x' } });
+    expect(stale.status).toBe(409);
+    expect(stale.res.headers.get('content-type')).toContain(PROBLEM_CONTENT_TYPE);
+    expect((await read()).version).toBe(now.version + 1);
+  });
+
+  it.each([
+    ['a consortium for an institute', 'institutes', 'consortium', 'is not a provider'],
+    ['a provider for a service center', 'serviceCenters', 'provider', 'is not a consortium'],
+    ['an organisation that does not exist', 'institutes', 'none', 'names no organisation'],
+  ] as const)('refuses %s with 422 at its row', async (_label, list, type, message) => {
+    const organisationId =
+      type === 'none'
+        ? randomUUID()
+        : (
+            await makeOrganisation(started.kernel.pool, {
+              type,
+              name: `Picker ${type} ${randomUUID().slice(0, 6)}`,
+            })
+          ).id;
+    const now = await read();
+    const row =
+      list === 'institutes'
+        ? { label: `Label ${suffix}`, organisationId }
+        : { serviceCenterId: `center-${suffix}`, organisationId };
+    const reply = await put({
+      version: now.version,
+      values: { ...now.values, [list]: [...(now.values[list] as unknown[]), row] },
+    });
+    expect(reply.status).toBe(422);
+    const problem = reply.body as { errors: { path: string; message: string }[] };
+    expect(problem.errors).toContainEqual(
+      expect.objectContaining({
+        path: `values.${list}.${(now.values[list] as unknown[]).length}.organisationId`,
+        message,
+      }),
+    );
+    expect((await read()).version).toBe(now.version);
+  });
+
+  it('refuses a plain User with 403 and writes nothing', async () => {
+    const now = await read();
+    const reply = await put({ version: now.version, values: now.values }, plain);
+    expect(reply.status).toBe(403);
+    expect((await read()).version).toBe(now.version);
   });
 });

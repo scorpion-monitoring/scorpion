@@ -1,7 +1,8 @@
 # Spec: sync of de.NBI services from the SRP into Scorpion
 
-Status: **draft for the hackathon, 2026-12-08**. Not in the milestone plan (`implementation.md`); a module that ships needs a
-milestone entry and an ADR (§10). The OSIRIS integration (publications, metric export) is a separate effort and not part of
+Status: **built, 2026-12-10** (milestone M16b, [ADR-0060](adr/0060-denbi-srp-sync.md); written as the draft for the hackathon,
+2026-12-08). Where the build differs, the plan's "As built" notes say so ([srp-sync-plan.md](srp-sync-plan.md)); §5.4 was built
+with EDAM URIs as strings, not `DefinedTerm`s. The OSIRIS integration (publications, metric export) is a separate effort and not part of
 this spec.
 
 A new module, proposed id `denbi.srp` (package `@scorpion/denbi-srp`, table prefix `denbi_srp_`, profile `denbi`), keeps
@@ -193,16 +194,16 @@ The lines for "several licences" are the cleanup list for the SRP coordinators. 
 
 ### P0: the hackathon result
 
-- [ ] **Module skeleton** `denbi.srp` in the `denbi` profile (and in `full`, for the e2e tests; ADR-0058 amended 2026-12-09): manifest, `public.ts`, README, migrations for its tables.
-- [ ] **SRP client** with paging, timeout and the admin key from the secrets store (`pnpm scorpion set-secret`). The key is
+- [x] **Module skeleton** `denbi.srp` in the `denbi` profile (and in `full`, for the e2e tests; ADR-0058 amended 2026-12-09): manifest, `public.ts`, README, migrations for its tables.
+- [x] **SRP client** with paging, timeout and the admin key from the secrets store (`pnpm scorpion set-secret`). The key is
       never logged.
-- [ ] **Dry run command** (`pnpm scorpion srp-dry-run`): reads the SRP, matches and maps, writes nothing, prints the report.
-- [ ] **Link table and matching page** (§4) with name suggestions, the three decisions and the reverse list.
-- [ ] **Sync job** (pg-boss, daily) with the status mapping (§3), change detection, one transaction per record.
-- [ ] **Field mapping** (§5) through `registry-services`' service layer.
-- [ ] **Category → KPI set** (§5.1).
-- [ ] **Host institute → provider** and **service center → consortium** as settings (§5.2, §5.3).
-- [ ] **Report** stored per run and shown to admins (§6).
+- [x] **Dry run command** (`pnpm scorpion srp-dry-run`): reads the SRP, matches and maps, writes nothing, prints the report.
+- [x] **Link table and matching page** (§4) with name suggestions, the three decisions and the reverse list.
+- [x] **Sync job** (pg-boss, daily) with the status mapping (§3), change detection, one transaction per record.
+- [x] **Field mapping** (§5) through `registry-services`' service layer.
+- [x] **Category → KPI set** (§5.1).
+- [x] **Host institute → provider** and **service center → consortium** as settings (§5.2, §5.3).
+- [x] **Report** stored per run and shown to admins (§6).
 
 Acceptance criteria:
 
@@ -222,11 +223,11 @@ Acceptance criteria:
 
 ### P1: if time permits
 
-- [ ] **Unmapped labels on the admin page**: the host institute labels and service centers seen in the last run without a
+- [x] **Unmapped labels on the admin page**: the host institute labels and service centers seen in the last run without a
       mapping, each with a provider or consortium picker. Necessary rather than nice while the SRP lets people type new
       institutes.
-- [ ] **EDAM topics in the schema.org profile** (§5.4).
-- [ ] **Notice to the provider** when the sync changed a service's KPI set.
+- [x] **EDAM topics in the schema.org profile** (§5.4).
+- [x] **Notice to the provider** when the sync changed a service's KPI set.
 
 ### P2: later, keep the design open for it
 

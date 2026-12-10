@@ -47,6 +47,7 @@ import {
   type SyncService,
 } from '../module.ts';
 import type { AccountService } from '../service/account.ts';
+import type { MappingsService } from '../service/mappings.ts';
 import type { MatchingService } from '../service/matching.ts';
 import packageJson from '../package.json' with { type: 'json' };
 import type { ClientConfig } from '../service/dry-run.ts';
@@ -74,6 +75,7 @@ export interface SrpStarted {
   srp: SrpService;
   account: AccountService;
   matching: MatchingService;
+  mappings: MappingsService;
   sync: SyncService;
   /** A signed-in user with these roles (`admin`, `user`, ...; none: no role at all). */
   actor: (...roles: string[]) => Promise<UserActor>;
@@ -172,6 +174,7 @@ export function useSrp() {
         srp: (kernel.services.get(MODULE_ID) as SrpModuleService).runs,
         account: (kernel.services.get(MODULE_ID) as SrpModuleService).account,
         matching: (kernel.services.get(MODULE_ID) as SrpModuleService).matching,
+        mappings: (kernel.services.get(MODULE_ID) as SrpModuleService).mappings,
         sync: (kernel.services.get(MODULE_ID) as SrpModuleService).sync,
         async actor(...roles) {
           const user = await makeUser(kernel.pool);

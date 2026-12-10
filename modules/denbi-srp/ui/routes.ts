@@ -8,12 +8,14 @@ export const SRP_PATHS = {
   matching: '/admin/srp',
   runs: '/admin/srp/runs',
   run: '/admin/srp/runs/:id',
+  mappings: '/admin/srp/mappings',
 } as const;
 
 export const SRP_ROUTES: RouteEntry[] = [
   { path: SRP_PATHS.matching, permission: PERMISSION_ADMIN },
   { path: SRP_PATHS.runs, permission: PERMISSION_ADMIN },
   { path: SRP_PATHS.run, permission: PERMISSION_ADMIN },
+  { path: SRP_PATHS.mappings, permission: PERMISSION_ADMIN },
 ];
 
 export const SRP_NAV: NavEntry[] = [

@@ -10,7 +10,7 @@ import { makeOrg, rowOfTable, toast, uniqueAbbreviation } from './support/member
 // record to its service through the suggestion, decides "new service" for another, sees the reverse list shrink, undoes the
 // link and sees it grow again; every decision is in the audit log. The run report shows its problem lines, one of a kind the
 // module no longer reports by its raw name. A person without `denbi.srp.admin` has no entry in the navigation, gets the 403
-// page and is refused (403) by every route the pages call, with nothing written. Under `/` and under `/a/b` (defect 11).
+// page (the mappings page of sprint 4 too) and is refused (403) by every route the pages call, with nothing written. Under `/` and under `/a/b` (defect 11).
 //
 // Every test makes its own names: the records carry a status no other test uses (the page filters on it), and the services
 // a tag, so specs that share the stack's database do not see each other's rows.
@@ -201,7 +201,12 @@ test.describe('SRP matching', () => {
         .getByRole('navigation', { name: 'Main navigation' })
         .getByRole('link', { name: 'SRP matching' }),
     ).toHaveCount(0);
-    for (const path of ['/admin/srp', '/admin/srp/runs', `/admin/srp/runs/${w.runId}`]) {
+    for (const path of [
+      '/admin/srp',
+      '/admin/srp/runs',
+      `/admin/srp/runs/${w.runId}`,
+      '/admin/srp/mappings',
+    ]) {
       const response = await page.goto(at(path));
       expect(response?.status(), path).toBe(403);
       await expect(page.getByText('You are not allowed to open this page.'), path).toBeVisible();
@@ -215,6 +220,7 @@ test.describe('SRP matching', () => {
       '/denbi-srp/services/unlinked',
       '/denbi-srp/runs',
       `/denbi-srp/runs/${w.runId}/problems`,
+      '/denbi-srp/mappings/unmapped',
     ]) {
       const reply = await plain.request.get(at(`/api/internal${path}`));
       expect(reply.status(), path).toBe(403);
@@ -226,6 +232,12 @@ test.describe('SRP matching', () => {
     expect(decided.status).toBe(403);
     const undone = await plain.send('DELETE', `/denbi-srp/records/${srpId}/decision`);
     expect(undone.status).toBe(403);
+    // A mapping is saved through core.settings, which refuses the person too (core.settings.write is Admin only).
+    const mapped = await plain.send('PUT', '/settings/denbi.srp', {
+      version: 0,
+      values: { institutes: [{ label: `${w.tag} label`, organisationId: w.services[0]!.id }] },
+    });
+    expect(mapped.status).toBe(403);
     expect(await linksOf(basePath, [srpId])).toEqual([]);
     expect(await auditOf(basePath, srpId)).toEqual([]);
     await plain.dispose();

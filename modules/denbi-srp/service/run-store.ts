@@ -187,3 +187,74 @@ export async function storeRun(ctx: Pick<ModuleContext, 'db' | 'events'>, input:
     await ctx.events.emit(RUN_FINISHED_EVENT, payload);
   });
 }
+
+/** The categories, host institute labels and service centers a run saw, with their records and mapping (sprint 4). */
+export interface SeenValues {
+  categories: { id: number; name: string; records: number; kpiSet: string | null }[];
+  institutes: { label: string; records: number; provider: string | null }[];
+  serviceCenters: {
+    id: string;
+    shortName: string | null;
+    records: number;
+    consortium: string | null;
+  }[];
+}
+
+/**
+ * Counts the categories, labels and centers of the records, each with the name of what it is mapped to (`null` when it is not
+ * mapped, or mapped to an organisation that does not fit). Stored in the summary of every run, dry or not, so the admin page
+ * lists what the last run saw without a mapping.
+ */
+export function seenValues(
+  records: readonly SrpSubmission[],
+  settings: Pick<SrpSettings, 'categorySets' | 'institutes' | 'serviceCenters'>,
+  context: Pick<MappingContext, 'institutes' | 'serviceCenters'>,
+  names: ReadonlyMap<string, string>,
+): SeenValues {
+  const categories = new Map<number, { name: string; records: number }>();
+  const institutes = new Map<string, number>();
+  const centers = new Map<string, { shortName: string | null; records: number }>();
+  for (const item of records) {
+    for (const category of item.service_categories) {
+      const seen = categories.get(category.id) ?? { name: category.name, records: 0 };
+      seen.records += 1;
+      categories.set(category.id, seen);
+    }
+    if (item.host_institute !== null)
+      institutes.set(item.host_institute, (institutes.get(item.host_institute) ?? 0) + 1);
+    if (item.service_center !== null) {
+      const seen = centers.get(item.service_center.id) ?? {
+        shortName: item.service_center.short_name,
+        records: 0,
+      };
+      seen.records += 1;
+      centers.set(item.service_center.id, seen);
+    }
+  }
+  const instituteMap = new Map(settings.institutes.map((row) => [row.label, row.organisationId]));
+  const centerMap = new Map(
+    settings.serviceCenters.map((row) => [row.serviceCenterId, row.organisationId]),
+  );
+  const setMap = new Map(settings.categorySets.map((row) => [row.categoryId, row.kpiSet]));
+  const nameOf = (id: string | undefined, valid: ReadonlyMap<string, string>, key: string) =>
+    id !== undefined && valid.has(key) ? (names.get(id) ?? id) : null;
+  return {
+    categories: [...categories]
+      .sort((a, b) => a[0] - b[0])
+      .map(([id, seen]) => ({ id, ...seen, kpiSet: setMap.get(id) ?? null })),
+    institutes: [...institutes]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([label, records]) => ({
+        label,
+        records,
+        provider: nameOf(instituteMap.get(label), context.institutes, label),
+      })),
+    serviceCenters: [...centers]
+      .sort((a, b) => b[1].records - a[1].records || a[0].localeCompare(b[0]))
+      .map(([id, seen]) => ({
+        id,
+        ...seen,
+        consortium: nameOf(centerMap.get(id), context.serviceCenters, id),
+      })),
+  };
+}

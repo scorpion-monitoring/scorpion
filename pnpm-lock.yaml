@@ -613,6 +613,9 @@ importers:
       '@scorpion/core-identity':
         specifier: workspace:*
         version: link:../core-identity
+      '@scorpion/core-notifications':
+        specifier: workspace:*
+        version: link:../core-notifications
       '@scorpion/core-settings':
         specifier: workspace:*
         version: link:../core-settings
@@ -644,9 +647,6 @@ importers:
       '@scorpion/core-audit':
         specifier: workspace:*
         version: link:../core-audit
-      '@scorpion/core-notifications':
-        specifier: workspace:*
-        version: link:../core-notifications
       '@scorpion/core-ui-shell':
         specifier: workspace:*
         version: link:../core-ui-shell

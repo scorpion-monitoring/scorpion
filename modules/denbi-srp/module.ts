@@ -1,6 +1,7 @@
 import type { AuthzService } from '@scorpion/core-authz/public';
 import { MAX_UPLOAD_BYTES, type BlobService } from '@scorpion/core-blob/public';
 import type { IdentityService } from '@scorpion/core-identity/public';
+import type { NotificationsService } from '@scorpion/core-notifications/public';
 import type { SettingsService } from '@scorpion/core-settings/public';
 import {
   createSrpClient,
@@ -12,7 +13,10 @@ import {
 import { defineModule, type JobResult } from '@scorpion/kernel';
 import type { KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { OrganisationsPublic } from '@scorpion/registry-organisations/public';
-import type { ServicesPublic } from '@scorpion/registry-services/public';
+import {
+  PROFILE_CONTRIBUTOR_REGISTRY,
+  type ServicesPublic,
+} from '@scorpion/registry-services/public';
 import { createAccountService, type AccountService } from './service/account.ts';
 import {
   createAccountCommand,
@@ -23,10 +27,15 @@ import { createSrpService, type ClientConfig, type SrpService } from './service/
 import { createSyncService, type SyncService } from './service/sync.ts';
 import { syncJobResult, SYNC_JOB } from './service/job.ts';
 import { createMatchingService, type MatchingService } from './service/matching.ts';
+import { createMappingsService, mappingCheck, type MappingsService } from './service/mappings.ts';
+import { edamContributor } from './service/edam.ts';
+import { createKpiNotice } from './service/notice.ts';
+import { TEMPLATES } from './templates/srp.ts';
 import { registerRoutes } from './routes.ts';
 import { SRP_NAV, SRP_ROUTES } from './ui/routes.ts';
 export type { SrpService } from './service/dry-run.ts';
 export type { MatchingService } from './service/matching.ts';
+export type { MappingsService, UnmappedView } from './service/mappings.ts';
 export type { SyncReport, SyncService } from './service/sync.ts';
 export { SYNC_JOB } from './service/job.ts';
 import { RUN_FINISHED_EVENT, runFinishedSchema } from './service/events.ts';
@@ -48,6 +57,8 @@ export interface SrpModuleService {
   account: AccountService;
   /** The matching page's decisions and the reads of the matching page and the run report. */
   matching: MatchingService;
+  /** The mappings page: what the last run saw without a mapping (sprint 4). */
+  mappings: MappingsService;
 }
 
 /** The module id, which is also the settings key and the start of its secret's name. */
@@ -58,6 +69,7 @@ export type SrpDependencies = [
   AuthzService,
   BlobService,
   IdentityService,
+  NotificationsService,
   SettingsService,
   ServicesPublic,
   OrganisationsPublic,
@@ -88,12 +100,15 @@ export function createSrpModule(options: SrpOptions = {}) {
     if (service === undefined) throw new Error('denbi.srp: asked before start');
     return service;
   };
+  // For the settings check, which core.settings may ask before this module's services exist (it fails the save, never the start).
+  let organisations: OrganisationsPublic | undefined;
 
   return defineModule<
     SrpModuleService,
     | 'core.authz'
     | 'core.blob'
     | 'core.identity'
+    | 'core.notifications'
     | 'core.settings'
     | 'registry.services'
     | 'registry.organisations'
@@ -146,6 +161,20 @@ export function createSrpModule(options: SrpOptions = {}) {
       // peer: a profile without it skips them.
       'ui.routes': SRP_ROUTES,
       'ui.nav': SRP_NAV,
+      // The notice to a provider's members when the sync changed a service's KPIs (plan §9 item 3).
+      'notify.template': TEMPLATES,
+      // The EDAM topics of a synced service as `category` of its Schema.org profile (spec §5.4).
+      [PROFILE_CONTRIBUTOR_REGISTRY]: [edamContributor],
+      // An institute row must name a provider and a service center row a consortium, on every save (ADR-0057).
+      'settings.check': [
+        {
+          module: MODULE_ID,
+          check: mappingCheck(() => {
+            if (organisations === undefined) throw new Error('denbi.srp: asked before start');
+            return organisations;
+          }),
+        },
+      ],
     },
 
     commands: [
@@ -183,6 +212,12 @@ export function createSrpModule(options: SrpOptions = {}) {
         ...(options.clock ? { clock: options.clock } : {}),
       });
       const kpis = ctx.deps['kpi.framework'];
+      const mappings = createMappingsService(ctx, {
+        authz: ctx.deps['core.authz'],
+        organisations: ctx.deps['registry.organisations'],
+        kpis: { sets: kpis.sets },
+        settings: () => ctx.settings.get(),
+      });
       const sync = createSyncService(ctx, {
         settings: () => ctx.settings.get(),
         apiKey: () => settingsService.getSecret(API_KEY_SECRET),
@@ -198,6 +233,12 @@ export function createSrpModule(options: SrpOptions = {}) {
             : kpis.serviceKpis,
         },
         account,
+        notice: createKpiNotice(ctx, {
+          identity: ctx.deps['core.identity'],
+          notifications: ctx.deps['core.notifications'],
+          settings: settingsService,
+          organisations: ctx.deps['registry.organisations'],
+        }),
         fetchLogo:
           options.fetchLogo ??
           (testing
@@ -209,12 +250,14 @@ export function createSrpModule(options: SrpOptions = {}) {
                 })),
         ...(options.clock ? { clock: options.clock } : {}),
       });
-      service = { runs, account, matching, sync };
+      organisations = ctx.deps['registry.organisations'];
+      service = { runs, account, matching, mappings, sync };
       return service;
     },
 
     routes: (r) => {
-      registerRoutes(r, r.service<SrpModuleService>().matching);
+      const own = r.service<SrpModuleService>();
+      registerRoutes(r, own.matching, own.mappings);
     },
   });
 }

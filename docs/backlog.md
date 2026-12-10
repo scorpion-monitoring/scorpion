@@ -1397,9 +1397,16 @@ What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 t
   and since sprint 2 the matching page's suggestions and reverse list (each page load), read every service through the
   providers (`listProviderIdsAsSystem`, then `listByOrganisationAsSystem` per provider); a paged trusted read would do it in one
   query.
-- **Check the SRP mappings when they are saved.** A mapping that names an organisation that does not exist or has the wrong
-  type, or a KPI set slug that does not exist, is reported by each run (`mapping-invalid`), not refused when it is saved. A
-  `settings.check` of `denbi.srp` would answer 422 instead (sprint 4's pickers may make it unnecessary).
+- **Check the SRP KPI set slugs when they are saved.** The organisation mappings are checked on save since sprint 4 (422); a
+  KPI set slug that names no set is still only reported by each run (`mapping-invalid`), because kpi.framework has no
+  trusted read of a set by slug. Add one and check `categories` in the module's `settings.check`.
+- **EDAM topic labels in the Schema.org profile.** `category` holds the EDAM URIs as strings (sprint 4 of the SRP sync);
+  `DefinedTerm`s with the label need a wider value type in the builder and in public v1's response, which is a breaking
+  change: v2 and an ADR.
+- **`kernel.runCommand` after the server started builds the services again.** The routes registered at start keep the
+  first core.settings (and its cache) while the services of the second build read through another one, so a setting saved
+  over the API is not seen by them. Only tests hit it (the SRP contract test calls the service instead); make
+  `runCommand` reuse the built services, or refuse it on a started kernel.
 - **Long SRP descriptions.** A description longer than 4,000 characters as plain text is refused (`field-rejected`, the field
   kept). Decide whether to cut it instead once the dry run against the real SRP shows how many there are.
 - **SRP extras keep no necessity.** A service in several SRP categories gets the indicators of its other categories as extras

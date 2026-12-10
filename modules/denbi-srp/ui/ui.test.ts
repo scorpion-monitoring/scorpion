@@ -9,12 +9,14 @@ import { PERMISSION_ADMIN } from '../service/permissions.ts';
 import { PROBLEM_KINDS } from '../service/problems.ts';
 import routes, { messages } from './index.ts';
 import {
+  loadMappings,
   loadMatching,
   loadRun,
   loadRuns,
   matchingSearch,
   parseMatchingQuery,
   RECORDS_PAGE_SIZE,
+  withMapping,
 } from './loaders.ts';
 import { SRP_NAV, SRP_ROUTES } from './routes.ts';
 
@@ -213,6 +215,88 @@ describe('the loaders', () => {
       await expect(
         loadRun(context(apiOf({ '/denbi-srp/runs/{runId}/problems': status }), '', { id: run.id })),
       ).rejects.toBeInstanceOf(ApiError);
+      for (const refused of ['/denbi-srp/mappings/unmapped', '/settings/{module}', '/kpi/sets'])
+        await expect(
+          loadMappings(context(apiOf({ ...mappingAnswers, [refused]: status }))),
+        ).rejects.toBeInstanceOf(ApiError);
     },
   );
+
+  const mappingAnswers = {
+    '/denbi-srp/mappings/unmapped': {
+      run: null,
+      institutes: [],
+      serviceCenters: [],
+      categories: [],
+      warnings: { newServiceStage: null, contactType: null },
+    },
+    '/settings/{module}': { module: 'denbi.srp', version: 4, values: { institutes: [] } },
+    '/kpi/sets': list([
+      { slug: 'tools', name: 'Tools' },
+      { slug: 'data', name: 'Data' },
+    ]),
+  };
+
+  it('read the mappings page: the unmapped lists, the settings with their version, the KPI sets by name', async () => {
+    const seen: unknown[] = [];
+    const data = await loadMappings(context(apiOf(mappingAnswers, seen)));
+    expect(data.settings).toEqual({ version: 4, values: { institutes: [] } });
+    expect(data.kpiSets).toEqual([
+      { slug: 'data', name: 'Data' },
+      { slug: 'tools', name: 'Tools' },
+    ]);
+    expect(seen).toContainEqual([
+      '/settings/{module}',
+      { params: { path: { module: 'denbi.srp' } } },
+    ]);
+  });
+});
+
+describe('a picker’s change of the settings', () => {
+  const values = {
+    autoCreate: true,
+    institutes: [{ label: 'IIB', organisationId: 'a' }],
+    categorySets: [{ categoryId: 3, kpiSet: 'data' }],
+  };
+
+  it.each([
+    [
+      'adds a row for a new label, keeping the others and every other key',
+      'institutes',
+      'FZJ',
+      'b',
+      {
+        institutes: [
+          { label: 'IIB', organisationId: 'a' },
+          { label: 'FZJ', organisationId: 'b' },
+        ],
+      },
+    ],
+    [
+      'replaces the row of the same label (without case)',
+      'institutes',
+      'iib',
+      'c',
+      { institutes: [{ label: 'iib', organisationId: 'c' }] },
+    ],
+    [
+      'adds a center to a list that is not stored yet',
+      'serviceCenters',
+      'uuid-1',
+      'd',
+      { serviceCenters: [{ serviceCenterId: 'uuid-1', organisationId: 'd' }] },
+    ],
+    [
+      'replaces the KPI set of a category by its number',
+      'categorySets',
+      3,
+      'tools',
+      { categorySets: [{ categoryId: 3, kpiSet: 'tools' }] },
+    ],
+  ] as const)('%s', (_label, list, key, target, expected) => {
+    const next = withMapping(values, list, key, target);
+    expect(next).toMatchObject({ autoCreate: true, ...expected });
+    // The values it was given are not changed.
+    expect(values.institutes).toHaveLength(1);
+  });
 });

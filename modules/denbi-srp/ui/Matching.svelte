@@ -133,7 +133,10 @@
   <Breadcrumb items={[{ label: t('nav.section.admin') }, { label: t('admin.srp.title') }]} />
   <div class="flex flex-wrap items-baseline justify-between gap-4">
     <h1 class="text-2xl font-bold">{t('admin.srp.title')}</h1>
-    <a class="link" href={href(SRP_PATHS.runs)}>{t('admin.srp.toRuns')}</a>
+    <span class="flex flex-wrap gap-4">
+      <a class="link" href={href(SRP_PATHS.mappings)}>{t('admin.srp.toMappings')}</a>
+      <a class="link" href={href(SRP_PATHS.runs)}>{t('admin.srp.toRuns')}</a>
+    </span>
   </div>
   <p class="max-w-prose">{t('admin.srp.lead')}</p>
 
