@@ -132,6 +132,9 @@ importers:
       '@scorpion/matomo':
         specifier: workspace:*
         version: link:../../modules/matomo
+      '@scorpion/osiris':
+        specifier: workspace:*
+        version: link:../../modules/osiris
       '@scorpion/public-api':
         specifier: workspace:*
         version: link:../../modules/public-api

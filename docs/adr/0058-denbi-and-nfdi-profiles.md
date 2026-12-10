@@ -46,3 +46,25 @@ second stack in CI for one module, `denbi.srp` is now in `full` too:
   `srp-sync`; without the key the job and the commands stop before any request, store no run and write nothing (the job logs
   one line at info). The e2e stack never sets the key; the journey writes the records it needs into the stack's database.
 - Its pages are behind `denbi.srp.admin`, which only Admin holds, so the `full` image shows them to nobody else.
+
+## Amended (the maintainer, 2026-12-10): `bibliometrics` and `osiris` in `denbi`
+
+M16c imports the publications of de.NBI services from OSIRIS ([plan](../osiris-publications-plan.md), decision D2, decided
+2026-12-10). Publications live in `bibliometrics`, so de.NBI now wants it; the reason of decision 1 for leaving it out ("de.NBI does
+not want the publications and citations of `bibliometrics` yet") no longer holds for the publications:
+
+- `denbi` gains `bibliometrics` and the new module `osiris`, in the order of `full`. **`denbi` is now every module of `full`**;
+  `profiles/profiles.test.ts` holds it to that, so a module added to `full` later is a decision for `denbi` in the same pull
+  request, as before. The two profiles stay separate, so that they can diverge again without renaming an image.
+- No DOI of a de.NBI service goes to a citation source by default: every provider starts opted out of citation retrieval
+  (ADR-0056, "Amended: the provider opts in"), so the monthly refresh sends none of its DOIs to OpenAlex and writes no
+  Bibliographic KPI for it until its provider opts in. de.NBI gets the publications. Note that the setting `enabled` of
+  `bibliometrics` is **on** by default (the plan's D2 assumed it off): a DOI added to a service, by a person or by the import, is
+  looked up at doi.org for its title, authors and date. That is no citation source; an administrator who wants no request at
+  all turns `enabled` off.
+- `nfdi` leaves out `bibliometrics` (unchanged), `denbi.srp` and `osiris`: "`full` without `bibliometrics`, `denbi.srp` and
+  `osiris`". `osiris` reads services by the identifier scheme its setting names (`denbi`, the SRP id, by default); an NFDI instance
+  that runs OSIRIS can add it to its profile later (the plan's decision D3).
+- In `full` and `denbi`, `osiris` does nothing on its own while its address (setting `baseUrl`, empty by default) or its secret
+  `osiris.api-key` is not set: no request, no run, nothing written. It has no job, route or page in this state; the e2e stack sets
+  neither.
