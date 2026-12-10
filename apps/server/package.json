@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "@hono/zod-openapi": "^1.6.3",
+    "@hono/zod-openapi": "^1.6.4",
     "@scorpion/bibliometrics": "workspace:*",
     "@scorpion/contracts": "workspace:*",
     "@scorpion/core-audit": "workspace:*",
@@ -42,6 +42,6 @@
     "@scorpion/testing": "workspace:*",
     "@types/pg": "^8.23.1",
     "pg": "^8.23.1",
-    "read-excel-file": "9.3.20"
+    "read-excel-file": "9.3.25"
   }
 }

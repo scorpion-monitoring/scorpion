@@ -21,7 +21,7 @@
     "@scorpion/kpi-framework": "workspace:*",
     "@scorpion/kpi-ingestion": "workspace:*",
     "@scorpion/registry-services": "workspace:*",
-    "write-excel-file": "4.1.1",
+    "write-excel-file": "4.1.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -34,7 +34,7 @@
     "@scorpion/ui-kit": "workspace:*",
     "fast-check": "4.11.0",
     "pg": "^8.23.1",
-    "read-excel-file": "9.3.20"
+    "read-excel-file": "9.3.25"
   },
   "peerDependencies": {
     "@scorpion/core-ui-shell": "workspace:*"
