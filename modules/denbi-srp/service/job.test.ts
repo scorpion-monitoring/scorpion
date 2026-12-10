@@ -31,6 +31,7 @@ describe('syncJobResult', () => {
           updated: 2,
           terminated: 3,
           kept: 3,
+          identifiers: { set: 4, removed: 1 },
           problems: [
             { srpId: 'x', serviceName: 'X', kind: 'several-licences', detail: '', action: '' },
           ],
@@ -44,6 +45,8 @@ describe('syncJobResult', () => {
       updated: 2,
       terminated: 3,
       kept: 3,
+      identifiersSet: 4,
+      identifiersRemoved: 1,
       problems: 1,
     });
   });
