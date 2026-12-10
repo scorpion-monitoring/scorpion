@@ -1,6 +1,6 @@
 # Implementation plan: `denbi.srp`, sync of de.NBI services from the SRP
 
-Status: **built, 2026-12-10** (milestone M16b, to be released as `0.21.0`; [ADR-0060](adr/0060-denbi-srp-sync.md)). Written as a
+Status: **built, 2026-12-10** (milestone M16b, released as `0.21.0`; [ADR-0060](adr/0060-denbi-srp-sync.md)). Written as a
 draft on 2026-12-08. Scope source: [srp-sync-spec.md](srp-sync-spec.md) (referred to as "the spec").
 
 Size M: **four sprints, one pull request each**. It adds **one module** (`modules/denbi-srp`, package `@scorpion/denbi-srp`,
