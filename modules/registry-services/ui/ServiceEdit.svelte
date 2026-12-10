@@ -1,8 +1,8 @@
 <script lang="ts">
   // The edit form of the service page. It draws itself from what the API said: the fields of
   // `GET /services/schema` that the record's `editableFields` allows (the same widgets and the same
-  // pure helpers as the wizard), the fields the caller may not change as plain text with the reason, and the
-  // icon block. It holds no field, limit or right of its own and decides nothing from a role. A save sends only
+  // pure helpers as the wizard), the fields the caller may not change as plain text with the reason, the
+  // identifiers no person sets (`editable: false`, ADR-0061) as plain text, and the icon block. It holds no field, limit or right of its own and decides nothing from a role. A save sends only
   // what changed (`patchBody`); the server judges it, and its refusal is shown here in words: a 403 for the
   // whole form (the page may be out of date), a 409 for the short name on its field, a 422 on the fields it
   // names. Nothing the person typed is lost by a failure.
@@ -123,6 +123,8 @@
   const upload = (file: File) => uploadIcon(api, service.id, file);
   const dropIcon = () => removeIcon(api, service.id);
   const mayChangeIcon = service.editableFields.includes('icon');
+  // No scheme is editable yet: the form shows the fixed ones and offers no field for any.
+  const fixedIdentifiers = service.identifiers.filter((identifier) => !identifier.editable);
 
   /** What a fixed field holds, as text: organisations by name, a list joined. */
   function fixedText(field: WizardField): string {
@@ -182,6 +184,21 @@
         <p class="text-sm opacity-70" id="service-fixed-reason">
           {t('services.edit.identity', { owner })}
         </p>
+      </section>
+    {/if}
+
+    {#if fixedIdentifiers.length > 0}
+      <section class="flex flex-col gap-2" aria-labelledby="service-identifiers-title">
+        <h3 id="service-identifiers-title" class="font-medium">
+          {t('services.edit.identifiers')}
+        </h3>
+        <dl class="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-[max-content_1fr]">
+          {#each fixedIdentifiers as identifier (identifier.scheme)}
+            <dt class="text-sm opacity-70">{identifier.label}</dt>
+            <dd class="font-mono">{identifier.value}</dd>
+          {/each}
+        </dl>
+        <p class="text-sm opacity-70">{t('services.edit.identifiersFixed')}</p>
       </section>
     {/if}
 

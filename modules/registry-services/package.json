@@ -36,6 +36,7 @@
     }
   },
   "devDependencies": {
+    "@scorpion/core-audit": "workspace:*",
     "@scorpion/core-ui-shell": "workspace:*",
     "@scorpion/testing": "workspace:*",
     "@scorpion/ui-kit": "workspace:*",

@@ -9478,6 +9478,18 @@ export interface paths {
                             contactType?: string | null;
                             /** @description Present when the slug asked for is an old one; the record is under its current slug. */
                             redirectedFrom?: string;
+                            /** @description The identifiers of the service in other systems (ADR-0061), by scheme. Only schemes a module of this instance contributes. */
+                            identifiers: {
+                                /** @description A key of the registry `service.identifierScheme`. */
+                                scheme: string;
+                                /** @description What the scheme calls the identifier. */
+                                label: string;
+                                value: string;
+                                /** @description The identifier's page in the other system. Absent when the scheme has none. */
+                                url?: string;
+                                /** @description `false`: only the module that contributes the scheme sets it. */
+                                editable: boolean;
+                            }[];
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10067,6 +10079,18 @@ export interface paths {
                             contactType?: string | null;
                             /** @description Present when the slug asked for is an old one; the record is under its current slug. */
                             redirectedFrom?: string;
+                            /** @description The identifiers of the service in other systems (ADR-0061), by scheme. Only schemes a module of this instance contributes. */
+                            identifiers: {
+                                /** @description A key of the registry `service.identifierScheme`. */
+                                scheme: string;
+                                /** @description What the scheme calls the identifier. */
+                                label: string;
+                                value: string;
+                                /** @description The identifier's page in the other system. Absent when the scheme has none. */
+                                url?: string;
+                                /** @description `false`: only the module that contributes the scheme sets it. */
+                                editable: boolean;
+                            }[];
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10190,6 +10214,18 @@ export interface paths {
                             contactType?: string | null;
                             /** @description Present when the slug asked for is an old one; the record is under its current slug. */
                             redirectedFrom?: string;
+                            /** @description The identifiers of the service in other systems (ADR-0061), by scheme. Only schemes a module of this instance contributes. */
+                            identifiers: {
+                                /** @description A key of the registry `service.identifierScheme`. */
+                                scheme: string;
+                                /** @description What the scheme calls the identifier. */
+                                label: string;
+                                value: string;
+                                /** @description The identifier's page in the other system. Absent when the scheme has none. */
+                                url?: string;
+                                /** @description `false`: only the module that contributes the scheme sets it. */
+                                editable: boolean;
+                            }[];
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10329,6 +10365,18 @@ export interface paths {
                             contactType?: string | null;
                             /** @description Present when the slug asked for is an old one; the record is under its current slug. */
                             redirectedFrom?: string;
+                            /** @description The identifiers of the service in other systems (ADR-0061), by scheme. Only schemes a module of this instance contributes. */
+                            identifiers: {
+                                /** @description A key of the registry `service.identifierScheme`. */
+                                scheme: string;
+                                /** @description What the scheme calls the identifier. */
+                                label: string;
+                                value: string;
+                                /** @description The identifier's page in the other system. Absent when the scheme has none. */
+                                url?: string;
+                                /** @description `false`: only the module that contributes the scheme sets it. */
+                                editable: boolean;
+                            }[];
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10896,6 +10944,18 @@ export interface paths {
                             contactType?: string | null;
                             /** @description Present when the slug asked for is an old one; the record is under its current slug. */
                             redirectedFrom?: string;
+                            /** @description The identifiers of the service in other systems (ADR-0061), by scheme. Only schemes a module of this instance contributes. */
+                            identifiers: {
+                                /** @description A key of the registry `service.identifierScheme`. */
+                                scheme: string;
+                                /** @description What the scheme calls the identifier. */
+                                label: string;
+                                value: string;
+                                /** @description The identifier's page in the other system. Absent when the scheme has none. */
+                                url?: string;
+                                /** @description `false`: only the module that contributes the scheme sets it. */
+                                editable: boolean;
+                            }[];
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -11008,6 +11068,18 @@ export interface paths {
                             contactType?: string | null;
                             /** @description Present when the slug asked for is an old one; the record is under its current slug. */
                             redirectedFrom?: string;
+                            /** @description The identifiers of the service in other systems (ADR-0061), by scheme. Only schemes a module of this instance contributes. */
+                            identifiers: {
+                                /** @description A key of the registry `service.identifierScheme`. */
+                                scheme: string;
+                                /** @description What the scheme calls the identifier. */
+                                label: string;
+                                value: string;
+                                /** @description The identifier's page in the other system. Absent when the scheme has none. */
+                                url?: string;
+                                /** @description `false`: only the module that contributes the scheme sets it. */
+                                editable: boolean;
+                            }[];
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -11133,6 +11205,18 @@ export interface paths {
                             contactType?: string | null;
                             /** @description Present when the slug asked for is an old one; the record is under its current slug. */
                             redirectedFrom?: string;
+                            /** @description The identifiers of the service in other systems (ADR-0061), by scheme. Only schemes a module of this instance contributes. */
+                            identifiers: {
+                                /** @description A key of the registry `service.identifierScheme`. */
+                                scheme: string;
+                                /** @description What the scheme calls the identifier. */
+                                label: string;
+                                value: string;
+                                /** @description The identifier's page in the other system. Absent when the scheme has none. */
+                                url?: string;
+                                /** @description `false`: only the module that contributes the scheme sets it. */
+                                editable: boolean;
+                            }[];
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -16446,7 +16530,7 @@ export interface paths {
                     page?: string;
                     /** @description Items per page, 1 to 100. */
                     pageSize?: string;
-                    kind?: "invalid-record" | "unknown-status" | "status-reported" | "waiting-for-matching" | "link-broken" | "unknown-host-institute" | "unknown-service-center" | "no-mapped-category" | "several-licences" | "field-rejected" | "logo-failed" | "too-many-extras" | "write-failed" | "mapping-invalid";
+                    kind?: "invalid-record" | "unknown-status" | "status-reported" | "waiting-for-matching" | "link-broken" | "unknown-host-institute" | "unknown-service-center" | "no-mapped-category" | "several-licences" | "field-rejected" | "logo-failed" | "too-many-extras" | "write-failed" | "identifier-failed" | "mapping-invalid";
                 };
                 header?: never;
                 path: {
@@ -16475,7 +16559,7 @@ export interface paths {
                                 /** @description `null` for a problem of the settings. */
                                 srpId: string | null;
                                 serviceName: string | null;
-                                /** @description One of invalid-record, unknown-status, status-reported, waiting-for-matching, link-broken, unknown-host-institute, unknown-service-center, no-mapped-category, several-licences, field-rejected, logo-failed, too-many-extras, write-failed, mapping-invalid (an older run may hold others). */
+                                /** @description One of invalid-record, unknown-status, status-reported, waiting-for-matching, link-broken, unknown-host-institute, unknown-service-center, no-mapped-category, several-licences, field-rejected, logo-failed, too-many-extras, write-failed, identifier-failed, mapping-invalid (an older run may hold others). */
                                 kind: string;
                                 detail: string;
                                 /** @description What the sync did about it. */

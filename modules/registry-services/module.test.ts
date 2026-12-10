@@ -72,10 +72,11 @@ describe('the manifest', () => {
     expect(policies.map((p) => p.resourceType)).toEqual(['service']);
   });
 
-  it('declares the five registries and contributes the seeds, org.usage and the stage usage', () => {
+  it('declares the six registries and contributes the seeds, org.usage and the stage usage', () => {
     expect(Object.keys(manifest.registries ?? {}).sort()).toEqual([
       'service.facet',
       'service.fieldType',
+      'service.identifierScheme',
       'service.orgRole',
       'service.profileContributor',
       'service.wizardStep',
@@ -167,11 +168,12 @@ describe('the tables', () => {
     (value): value is PgTable => is(value, PgTable),
   );
 
-  it('are the five of ADR-0035, every one with the prefix svc_', () => {
+  it('are the five of ADR-0035 and the identifiers of ADR-0061, every one with the prefix svc_', () => {
     expect(tables.map((t) => getTableName(t)).sort()).toEqual([
       'svc_field_value',
       'svc_license_cache',
       'svc_service',
+      'svc_service_identifier',
       'svc_service_organisation',
       'svc_slug_history',
     ]);
@@ -213,6 +215,7 @@ describe('the tables', () => {
          from pg_constraint where contype = 'f' and conrelid::regclass::text like 'svc\\_%'`,
     );
     expect(rows.map((r) => r.to_table).sort()).toEqual([
+      'svc_service',
       'svc_service',
       'svc_service',
       'svc_service',
