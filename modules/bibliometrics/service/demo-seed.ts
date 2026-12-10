@@ -3,8 +3,9 @@
 // that answers from the table below, so the seed passes the same checks as a request and makes no network call. A second
 // run changes nothing (the unique `(service, doi)` answers 409, which counts as unchanged).
 //
-// Each publication also gets two citation snapshots, a week apart, so the page has a history to draw: two refreshes of the
-// demo services through the citation service, with a source that answers from the table below and a clock set to each
+// Each publication also gets two citation snapshots, one in the previous month and one now, so the page has a history to
+// draw (the history keeps one point per month, so a week apart gave one point early in a month): two refreshes of the demo
+// services through the citation service, with a source that answers from the table below and a clock set to each
 // date. They are skipped when the demo DOIs have counts already.
 import { Conflict } from '@scorpion/contracts';
 import { createStubDoiResolver, type DoiMetadata } from '@scorpion/integrations';
@@ -20,7 +21,7 @@ export const DEMO_PUBLICATIONS: readonly {
   service: number;
   doi: string;
   metadata: DoiMetadata;
-  /** The fictional citation counts of the two snapshots: a week ago, and now. */
+  /** The fictional citation counts of the two snapshots: in the previous month, and now. */
   citations: readonly [number, number];
 }[] = [
   {
@@ -90,7 +91,9 @@ export function demoCitationSource(counts: ReadonlyMap<string, number>): Citatio
   };
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+/** Noon UTC on the 15th of the month before `now`: always in the previous month, whatever the day. */
+export const previousMonth = (now: Date): Date =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15, 12));
 
 /** The resolver the seed's service uses: the table, and nothing else. */
 export const demoResolver = () =>
@@ -133,7 +136,7 @@ export function createDemoSeed(deps: () => BibliometricsDemoDeps) {
     const now = new Date();
     const probe = citations(demoCitationSource(new Map()), now);
     if ((await probe.latest(dois)).counts.size === 0) {
-      for (const [index, at] of [new Date(now.getTime() - WEEK_MS), now].entries()) {
+      for (const [index, at] of [previousMonth(now), now].entries()) {
         const table = new Map(DEMO_PUBLICATIONS.map((item) => [item.doi, item.citations[index]!]));
         const report = await citations(demoCitationSource(table), at).refresh('schedule', {
           serviceIds: [...serviceIds],

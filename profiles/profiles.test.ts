@@ -54,12 +54,20 @@ describe('the denbi and nfdi profiles (ADR-0058)', () => {
   const modulesOf = async (name: string) =>
     ((await import(`./${name}.ts`)) as { default: { modules: string[] } }).default.modules;
 
-  it.each(['denbi', 'nfdi'])(
-    '%s is every module of full but bibliometrics, in the same order',
-    async (name) => {
-      const full = await modulesOf('full');
-      expect(full).toContain('bibliometrics');
-      expect(await modulesOf(name)).toEqual(full.filter((id) => id !== 'bibliometrics'));
-    },
-  );
+  it('denbi is every module of full but bibliometrics, in the same order', async () => {
+    const full = await modulesOf('full');
+    expect(full).toContain('bibliometrics');
+    expect(await modulesOf('denbi')).toEqual(full.filter((id) => id !== 'bibliometrics'));
+  });
+
+  // denbi.srp is in full so that the e2e stack covers its pages (ADR-0058, amended 2026-12-09); nfdi has no use for it.
+  it('nfdi is every module of full but bibliometrics and denbi.srp, in the same order', async () => {
+    const full = await modulesOf('full');
+    expect(full).toContain('denbi.srp');
+    expect(await modulesOf('nfdi')).toEqual(
+      full.filter((id) => id !== 'bibliometrics' && id !== 'denbi.srp'),
+    );
+    for (const name of ['registry', 'core-only'])
+      expect(await modulesOf(name), name).not.toContain('denbi.srp');
+  });
 });

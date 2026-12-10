@@ -32,3 +32,17 @@ the publications and citations of `bibliometrics` in its deployment yet.
 - The citations KPI, the provider opt-in and the lock of ADR-0056 are not in the `denbi` and `nfdi` images; kpi.ingestion's
   `kpi.indicatorLock` has no contributor there, so nothing is locked.
 - Four image builds per push instead of three plus the fixture.
+
+## Amended (the maintainer, 2026-12-09): `denbi.srp` in `full`
+
+`denbi.srp`, the sync from the de.NBI Service Registration Platform ([plan](../srp-sync-plan.md)), was first in `denbi` only. The
+end-to-end stack runs the profile `full` and nothing else, so its pages had no Playwright journey. Rather than build and run a
+second stack in CI for one module, `denbi.srp` is now in `full` too:
+
+- `full` holds every module, `denbi.srp` included (last, after the modules it reads). `denbi` is again "`full` without
+  `bibliometrics`"; `nfdi` is "`full` without `bibliometrics` and `denbi.srp`". `profiles/profiles.test.ts` holds both.
+- In `full` the module does nothing on its own while the secret `denbi.srp.api-key` is not set. Since sprint 3 it has a daily job,
+  `denbi.srp.sync` (pg-boss schedules it in `full` too, and runs it once when the schedule is created), and the command
+  `srp-sync`; without the key the job and the commands stop before any request, store no run and write nothing (the job logs
+  one line at info). The e2e stack never sets the key; the journey writes the records it needs into the stack's database.
+- Its pages are behind `denbi.srp.admin`, which only Admin holds, so the `full` image shows them to nobody else.

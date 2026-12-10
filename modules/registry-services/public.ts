@@ -46,11 +46,15 @@ export { getServiceSchemaOrgV1Route, getServiceV1Route, listServicesV1Route } fr
 export { DEMO_SERVICE_SLUGS } from './service/demo-seed.ts';
 
 // `create` and `update` check the caller's permission like a request does: the migration tool writes through them as its
-// account (ADR-0052).
+// account (ADR-0052). `get`, `setIcon` and `setPublication` too: the SRP sync of denbi.srp reads, writes the logo and
+// publishes as its account (docs/srp-sync-plan.md, sprint 3).
 export type ServicesPublic = Pick<
   ServicesService,
   | 'create'
   | 'update'
+  | 'get'
+  | 'setIcon'
+  | 'setPublication'
   | 'findByIdsAsSystem'
   | 'findBySlugAsSystem'
   | 'listByOrganisationAsSystem'

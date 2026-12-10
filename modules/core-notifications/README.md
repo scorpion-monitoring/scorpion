@@ -337,8 +337,9 @@ settings an administrator saved. `--host` and `--port` serve a compose network (
 
 ## Tests
 
-`pnpm test --filter @scorpion/core-notifications` (needs Docker): table-driven tests for the backoff schedule, the address-range check
-(IPv4, IPv6, mapped forms, DNS rebinding, `http://` downgrade) and the settings; integration tests for rollback, exactly-once delivery with
+`pnpm test --filter @scorpion/core-notifications` (needs Docker): table-driven tests for the backoff schedule, the webhook's target
+check (DNS rebinding, `http://` downgrade; the address ranges themselves, IPv4, IPv6 and the mapped forms, are tested in
+`packages/integrations`, which holds the table since the SRP sync's logo fetch uses it too) and the settings; integration tests for rollback, exactly-once delivery with
 racing workers, a relay that is down (growing attempts, dead, recovery), the sensitive-body scrub, leases, the job path, a transport change
 reaching a second kernel within the TTL, the webhook, denied permissions, and a grep of the log stream for secrets. Sprint 2 adds: table-driven tests of
 the escaping helpers, the locale choice and the translator; a snapshot per shipped template and language and the rules every template must keep

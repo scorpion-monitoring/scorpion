@@ -246,4 +246,4 @@ nothing is written and the change still happens.
 
 `pnpm scorpion seed --demo` adds three fictional publications under the Crossref test prefix `10.5555/` to the first two
 demo services, opts those services in to citation retrieval (as the demo Admin), adds their metadata and two fictional
-citation counts a week apart, and makes no network request.
+citation counts (one in the previous month, one now, so the history shows two points), and makes no network request.

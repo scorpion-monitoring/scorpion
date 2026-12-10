@@ -9,6 +9,8 @@ import { defineProfile } from '@scorpion/kernel';
 //   KPIs: kpi.framework, kpi.ingestion, kpi.analytics, kpi.impact
 //   Parity: maturity, onboarding, bibliometrics, network-graph, announcements
 //   Operations: backup, public-api, matomo (M13b, ADR-0054; off until an administrator turns it on)
+//   denbi.srp: the sync from the de.NBI Service Registration Platform (docs/srp-sync-plan.md). In `full` so that the e2e
+//     stack covers its pages (ADR-0058, amended 2026-12-09); it reads nothing until an administrator sets its key.
 export default defineProfile({
   name: 'full',
   modules: [
@@ -28,5 +30,6 @@ export default defineProfile({
     'bibliometrics',
     'public-api',
     'matomo',
+    'denbi.srp',
   ],
 });

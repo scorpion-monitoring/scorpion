@@ -1,0 +1,152 @@
+{
+  "count": 11,
+  "next": "https://srp.example.org/api/v1/submissions/?page=2",
+  "previous": null,
+  "results": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "service_name": "Fictional Sequence Aligner",
+      "service_description": "# Fictional Sequence Aligner\n\nAligns **invented** sequences against a *made-up* reference.\n\n- fast\n- see the [manual](https://aligner.example.org/docs)",
+      "website_url": "https://aligner.example.org",
+      "public_contact_email": "helpdesk@aligner.example.org",
+      "logo_url": "https://aligner.example.org/logo.png",
+      "biotools_url": "https://registry.example.org/tools/fictional-aligner",
+      "github_url": "https://code.example.org/fictional/aligner",
+      "fairsharing_url": "",
+      "other_registry_url": null,
+      "licenses": ["MIT"],
+      "license_note": "",
+      "service_categories": [
+        { "id": 7, "name": "Tools" },
+        { "id": 3, "name": "Data resources" }
+      ],
+      "host_institute": "University of Exampleton",
+      "service_center": {
+        "id": "c0000000-0000-4000-8000-000000000001",
+        "short_name": "EXC",
+        "full_name": "Example Center",
+        "website": "https://center.example.org"
+      },
+      "edam_topics": [
+        {
+          "uri": "http://edamontology.org/topic_0080",
+          "accession": "topic_0080",
+          "label": "Sequence analysis"
+        }
+      ],
+      "edam_operations": [
+        {
+          "uri": "http://edamontology.org/operation_0292",
+          "accession": "operation_0292",
+          "label": "Sequence alignment"
+        }
+      ],
+      "status": "approved",
+      "updated_at": "2026-11-30T10:15:00+01:00",
+      "submitted_at": "2026-10-01T09:00:00+02:00",
+      "submitter_first_name": "Alex",
+      "submitter_last_name": "Example",
+      "responsible_pis": [
+        {
+          "first_name": "Sam",
+          "last_name": "Placeholder",
+          "email": "pi@example.org",
+          "orcid": null
+        }
+      ],
+      "comments": "Invented record for tests.",
+      "is_toolbox": false,
+      "toolbox_name": null,
+      "publication_pmids": [],
+      "kpi_monitoring": true,
+      "kpi_start_year": 2021
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000002",
+      "service_name": "Demo Genome Browser",
+      "service_description": "Browse demo genomes.",
+      "website_url": "https://browser.example.org",
+      "public_contact_email": "contact@browser.example.org",
+      "logo_url": null,
+      "biotools_url": null,
+      "github_url": null,
+      "fairsharing_url": null,
+      "other_registry_url": "https://catalogue.example.org/demo-genome-browser",
+      "licenses": ["Apache-2.0", "GPL-3.0-only"],
+      "service_categories": [
+        { "id": 12, "name": "Toolbox" },
+        { "id": 5, "name": "Training" }
+      ],
+      "host_institute": "IIB",
+      "service_center": {
+        "id": "c0000000-0000-4000-8000-000000000002",
+        "short_name": "IMC",
+        "full_name": "Imaginary Center",
+        "website": null
+      },
+      "edam_topics": [],
+      "edam_operations": [],
+      "status": "approved",
+      "updated_at": "2026-11-29T08:00:00Z",
+      "submitter_first_name": "Robin",
+      "submitter_last_name": "Sample",
+      "responsible_pis": []
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000003",
+      "service_name": "Placeholder Proteomics Portal",
+      "service_description": "A portal that exists only in tests.",
+      "website_url": "https://proteomics.example.org",
+      "public_contact_email": null,
+      "licenses": ["CC-BY-4.0"],
+      "service_categories": [{ "id": 3, "name": "Data resources" }],
+      "host_institute": "Institute of Imaginary Biology",
+      "service_center": null,
+      "status": "submitted",
+      "updated_at": "2026-11-28T12:00:00Z"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000004",
+      "service_name": "Sandbox Workflow Engine",
+      "service_description": null,
+      "website_url": "https://workflows.example.org",
+      "licenses": ["MIT"],
+      "service_categories": [{ "id": 7, "name": "Tools" }],
+      "host_institute": "University of Exampleton",
+      "service_center": null,
+      "status": "under_review",
+      "updated_at": "2026-11-27T12:00:00Z"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000005",
+      "service_name": "Mock Metadata Hub",
+      "service_description": "",
+      "licenses": [],
+      "service_categories": [],
+      "host_institute": null,
+      "service_center": null,
+      "status": "draft",
+      "updated_at": "2026-11-26T12:00:00Z"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000006",
+      "service_name": "Toolbox of Example Tools",
+      "service_description": "A bundle of invented tools.",
+      "website_url": "https://toolbox.example.org",
+      "public_contact_email": "toolbox@example.org",
+      "licenses": ["MIT"],
+      "service_categories": [{ "id": 12, "name": "Toolbox" }],
+      "host_institute": "University of Exampleton",
+      "service_center": {
+        "id": "c0000000-0000-4000-8000-000000000001",
+        "short_name": "EXC",
+        "full_name": "Example Center",
+        "website": "https://center.example.org"
+      },
+      "is_toolbox": true,
+      "toolbox_name": "Example Toolbox",
+      "status": "approved",
+      "updated_at": "2026-11-25T12:00:00Z"
+    }
+  ]
+}

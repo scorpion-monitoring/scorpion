@@ -1792,3 +1792,150 @@ describe('defect 1: the publication routes', () => {
     expect((await s.kernel.pool.query('select 1 from biblio_service_retrieval')).rows).toEqual([]);
   });
 });
+
+describe('defect 1: the SRP sync routes', () => {
+  // denbi.srp (the `denbi` and `full` profiles, docs/srp-sync-plan.md). Sprint 1's dry run is a CLI command; sprint 2 adds the routes of the
+  // matching page and the run report, sprint 4 the read of the mappings page, every one behind `denbi.srp.admin` (Admin only; no other role holds it), checked by the
+  // pipeline and again by the service. `ok` is the status an Admin gets for the sample.
+  const RECORD = 'b0000000-0000-4000-8000-0000000000d1';
+  const SRP_SAMPLES: Record<
+    string,
+    { ok: number; sample: (run: string) => { method: string; path: string; body?: unknown } }
+  > = {
+    'GET /denbi-srp/records': {
+      ok: 200,
+      sample: () => ({ method: 'GET', path: '/denbi-srp/records?state=all' }),
+    },
+    'PUT /denbi-srp/records/{srpId}/decision': {
+      ok: 200,
+      sample: () => ({
+        method: 'PUT',
+        path: `/denbi-srp/records/${RECORD}/decision`,
+        body: { decision: 'ignored' },
+      }),
+    },
+    'DELETE /denbi-srp/records/{srpId}/decision': {
+      ok: 204,
+      sample: () => ({ method: 'DELETE', path: `/denbi-srp/records/${RECORD}/decision` }),
+    },
+    'GET /denbi-srp/services/unlinked': {
+      ok: 200,
+      sample: () => ({ method: 'GET', path: '/denbi-srp/services/unlinked' }),
+    },
+    'GET /denbi-srp/runs': {
+      ok: 200,
+      sample: () => ({ method: 'GET', path: '/denbi-srp/runs' }),
+    },
+    'GET /denbi-srp/runs/{runId}/problems': {
+      ok: 200,
+      sample: (run) => ({ method: 'GET', path: `/denbi-srp/runs/${run}/problems` }),
+    },
+    // Sprint 4: what the last run saw without a mapping. The mappings themselves are saved through PUT /settings/{module}.
+    'GET /denbi-srp/mappings/unmapped': {
+      ok: 200,
+      sample: () => ({ method: 'GET', path: '/denbi-srp/mappings/unmapped' }),
+    },
+  };
+  const startSrp = () => app.start({ tokenCacheTtlMs: 0, srp: true });
+  /** A stored run and one record it saw, so every sample names something that exists. */
+  async function seed(s: Awaited<ReturnType<typeof startSrp>>) {
+    const run = crypto.randomUUID();
+    await s.kernel.pool.query(
+      "insert into denbi_srp_run (id, mode, started_at, finished_at) values ($1, 'dry', now(), now())",
+      [run],
+    );
+    await s.kernel.pool.query(
+      "insert into denbi_srp_record (srp_id, service_name, status, srp_updated_at, last_seen_run) values ($1, 'Defect Probe', 'approved', now(), $2)",
+      [RECORD, run],
+    );
+    return run;
+  }
+  const callRow = (
+    s: Awaited<ReturnType<typeof startSrp>>,
+    key: string,
+    run: string,
+    auth: { cookie?: string; csrf?: string } = {},
+  ) => {
+    const sample = SRP_SAMPLES[key]!.sample(run);
+    return s.call(sample.method, sample.path, { ...auth, body: sample.body });
+  };
+  const links = async (s: Awaited<ReturnType<typeof startSrp>>) =>
+    (
+      await s.kernel.pool.query<{ srp_id: string; decision: string }>(
+        'select srp_id, decision from denbi_srp_link',
+      )
+    ).rows;
+
+  it('has a decision for every route of denbi.srp, and for nothing else (the walker) [ASVS-8.2.1]', async () => {
+    const { kernel } = await startSrp();
+    const live = kernel.routes
+      .filter((entry) => entry.module === 'denbi.srp')
+      .map((entry) => {
+        expect(entry.route.public, `${entry.route.path} is not public`).toBeFalsy();
+        expect(entry.route.permission, entry.route.path).toBe('denbi.srp.admin');
+        return `${entry.route.method.toUpperCase()} ${entry.route.path}`;
+      })
+      .sort();
+    expect(live).toEqual(Object.keys(SRP_SAMPLES).sort());
+  });
+
+  it('answers 401 to an anonymous caller and 403 to a User, a Reviewer and a user without roles, changing nothing [ASVS-8.2.1] [ASVS-8.3.1]', async () => {
+    const s = await startSrp();
+    const run = await seed(s);
+    const people = [
+      ['a User', await s.signedIn('plain-srp')],
+      ['a Reviewer', await s.signedIn('reviewer-srp', { roles: ['reviewer'] })],
+      ['a user without roles', await s.signedIn('norole-srp', { roles: [] })],
+    ] as const;
+    for (const key of Object.keys(SRP_SAMPLES)) {
+      const anonymous = await callRow(s, key, run);
+      expect(anonymous.status, `${key}: anonymous`).toBe(401);
+      expect(problem(anonymous), key).toContain('application/problem+json');
+      for (const [label, who] of people) {
+        const reply = await callRow(s, key, run, session(who));
+        expect(reply.status, `${key}: ${label}`).toBe(403);
+        expect(problem(reply), key).toContain('application/problem+json');
+      }
+    }
+    expect(await links(s)).toEqual([]);
+  });
+
+  it('opens the matching page, the run report and the mappings to an Admin only (spec §7: 403 for everyone else) [ASVS-8.2.1]', async () => {
+    const s = await startSrp();
+    const admin = await s.signedIn('admin-srp-pages', { roles: ['admin'] });
+    const plain = await s.signedIn('plain-srp-pages');
+    const pages = ['/admin/srp', '/admin/srp/runs', '/admin/srp/runs/:id'];
+    const navigation = async (who?: { cookie: string; csrf: string }) =>
+      (await s.get('/ui/navigation', who ? session(who) : {})).body as {
+        nav: { id: string }[];
+        routes: string[];
+      };
+    const forAdmin = await navigation(admin);
+    expect(forAdmin.routes).toEqual(expect.arrayContaining(pages));
+    expect(forAdmin.nav.map((entry) => entry.id)).toContain('admin.srp');
+    for (const who of [plain, undefined]) {
+      const shown = await navigation(who);
+      expect(shown.routes.filter((path) => path.startsWith('/admin/srp'))).toEqual([]);
+      expect(shown.nav.map((entry) => entry.id)).not.toContain('admin.srp');
+    }
+    // The mappings are settings of the module: a User may neither read nor change them.
+    expect((await s.get('/settings/denbi.srp', session(plain))).status).toBe(403);
+    const write = await s.call('PUT', '/settings/denbi.srp', {
+      ...session(plain),
+      body: { version: 0, values: { autoCreate: true } },
+    });
+    expect(write.status).toBe(403);
+    expect(problem(write)).toContain('application/problem+json');
+    expect((await s.get('/settings/denbi.srp', session(admin))).status).toBe(200);
+  });
+
+  it('lets an Admin call every route (the samples are real requests)', async () => {
+    const s = await startSrp();
+    const run = await seed(s);
+    const admin = await s.signedIn('admin-srp', { roles: ['admin'] });
+    for (const key of Object.keys(SRP_SAMPLES)) {
+      const reply = await callRow(s, key, run, session(admin));
+      expect(reply.status, key).toBe(SRP_SAMPLES[key]!.ok);
+    }
+  });
+});

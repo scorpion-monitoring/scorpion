@@ -1380,3 +1380,51 @@ Anaconda APIs return per version; then the ADR.
 
 **Parked:** real subservices (components with their own description and KPI set); other dimensions (country, institution, platform);
 breakdowns of non-additive indicators; merging versions through the API.
+
+## SRP sync follow-ups (sprint 1 of docs/srp-sync-plan.md)
+
+What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 to 4 of the plan are not listed here.
+
+- **A narrow role for the sync's account.** `srp-account` gives `srp-sync` the Admin role (plan decision D2, 2026-12-08)
+  because a module cannot contribute a role: core.authz seeds `admin`, `reviewer` and `user`, and `authz.defaultRole` only
+  adds permissions to those. A registry in core.authz through which a module contributes a role with its permissions (an ADR,
+  and a V8 assessment change) would let the sync hold only `registry.services.service.create`, `.manage`, `.publish`,
+  `kpi.framework.service.kpis.edit`, `kpi.framework.set.read` and `registry.organisations.organisation.read`. Then
+  `srp-account` gives that role to an account it creates; an existing `srp-sync` with Admin would need a decision.
+- **One copy of the adapters' HTTP helpers.** `packages/integrations/src/http.ts` holds the body cap and `Retry-After` for the
+  SRP adapter; the DOI and OpenAlex adapters still keep copies of their own. Move them onto it.
+- **A trusted read of every service.** `registry.services.listForPickerAsSystem` returns at most 200 rows. The SRP dry run,
+  and since sprint 2 the matching page's suggestions and reverse list (each page load), read every service through the
+  providers (`listProviderIdsAsSystem`, then `listByOrganisationAsSystem` per provider); a paged trusted read would do it in one
+  query.
+- **Check the SRP KPI set slugs when they are saved.** The organisation mappings are checked on save since sprint 4 (422); a
+  KPI set slug that names no set is still only reported by each run (`mapping-invalid`), because kpi.framework has no
+  trusted read of a set by slug. Add one and check `categories` in the module's `settings.check`.
+- **EDAM topic labels in the Schema.org profile.** `category` holds the EDAM URIs as strings (sprint 4 of the SRP sync);
+  `DefinedTerm`s with the label need a wider value type in the builder and in public v1's response, which is a breaking
+  change: v2 and an ADR.
+- **`kernel.runCommand` after the server started builds the services again.** The routes registered at start keep the
+  first core.settings (and its cache) while the services of the second build read through another one, so a setting saved
+  over the API is not seen by them. Only tests hit it (the SRP contract test calls the service instead); make
+  `runCommand` reuse the built services, or refuse it on a started kernel.
+- **Long SRP descriptions.** A description longer than 4,000 characters as plain text is refused (`field-rejected`, the field
+  kept). Decide whether to cut it instead once the dry run against the real SRP shows how many there are.
+- **SRP extras keep no necessity.** A service in several SRP categories gets the indicators of its other categories as extras
+  (spec §5.1, 2026-12-09), and an extra is always `optional`: an indicator another category requires is optional for that
+  service. A per-service necessity of an extra would need a change to `kpi-framework` (see "The extras of a service are not
+  checked against the set's necessity").
+- **SRP matching: a link whose service is deleted.** The dry run reports it (`link-broken`) and the page shows "the linked
+  service no longer exists"; the link stays until an admin decides again. Undoing it when registry.services deletes a service
+  would need a listener on its deletion event.
+- **SRP matching: records the SRP no longer lists.** The page lists every record any stored run saw, also one that the last run
+  did not see (deleted in the SRP). Mark or hide them by `last_seen_run`.
+- **SRP matching: who decided.** The page shows when a record was decided, not by whom (`decided_by` is a user id; the name needs
+  a read of core.identity).
+- **Out of scope of the SRP sync (spec §7 P2, plan §12):** read-only SRP fields in the service form and the KPI set step
+  (through a registry contribution); Markdown descriptions in `registry.services` (needs an ADR); EDAM operations in
+  schema.org (widen the allow-list); closing "create service" in the `denbi` profile; publications from `publication_pmids`;
+  OSIRIS.
+- **SVG sanitising is slow for deeply nested input.** DOMPurify over jsdom takes about 5 to 6 seconds for 8,000 unclosed
+  nested elements (`<g>`, `<script>`, any tag), and it grows faster than the input; an icon upload may be up to 2 MB.
+  Measured 2026-12-09 before and after the SVG styling change, the same. Cap the nesting depth (or the element count) before
+  the purifier runs, with a test in the style of the linear-time tests in `packages/sanitize/src/svg.test.ts`.

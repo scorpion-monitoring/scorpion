@@ -21,6 +21,7 @@
     "@scorpion/core-notifications": "workspace:*",
     "@scorpion/core-settings": "workspace:*",
     "@scorpion/core-ui-shell": "workspace:*",
+    "@scorpion/denbi-srp": "workspace:*",
     "@scorpion/integrations": "workspace:*",
     "@scorpion/kernel": "workspace:*",
     "@scorpion/kpi-analytics": "workspace:*",
@@ -36,6 +37,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@scorpion/denbi-srp": "workspace:*",
     "@scorpion/testing": "workspace:*",
     "@types/pg": "^8.23.1",
     "pg": "^8.23.1",

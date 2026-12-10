@@ -94,6 +94,7 @@ describe('profile full with core.authz', () => {
       'bibliometrics',
       'public-api',
       'matomo',
+      'denbi.srp',
     ]);
   });
 
