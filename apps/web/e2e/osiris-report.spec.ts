@@ -111,6 +111,17 @@ test.describe('journey: the OSIRIS import and its report', () => {
       await page.getByRole('button', { name: `Remove the held publications of ${name}` }).click();
       const dialog = page.getByRole('dialog');
       await expect(dialog).toContainText(`Remove the held publications of ${name}?`);
+      // The modal fades in: axe measures contrast against what is drawn, so wait for the dialog's own
+      // transitions to end (CI measured the half-transparent text). The page has endless animations
+      // elsewhere, which never finish and are left out.
+      await dialog.evaluate((element) =>
+        Promise.all(
+          element
+            .getAnimations({ subtree: true })
+            .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+            .map((animation) => animation.finished),
+        ),
+      );
       expect(await violations(page, 'dialog[open]'), 'the remove dialog').toEqual([]);
       await dialog.getByRole('button', { name: 'Remove' }).click();
       await expect(toast(page)).toContainText(`${name}: 2 removed, 0 gone already, 0 left alone.`);
