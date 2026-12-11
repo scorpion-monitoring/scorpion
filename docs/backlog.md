@@ -1470,6 +1470,7 @@ What sprint 3 of M16c (the import) found outside its scope.
 - **A command for held removals.** `releaseHeld` and `dismissHeld` have no entry point until sprint 4's routes and page. If a
   held removal must be decided before sprint 4 ships, a command `osiris-held <run> <service> release|dismiss` (as a named admin,
   `--as <username>`, so the audit names a person) would do; not built, the plan asks for none.
+  **Sprint 4:** the report page and its routes decide them now; a command is still not built (only if an operator asks).
 - **The infrastructure list carries images.** The real `/portfolio/infrastructures` answers each infrastructure's `description`
   and, for some, an `image` with base64 data (about 70 KB for one logo; 135 KB for five rows). With many infrastructures the page
   of 100 could reach the adapter's 5 MB body cap (`too-large`, the run fails). Watch it; if it happens, ask OSIRIS for a smaller
@@ -1477,6 +1478,20 @@ What sprint 3 of M16c (the import) found outside its scope.
 - **Old held removals pile up.** Each run that finds the same removals over the hold limit stores them again (one set per run),
   until an admin decides one; deciding the newest set makes the older ones `stale` at their decision. Sprint 4's page should show
   only the latest undecided set per service, or a run should drop the undecided sets of a service it holds again.
+  **Done in sprint 4:** an import that reads a service completely and decides its removals afresh deletes the service's
+  undecided sets of earlier runs (ADR-0062 decision 8); deciding a replaced set is a 404.
 - **The DOI cache is read again monthly.** Since sprint 3 every detail, one with a DOI too, is read again after `refetchAfterDays`
   (default 30): about one OSIRIS request per publication per month. If that grows large, a separate, longer refetch for `ok`
   details is the knob.
+
+## OSIRIS follow-ups (M16c sprint 4, docs/osiris-publications-plan.md)
+
+What sprint 4 of M16c (the report and "From OSIRIS") found outside its scope.
+
+- **Origins on the public API and the service page.** `biblio.publicationOrigin` answers on the internal list route only. The
+  public v1 publications (if they come) and a service's public page could carry the label too (additive); nobody asked yet.
+- **The held publications' titles once removed.** The report shows a held publication's DOI and title through
+  `bibliometrics.findByIdsAsSystem`; once released (removed) the page says "removed already" and no longer knows its DOI. If the
+  report should keep showing what was removed, `osiris_held_removal` needs the DOI (the import row's `doi`) copied in at hold time.
+- **A filter "From OSIRIS" on the publications list.** The label is per page (one registry call per page); filtering or sorting by
+  origin would need the registry to answer for a whole service, or a facet contributed by `osiris`.

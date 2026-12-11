@@ -1,6 +1,6 @@
 # Implementation plan: publications of services from OSIRIS
 
-Status: **sprints 1 to 3 built, 2026-12-10** (D1 to D5 decided). Milestone **M16c**, released as `0.22.0` (D1). Scope comes from a
+Status: **built: sprints 1 to 4, 2026-12-10** (D1 to D5 decided; ADR-0061, ADR-0062). The first run on the de.NBI instance is still owed (§3). Milestone **M16c**, released as `0.22.0` (D1). Scope comes from a
 brainstorm with the maintainer on 2026-12-10; the decisions taken there are listed in §2 and are not open again.
 
 Size M: **four sprints, one pull request each**. It adds **one module** (`modules/osiris`, package `@scorpion/osiris`, id
@@ -485,6 +485,33 @@ writes nothing, and removing a test activity's infrastructure tag in OSIRIS remo
 
 **Tests:** the contract tests of the new routes; the registry contribution through the list route; loaders throw, never
 return errors.
+
+**As built (2026-12-10), where it differs from the items above:**
+
+- **The routes (step 0.1).** Five, all `osiris.admin`, internal, `no-store`, page size at most 100: `GET /osiris/runs` (with
+  `heldOpen`, the undecided held sets of each run), `GET /osiris/runs/{runId}/problems` (with `run` and `kinds`, as `denbi.srp`'s
+  report; `kind` filters), a separate **`GET /osiris/runs/{runId}/held`** (one item per service, by name then id, with the
+  publications' DOIs and titles and the decision) and the two `POST`s, which answer `{ removed, kept, gone, stale }`, 404 or 409
+  and are audited by the pipeline too. The service (`service/runs.ts`) checks `osiris.admin` again. Names come from
+  `registry.services`' `findByIdsAsSystem`; DOIs and titles from a new trusted read of `bibliometrics`,
+  `publications.findByIdsAsSystem(serviceId, ids)` (scoped to the service, tested, in its README).
+- **The registry's contract (step 0.3).** The label and the hint are `{ en, de? }` texts, not strings: bibliometrics has no
+  catalogue of a contributor's words, and the page picks the locale. A contribution gets the service's id and one page of
+  publication ids (a trusted call, no actor) and answers only for those; bibliometrics drops anything else, logs an entry that
+  throws, and shows every entry's label in registry order (two contributions, two labels). The list route answers `origins`
+  (`[]` without a contribution; tested through the route with and without `osiris` in the app).
+- **The label on linked publications.** A publication a person added that OSIRIS lists too is **"Also in OSIRIS"**, with a hint
+  of its own (removed here, it comes back at the next import while OSIRIS lists it): the D4 hint would be wrong for it, since the
+  import never removes it. A kept (dismissed) one gets no label. The hint shows only to those who may change the publication.
+- **Old held sets (step 0.4).** `import.ts` changed: an import that reads a service completely and is not stopped by a bad id or
+  a failed add deletes the service's undecided held sets of earlier runs, in the transaction that stores the run (tested both
+  ways); the page shows a note on it. ADR-0062 decision 8.
+- **The journey** (`apps/web/e2e/osiris-report.spec.ts`) runs the import in a second node (`apps/server/src/testing/run-osiris-import.ts`)
+  over the invented fixtures, with the stub adapter and a stub DOI resolver, under `/` and `/a/b`. Each run tags the aligner's
+  infrastructure id so the two base paths do not share it; the admin sets `holdMinimum` to 1 so an empty list holds the two
+  removals. The stack stores `baseUrl` `https://osiris.invalid` and no key, so the job keeps doing nothing there.
+- `makeOsirisRun` and `makeOsirisHeldRemoval` joined `packages/testing`. The navigation entry is "OSIRIS imports" (order 46,
+  after the SRP's).
 
 ## 11. Decisions for the maintainer
 

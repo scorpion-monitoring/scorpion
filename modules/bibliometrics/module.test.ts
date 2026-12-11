@@ -12,6 +12,7 @@ import {
   citationSourceEntrySchema,
   indexSources,
 } from './service/sources.ts';
+import { PUBLICATION_ORIGIN_REGISTRY } from './service/origins.ts';
 import { settingsSchema } from './settings-schema.ts';
 
 describe('the manifest', () => {
@@ -46,8 +47,12 @@ describe('the manifest', () => {
     expect(job.timeoutSeconds).toBe(1800);
   });
 
-  it('declares the registry biblio.citationSource and contributes OpenAlex as its one built-in entry', () => {
-    expect(Object.keys(manifest.registries ?? {})).toEqual([CITATION_SOURCE_REGISTRY]);
+  it('declares the registries biblio.citationSource and biblio.publicationOrigin and contributes OpenAlex as its one built-in source', () => {
+    expect(Object.keys(manifest.registries ?? {})).toEqual([
+      CITATION_SOURCE_REGISTRY,
+      PUBLICATION_ORIGIN_REGISTRY,
+    ]);
+    expect(manifest.contributes?.[PUBLICATION_ORIGIN_REGISTRY]).toBeUndefined();
     const entries = manifest.contributes?.[CITATION_SOURCE_REGISTRY] as { id: string }[];
     expect(entries.map((entry) => entry.id)).toEqual(['openalex']);
     expect(citationSourceEntrySchema.safeParse(entries[0]).success).toBe(true);

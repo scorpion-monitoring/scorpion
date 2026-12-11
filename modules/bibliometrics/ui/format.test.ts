@@ -1,7 +1,7 @@
 // The pure helpers of the section "Publications", table-driven.
 import { catalogueProblems } from '@scorpion/ui-kit/i18n';
 import { describe, expect, it } from 'vitest';
-import { authorLine, doiHref, historySpec, issuedText, waitMinutes } from './format.ts';
+import { authorLine, doiHref, historySpec, issuedText, textIn, waitMinutes } from './format.ts';
 import { messages } from './messages.ts';
 
 describe('authorLine', () => {
@@ -43,6 +43,17 @@ describe('waitMinutes', () => {
     [0, 1],
   ] as const)('%s s → %s min', (seconds, minutes) => {
     expect(waitMinutes(seconds)).toBe(minutes);
+  });
+});
+
+describe('textIn', () => {
+  it.each([
+    [{ en: 'From OSIRIS', de: 'Aus OSIRIS' }, 'de', 'Aus OSIRIS'],
+    [{ en: 'From OSIRIS', de: 'Aus OSIRIS' }, 'de-DE', 'Aus OSIRIS'],
+    [{ en: 'From OSIRIS', de: 'Aus OSIRIS' }, 'en', 'From OSIRIS'],
+    [{ en: 'From OSIRIS' }, 'de', 'From OSIRIS'],
+  ])('%o in %s is %s', (text, locale, expected) => {
+    expect(textIn(text, locale)).toBe(expected);
   });
 });
 

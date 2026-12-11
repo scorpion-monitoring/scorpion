@@ -124,7 +124,30 @@ export const retrievalStateSchema = z.object({
     .describe('When it was last changed; `null` while nobody has changed it.'),
 });
 
-export const publicationListSchema = listEnvelope(publicationSchema).extend({
+const originTextSchema = z.object({
+  en: z.string(),
+  de: z.string().optional().describe('Absent when the contribution has no German text.'),
+});
+
+export const publicationOriginSchema = z.object({
+  source: z
+    .string()
+    .describe(
+      'The module that put the publication there (an entry of `biblio.publicationOrigin`).',
+    ),
+  label: originTextSchema.describe('A short label, such as "From OSIRIS".'),
+  hint: originTextSchema.describe('What to know before changing the publication here.'),
+});
+
+export const listedPublicationSchema = publicationSchema.extend({
+  origins: z
+    .array(publicationOriginSchema)
+    .describe(
+      'Where the publication came from when another module put it there (the registry `biblio.publicationOrigin`), in registry order; empty for one a person added.',
+    ),
+});
+
+export const publicationListSchema = listEnvelope(listedPublicationSchema).extend({
   citations: serviceCitationsSchema,
   undated: z
     .number()
@@ -426,7 +449,14 @@ export function registerRoutes(
     noStore(c);
     return c.json(
       {
-        ...paginate(query, page.totalCount, page.items.map(publicationOut)),
+        ...paginate(
+          query,
+          page.totalCount,
+          page.items.map((item) => ({
+            ...publicationOut(item),
+            origins: item.origins.map((origin) => ({ ...origin })),
+          })),
+        ),
         citations: citationsOut(page.citations),
         undated: page.undated,
         canEdit: page.canEdit,

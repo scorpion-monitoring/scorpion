@@ -7,7 +7,7 @@ import * as schema from './db/schema.ts';
 import manifest, { settingsSchema } from './module.ts';
 
 describe('the manifest', () => {
-  it('is valid, has the default table prefix, its three commands, the permission osiris.admin, the event and no route yet', () => {
+  it('is valid, has the default table prefix, its three commands, the permission osiris.admin, the event, its routes and its origin entry', () => {
     const valid = validateManifest(manifest, 'osiris');
     expect(valid.id).toBe('osiris');
     expect(valid.tablePrefix).toBeUndefined();
@@ -16,7 +16,12 @@ describe('the manifest', () => {
       'osiris-import',
       'osiris-account',
     ]);
-    expect(valid.routes).toBeUndefined();
+    expect(typeof valid.routes).toBe('function');
+    expect(
+      (valid.contributes?.['biblio.publicationOrigin'] as { id: string }[]).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(['osiris']);
     expect(Object.keys(valid.permissions ?? {})).toEqual(['osiris.admin']);
     expect(Object.keys(valid.events?.emits ?? {})).toEqual(['osiris.run.finished@1']);
     // Admin only: no role is given the permission.
