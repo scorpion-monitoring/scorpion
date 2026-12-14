@@ -1,0 +1,93 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "status": 200,
+  "count": 5,
+  "data": [
+    {
+      "_id": {
+        "$oid": "6aff0e6168f21e0d88ddf5b1"
+      },
+      "id": "8b0024a4-a0b0-4054-a324-5a9787eadede",
+      "description": "(description shortened)",
+      "end_date": null,
+      "name": "ACEseq",
+      "start_date": "2013-01-01",
+      "subtitle": null,
+      "name_de": null,
+      "subtitle_de": null,
+      "type_id": "workflow",
+      "logo": "(logo removed)"
+    },
+    {
+      "_id": {
+        "$oid": "6aff0e6168f21e0d88ddf533"
+      },
+      "id": "3a7279fa-866c-4231-b60b-1af255fb397e",
+      "description": "(description shortened)",
+      "end_date": null,
+      "name": "Alfred",
+      "start_date": "2017-01-01",
+      "subtitle": null,
+      "name_de": null,
+      "subtitle_de": null,
+      "type_id": "tool",
+      "logo": "(logo removed)"
+    },
+    {
+      "_id": {
+        "$oid": "6aff0e6168f21e0d88ddf5b3"
+      },
+      "id": "e139c0cd-18ec-4ab7-97cb-c4ded13a5b20",
+      "description": "(description shortened)",
+      "end_date": null,
+      "name": "AlignmentAndQCWorkflows",
+      "start_date": "2013-01-01",
+      "subtitle": null,
+      "name_de": null,
+      "subtitle_de": null,
+      "type_id": "workflow",
+      "logo": "(logo removed)"
+    },
+    {
+      "_id": {
+        "$oid": "6aff0e6168f21e0d88ddf575"
+      },
+      "id": "d70fcdac-0d9a-4a68-b0ee-f5f64aa84795",
+      "description": "(description shortened)",
+      "end_date": null,
+      "name": "BacDive",
+      "start_date": "2012-01-01",
+      "subtitle": null,
+      "image": {
+        "data": {
+          "$binary": "(image removed)",
+          "$type": 0
+        },
+        "type": "png",
+        "extension": "png",
+        "uploaded_by": "(removed: names people)",
+        "uploaded": "2026-11-26"
+      },
+      "name_de": null,
+      "subtitle_de": null,
+      "type_id": "database",
+      "logo": "(logo removed)"
+    },
+    {
+      "_id": {
+        "$oid": "6aff0e6168f21e0d88ddf549"
+      },
+      "id": "74658f92-cd74-48f5-addb-b56349169171",
+      "description": "(description shortened)",
+      "end_date": null,
+      "name": "CATS - Crop Analysis Tools Suite",
+      "start_date": "2018-01-01",
+      "subtitle": null,
+      "name_de": null,
+      "subtitle_de": null,
+      "type_id": "database",
+      "logo": "(logo removed)"
+    }
+  ]
+}

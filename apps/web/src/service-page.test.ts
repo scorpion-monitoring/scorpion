@@ -62,6 +62,13 @@ const service = (extra: Record<string, unknown> = {}) => ({
     { role: 'provider', id: A, abbreviation: 'IPK', name: 'Leibniz IPK' },
     { role: 'consortium', id: B, abbreviation: 'DENBI', name: 'de.NBI' },
   ],
+  identifiers: [] as {
+    scheme: string;
+    label: string;
+    value: string;
+    url?: string;
+    editable: boolean;
+  }[],
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
   editableFields: [] as string[],
@@ -171,6 +178,39 @@ describe('the service page', () => {
     expect(hidden).not.toContain('Contact');
   });
 
+  it('shows the identifiers in other systems under their labels, linked only when the scheme gives a link (ADR-0061)', () => {
+    const body = draw(
+      Service,
+      data(
+        {},
+        {
+          identifiers: [
+            {
+              scheme: 'denbi',
+              label: 'SRP id',
+              value: '8b0024a4-a0b0-4054-a324-5a9787eadede',
+              editable: false,
+            },
+            {
+              scheme: 'linked',
+              label: 'Registry id',
+              value: 'blast_tool',
+              url: 'https://registry.example.org/tool/blast_tool',
+              editable: true,
+            },
+          ],
+        },
+      ),
+    ).body;
+    expect(body).toContain('SRP id');
+    expect(body).toContain('8b0024a4-a0b0-4054-a324-5a9787eadede');
+    expect(body).not.toContain('href="8b0024a4');
+    expect(body).toMatch(
+      /href="https:\/\/registry\.example\.org\/tool\/blast_tool"[^>]*rel="noopener noreferrer"/,
+    );
+    expect(draw(Service, data()).body).not.toContain('SRP id');
+  });
+
   /** The texts of the buttons and links that act, in the order of the page. */
   const buttons = (body: string) =>
     [...body.split('<dialog')[0]!.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((match) =>
@@ -243,6 +283,41 @@ describe('the edit form', () => {
     expect(body).toMatch(/value="blast-tool"/);
     // The owner may be changed only to an organisation the loader listed.
     expect(body).toContain('Leibniz IPK (IPK)');
+  });
+
+  it('shows the identifiers nobody edits read-only, and no control for any identifier (ADR-0061)', () => {
+    const body = draw(
+      ServiceEdit,
+      data(
+        {},
+        {
+          ...callers['a manager'],
+          identifiers: [
+            {
+              scheme: 'denbi',
+              label: 'SRP id',
+              value: '8b0024a4-a0b0-4054-a324-5a9787eadede',
+              editable: false,
+            },
+            {
+              scheme: 'linked',
+              label: 'Registry id',
+              value: 'blast_tool',
+              url: 'https://registry.example.org/tool/blast_tool',
+              editable: true,
+            },
+          ],
+        },
+      ),
+    ).body;
+    expect(body).toContain('Identifiers in other systems');
+    expect(body).toContain('SRP id');
+    expect(body).toContain('8b0024a4-a0b0-4054-a324-5a9787eadede');
+    expect(body).toContain('cannot be changed here');
+    // The editable scheme has no field yet (no route writes it).
+    expect(body).not.toContain('Registry id');
+    expect(body).not.toMatch(/<input[^>]*value="8b0024a4/);
+    expect(edit('a manager')).not.toContain('Identifiers in other systems');
   });
 
   it('offers a save only when something changed, and Cancel always', () => {

@@ -40,6 +40,7 @@ export function formatSync(report: SyncReport & { status: 'ok' }): string[] {
   return [
     `Sync ${report.runId}: read ${report.seen} records.`,
     `Created ${report.created}, updated ${report.updated}, terminated ${report.terminated}, kept ${report.kept}.`,
+    `SRP ids on services: set ${report.identifiers.set}, removed ${report.identifiers.removed}.`,
     '',
     `Problems (${report.problems.length})`,
     ...problemTable(report.problems),

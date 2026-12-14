@@ -1,0 +1,73 @@
+{
+  "6650000000000000000000a1": {
+    "status": 200,
+    "count": 20,
+    "data": {
+      "id": "6650000000000000000000a1",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2026,
+      "month": 3,
+      "abstract": null,
+      "doi": "10.5555/invented.0001",
+      "pubmed": null,
+      "title": "Invented publication one",
+      "authors": [{ "id": null, "name": "Invented Author", "orcid": null }],
+      "depts": [],
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "print": "Invented publication one (2026).",
+      "connected_activities": []
+    }
+  },
+  "6650000000000000000000a2": {
+    "status": 200,
+    "count": 18,
+    "data": {
+      "id": "6650000000000000000000a2",
+      "type": "publication",
+      "subtype": "misc",
+      "year": 2025,
+      "month": 11,
+      "doi": null,
+      "pubmed": null,
+      "title": "Invented report without a DOI",
+      "authors": [{ "id": null, "name": "Invented Author", "orcid": null }],
+      "affiliated": false
+    }
+  },
+  "6650000000000000000000a4": {
+    "status": 200,
+    "count": 18,
+    "data": {
+      "id": "6650000000000000000000a4",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2024,
+      "month": 2,
+      "doi": "10.5555/INVENTED.0004",
+      "pubmed": 99999999,
+      "title": "Invented publication with both ids",
+      "authors": [{ "id": null, "name": "Invented Author", "orcid": null }],
+      "affiliated": true
+    }
+  },
+  "6650000000000000000000b1": {
+    "status": 200,
+    "count": 18,
+    "data": {
+      "id": "6650000000000000000000b1",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2026,
+      "month": 1,
+      "doi": "https://doi.org/10.5555/invented.0101",
+      "pubmed": "",
+      "title": "Invented publication with a DOI link",
+      "authors": [{ "id": null, "name": "Invented Author", "orcid": null }],
+      "affiliated": true
+    }
+  }
+}

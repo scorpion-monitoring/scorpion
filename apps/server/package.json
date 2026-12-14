@@ -29,6 +29,7 @@
     "@scorpion/kpi-impact": "workspace:*",
     "@scorpion/kpi-ingestion": "workspace:*",
     "@scorpion/matomo": "workspace:*",
+    "@scorpion/osiris": "workspace:*",
     "@scorpion/public-api": "workspace:*",
     "@scorpion/registry-organisations": "workspace:*",
     "@scorpion/registry-services": "workspace:*",

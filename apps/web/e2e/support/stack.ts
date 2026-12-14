@@ -132,6 +132,13 @@ export async function startStack(spec: StackSpec, database: StartedPostgres): Pr
       `insert into settings_setting (module_id, value, version) values ('denbi.srp', $1, 1)`,
       [JSON.stringify({ baseUrl: 'https://srp.invalid' })],
     );
+    // The same for the OSIRIS import (osiris-report.spec.ts): its key is stored only by that journey, which runs the import as a
+    // second node over the fixture snapshot. The stack's own weekly job finds no key at its start and does nothing; should it
+    // run after the journey stored one, it asks this address, which never resolves, and writes nothing.
+    await client.query(
+      `insert into settings_setting (module_id, value, version) values ('osiris', $1, 1)`,
+      [JSON.stringify({ baseUrl: 'https://osiris.invalid' })],
+    );
   } finally {
     await client.end();
   }

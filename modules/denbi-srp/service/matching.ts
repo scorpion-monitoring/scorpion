@@ -6,7 +6,9 @@
 // runs fill; nothing here calls the SRP. Services are read and checked through registry.services, never through their tables.
 //
 // A write is one transaction with its audit entry (ADR-0021): an admin action without a domain event, since nothing listens
-// for a decision yet (the sync of sprint 3 reads the table when it runs).
+// for a decision yet (the sync of sprint 3 reads the table when it runs). A decision that takes the record's service away
+// removes the record's SRP id from that service, and one that links the record to another service moves it there, in the same
+// transaction and as the admin who decided (ADR-0061); a first link leaves it to the next sync, which knows the status.
 import {
   Conflict,
   Invalid,
@@ -23,7 +25,8 @@ import { and, asc, count, desc, eq, isNotNull, isNull, sql, type SQL } from 'dri
 import { link, problem, record, run } from '../db/schema.ts';
 import type { SrpSettings } from '../settings-schema.ts';
 import { readAllServices, type CatalogueReads, type CatalogueService } from './catalogue.ts';
-import { LINK_DECISIONS, type LinkDecision } from './decisions.ts';
+import { LINK_DECISIONS, linkedServiceOf, type LinkDecision } from './decisions.ts';
+import { decisionStep, SRP_ID_SCHEME } from './identifier.ts';
 import { classify, normaliseName, suggest, type MatchClass } from './names.ts';
 import { PERMISSION_ADMIN } from './permissions.ts';
 import { PROBLEM_KINDS, type ProblemKind } from './problems.ts';
@@ -158,7 +161,8 @@ export interface MatchingService {
 
 export interface MatchingDeps {
   authz: Pick<AuthzService, 'require'>;
-  services: CatalogueReads & Pick<ServicesPublic, 'existsAsSystem'>;
+  services: CatalogueReads &
+    Pick<ServicesPublic, 'existsAsSystem' | 'setIdentifier' | 'findByIdentifierAsSystem'>;
   organisations: Pick<OrganisationsPublic, 'findByIdsAsSystem'>;
   settings: () => Promise<Pick<SrpSettings, 'statusActions'>>;
   clock?: () => Date;
@@ -217,6 +221,25 @@ export function createMatchingService(
   const { db } = ctx;
   const clock = deps.clock ?? (() => new Date());
   const admin = (actor: Actor) => deps.authz.require(actor, PERMISSION_ADMIN);
+
+  /**
+   * Moves or removes the record's SRP id when its service changes from `before` to `after`, inside the caller's transaction
+   * (registry.services' writer joins it), as the admin who decided.
+   */
+  async function followService(
+    actor: Actor,
+    srpId: string,
+    before: string | null,
+    after: string | null,
+  ) {
+    if (before === null || before === after) return;
+    const holder = await deps.services.findByIdentifierAsSystem(SRP_ID_SCHEME, srpId);
+    const step = decisionStep(before, after, holder);
+    if (step.remove !== undefined)
+      await deps.services.setIdentifier(actor, step.remove, SRP_ID_SCHEME, null);
+    if (step.set !== undefined)
+      await deps.services.setIdentifier(actor, step.set, SRP_ID_SCHEME, srpId);
+  }
 
   async function recordMustExist(srpId: string) {
     const [row] = SRP_ID_PATTERN.test(srpId)
@@ -292,6 +315,12 @@ export function createMatchingService(
               },
             })
             .returning();
+          await followService(
+            actor,
+            srpId,
+            current ? linkedServiceOf(viewOf(current)) : null,
+            linkedServiceOf(viewOf(stored!)),
+          );
           await ctx.audit({
             action: AUDIT_DECIDED,
             outcome: 'ok',
@@ -320,6 +349,7 @@ export function createMatchingService(
       return db.tx(async (tx) => {
         const [removed] = await tx.delete(link).where(eq(link.srpId, srpId)).returning();
         if (!removed) return { undone: false };
+        await followService(actor, srpId, linkedServiceOf(viewOf(removed)), null);
         await ctx.audit({
           action: AUDIT_UNDONE,
           outcome: 'ok',

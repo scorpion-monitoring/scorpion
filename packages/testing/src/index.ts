@@ -26,6 +26,15 @@ export { makeMembership, type MakeMembership, type MembershipRow } from './membe
 export { makeOrganisation, type MakeOrganisation, type OrganisationRow } from './organisations.ts';
 export { makeService, type MakeService, type ServiceRow } from './services.ts';
 export {
+  makeOsirisHeldRemoval,
+  makeOsirisImport,
+  makeOsirisRun,
+  type MakeOsirisHeldRemoval,
+  type MakeOsirisImport,
+  type MakeOsirisRun,
+  type OsirisImportRow,
+} from './osiris.ts';
+export {
   makeIndicator,
   makeKpiSet,
   makeServiceKpiHistory,

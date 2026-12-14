@@ -39,6 +39,11 @@ export interface MakeService {
   values?: Readonly<Record<string, unknown>>;
   /** Extra slugs the service had before (they go to `svc_slug_history`, never reused). */
   oldSlugs?: readonly string[];
+  /**
+   * Identifiers in other systems, by scheme (`svc_service_identifier`, ADR-0061): `{ denbi: '<SRP id>' }`. The scheme is not
+   * checked against the contributed ones; a value another service holds fails on the unique index.
+   */
+  identifiers?: Readonly<Record<string, string>>;
 }
 
 export interface ServiceRow {
@@ -112,6 +117,12 @@ export async function makeService(db: Queryable, overrides: MakeService = {}): P
     await db.query(
       'insert into svc_service_organisation (id, service_id, organisation_id, role) values ($1, $2, $3, $4)',
       [randomUUID(), id, link.organisationId, link.role],
+    );
+  }
+  for (const [scheme, value] of Object.entries(overrides.identifiers ?? {})) {
+    await db.query(
+      'insert into svc_service_identifier (service_id, scheme, value) values ($1, $2, $3)',
+      [id, scheme, value],
     );
   }
   for (const [key, value] of Object.entries(overrides.values ?? {})) {

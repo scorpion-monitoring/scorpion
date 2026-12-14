@@ -1,0 +1,2146 @@
+{
+  "680b6ca95f1887b7920e44ed": {
+    "status": 200,
+    "count": 22,
+    "data": {
+      "id": "680b6ca95f1887b7920e44ed",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2024,
+      "month": null,
+      "abstract": null,
+      "doi": null,
+      "pubmed": null,
+      "title": "blast2galaxy: a CLI and Python API for BLAST+ and DIAMOND searches on Galaxy servers",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": {
+        "UFR": {
+          "en": "Albert-Ludwigs-University Freiburg",
+          "de": "Albert-Ludwigs-Universität Freiburg"
+        }
+      },
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "691ee05d419a9256bb0e3222": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "691ee05d419a9256bb0e3222",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2025,
+      "month": 1,
+      "abstract": null,
+      "doi": "10.1093/database/baaf048",
+      "pubmed": null,
+      "title": "BrAPI v2: real-world applications for data integration and collaboration in the breeding and genetics community",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": {
+        "FZJ": {
+          "en": "Jülich Research Center",
+          "de": "Forschungszentrum Jülich GmbH"
+        },
+        "WG-Train": {
+          "en": "WG Training",
+          "de": "WG Training"
+        },
+        "WG-SaM": {
+          "en": "WG Service & Service Monitoring",
+          "de": "WG Service & Service Monitoring"
+        },
+        "IPK": {
+          "en": "Leibniz Institute of Plant Genetics and Crop Plant Research, Gatersleben",
+          "de": "Leibniz-Institut für Pflanzengenetik und Kulturpflanzenforschung, Gatersleben"
+        }
+      },
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "680b7299b7607f3f5808ed84",
+        "name": "Database",
+        "issn": ["1758-0463"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "691ee28432a3b2ee1c058d92": {
+    "status": 200,
+    "count": 23,
+    "data": {
+      "id": "691ee28432a3b2ee1c058d92",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2024,
+      "month": 12,
+      "abstract": null,
+      "doi": "10.1038/s41586-024-08187-1",
+      "pubmed": null,
+      "title": "Structural variation in the pangenome of wild and domesticated barley",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": {
+        "IPK": {
+          "en": "Leibniz Institute of Plant Genetics and Crop Plant Research, Gatersleben",
+          "de": "Leibniz-Institut für Pflanzengenetik und Kulturpflanzenforschung, Gatersleben"
+        }
+      },
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "6863840b689f9c6d4c01eb24",
+        "name": "Nature",
+        "issn": ["0028-0836", "1476-4687"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6925ba02a9fbd391d60eded2": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6925ba02a9fbd391d60eded2",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2025,
+      "month": 2,
+      "abstract": null,
+      "doi": "10.1038/s41588-024-02069-y",
+      "pubmed": null,
+      "title": "A barley pan-transcriptome reveals layers of genotype-dependent transcriptional complexity",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": {
+        "IPK": {
+          "en": "Leibniz Institute of Plant Genetics and Crop Plant Research, Gatersleben",
+          "de": "Leibniz-Institut für Pflanzengenetik und Kulturpflanzenforschung, Gatersleben"
+        }
+      },
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "6925b9de1ae0f1bd560932b2",
+        "name": "Nature Genetics",
+        "issn": ["1061-4036", "1546-1718"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6960f65dff6c3bf83b0d0342": {
+    "status": 200,
+    "count": 23,
+    "data": {
+      "id": "6960f65dff6c3bf83b0d0342",
+      "type": "publication",
+      "subtype": "chapter",
+      "year": 2022,
+      "month": 4,
+      "abstract": null,
+      "doi": "10.1007/978-981-16-6795-4_2",
+      "pubmed": null,
+      "title": "From Genotypes to Phenotypes: A Plant Perspective on Current Developments in Data Management and Data Publication. In: <i>Integrative Bioinformatics</i> ",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": {
+        "FZJ": {
+          "en": "Jülich Research Center",
+          "de": "Forschungszentrum Jülich GmbH"
+        },
+        "IPK": {
+          "en": "Leibniz Institute of Plant Genetics and Crop Plant Research, Gatersleben",
+          "de": "Leibniz-Institut für Pflanzengenetik und Kulturpflanzenforschung, Gatersleben"
+        }
+      },
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Book chapter",
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "edition",
+          "key_en": "Edition",
+          "key_de": "Edition",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "book-title",
+          "key_en": "Book Title",
+          "key_de": "Buchtitel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "publisher",
+          "key_en": "Publisher",
+          "key_de": "Verlag",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "city",
+          "key_en": "City",
+          "key_de": "Stadt",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "isbn",
+          "key_en": "ISBN",
+          "key_de": "ISBN",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6960f772ff6c3bf83b0d0343": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6960f772ff6c3bf83b0d0343",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2020,
+      "month": 6,
+      "abstract": null,
+      "doi": "10.3389/fpls.2020.00701",
+      "pubmed": null,
+      "title": "BRIDGE – A Visual Analytics Web Tool for Barley Genebank Genomics",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": {
+        "IPK": {
+          "en": "Leibniz Institute of Plant Genetics and Crop Plant Research, Gatersleben",
+          "de": "Leibniz-Institut für Pflanzengenetik und Kulturpflanzenforschung, Gatersleben"
+        }
+      },
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "6960f71e9822950ecd0f7203",
+        "name": "Frontiers in Plant Science",
+        "issn": ["1664-462X"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6960f7e293db4d58b3036002": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6960f7e293db4d58b3036002",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2020,
+      "month": 5,
+      "abstract": null,
+      "doi": "10.1111/tpj.14645",
+      "pubmed": null,
+      "title": "<em>Kmasker plants</em> – a tool for assessing complex sequence space in plant species",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": {
+        "IPK": {
+          "en": "Leibniz Institute of Plant Genetics and Crop Plant Research, Gatersleben",
+          "de": "Leibniz-Institut für Pflanzengenetik und Kulturpflanzenforschung, Gatersleben"
+        }
+      },
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "68638324ce7ea196ac08adea",
+        "name": "The Plant Journal",
+        "issn": ["0960-7412", "1365-313X"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6960f8833e7427066f049ec2": {
+    "status": 200,
+    "count": 23,
+    "data": {
+      "id": "6960f8833e7427066f049ec2",
+      "type": "publication",
+      "subtype": "chapter",
+      "year": 2018,
+      "month": 8,
+      "abstract": null,
+      "doi": "10.1007/978-3-319-92528-8_21",
+      "pubmed": null,
+      "title": "Databases and Tools for the Analysis of the Barley Genome. In: <i>Compendium of Plant Genomes</i> ",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": {
+        "IPK": {
+          "en": "Leibniz Institute of Plant Genetics and Crop Plant Research, Gatersleben",
+          "de": "Leibniz-Institut für Pflanzengenetik und Kulturpflanzenforschung, Gatersleben"
+        }
+      },
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Book chapter",
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "edition",
+          "key_en": "Edition",
+          "key_de": "Edition",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "book-title",
+          "key_en": "Book Title",
+          "key_de": "Buchtitel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "publisher",
+          "key_en": "Publisher",
+          "key_de": "Verlag",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "city",
+          "key_en": "City",
+          "key_de": "Stadt",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "isbn",
+          "key_en": "ISBN",
+          "key_de": "ISBN",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6960f9e00c9fc1b01c0a9562": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6960f9e00c9fc1b01c0a9562",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2017,
+      "month": 8,
+      "abstract": null,
+      "doi": "10.1093/bioinformatics/btx198",
+      "pubmed": null,
+      "title": "MISA-web: a web server for microsatellite prediction",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": {
+        "IPK": {
+          "en": "Leibniz Institute of Plant Genetics and Crop Plant Research, Gatersleben",
+          "de": "Leibniz-Institut für Pflanzengenetik und Kulturpflanzenforschung, Gatersleben"
+        }
+      },
+      "projects": [],
+      "affiliated": true,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "691ee54a90a1ee83e0061c92",
+        "name": "Bioinformatics",
+        "issn": ["1367-4803", "1367-4811"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a66ebf3f11278c107ef85": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a66ebf3f11278c107ef85",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2020,
+      "month": 12,
+      "abstract": null,
+      "doi": "10.1038/s41586-020-2961-x",
+      "pubmed": null,
+      "title": "Multiple wheat genomes reveal global variation in modern breeding",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "6863840b689f9c6d4c01eb24",
+        "name": "Nature",
+        "issn": ["0028-0836", "1476-4687"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a6723ba7b2f680c027c92": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a6723ba7b2f680c027c92",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2020,
+      "month": 12,
+      "abstract": null,
+      "doi": "10.1038/s41586-020-2947-8",
+      "pubmed": null,
+      "title": "The barley pan-genome reveals the hidden legacy of mutation breeding",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "6863840b689f9c6d4c01eb24",
+        "name": "Nature",
+        "issn": ["0028-0836", "1476-4687"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a677cb47fbc341d07af54": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a677cb47fbc341d07af54",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2019,
+      "month": 10,
+      "abstract": null,
+      "doi": "10.1093/bioinformatics/btz190",
+      "pubmed": null,
+      "title": "BrAPI—an application programming interface for plant breeding applications",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "691ee54a90a1ee83e0061c92",
+        "name": "Bioinformatics",
+        "issn": ["1367-4803", "1367-4811"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a67a51ddcfde8b205e504": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a67a51ddcfde8b205e504",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2019,
+      "month": 7,
+      "abstract": null,
+      "doi": "10.1038/s41588-019-0443-6",
+      "pubmed": null,
+      "title": "Genebank genomics bridges the gap between the conservation of crop diversity and plant breeding",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "6925b9de1ae0f1bd560932b2",
+        "name": "Nature Genetics",
+        "issn": ["1061-4036", "1546-1718"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a67ffb6136f865f063e02": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a67ffb6136f865f063e02",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2019,
+      "month": 1,
+      "abstract": null,
+      "doi": "10.1111/tpj.14179",
+      "pubmed": null,
+      "title": "Computational aspects underlying genome to phenome analysis in plants",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "68638324ce7ea196ac08adea",
+        "name": "The Plant Journal",
+        "issn": ["0960-7412", "1365-313X"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a6822f3f11278c107ef86": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a6822f3f11278c107ef86",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2019,
+      "month": 2,
+      "abstract": null,
+      "doi": "10.1038/s41588-018-0266-x",
+      "pubmed": null,
+      "title": "Genebank genomics highlights the diversity of a global barley collection",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "6925b9de1ae0f1bd560932b2",
+        "name": "Nature Genetics",
+        "issn": ["1061-4036", "1546-1718"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a686bba7b2f680c027c93": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a686bba7b2f680c027c93",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2014,
+      "month": null,
+      "abstract": null,
+      "doi": "10.1159/000356460",
+      "pubmed": null,
+      "title": "Kmasker - A Tool for in silico Prediction of Single-Copy FISH Probes for the Large-Genome Species &lt;b&gt;&lt;i&gt;Hordeum vulgare&lt;/i&gt;&lt;/b&gt;",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "6960f8f23e7427066f049ec4",
+        "name": "Cytogenetic and Genome Research",
+        "issn": ["1424-8581"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a6898d8ba74cf3d0022a3": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a6898d8ba74cf3d0022a3",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2017,
+      "month": 11,
+      "abstract": null,
+      "doi": "10.1016/j.jbiotec.2017.07.006",
+      "pubmed": null,
+      "title": "Bioinformatics in the plant genomic and phenomic domain: The German contribution to resources, services and perspectives",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "67ada9a95e4951639900b9a8",
+        "name": "Journal of Biotechnology",
+        "issn": ["0168-1656", "1873-4863"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a68bb11d18cf8000cd203": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a68bb11d18cf8000cd203",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2017,
+      "month": 11,
+      "abstract": null,
+      "doi": "10.1016/j.jbiotec.2017.06.003",
+      "pubmed": null,
+      "title": "From plant genomes to phenotypes",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "67ada9a95e4951639900b9a8",
+        "name": "Journal of Biotechnology",
+        "issn": ["0168-1656", "1873-4863"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  },
+  "6b1a68f6b2c339e9190dac22": {
+    "status": 200,
+    "count": 24,
+    "data": {
+      "id": "6b1a68f6b2c339e9190dac22",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2016,
+      "month": 3,
+      "abstract": null,
+      "doi": "10.3835/plantgenome2015.06.0038",
+      "pubmed": null,
+      "title": "transPLANT Resources for Triticeae Genomic Data",
+      "authors": [
+        {
+          "id": null,
+          "name": "(removed: names people)",
+          "orcid": null
+        }
+      ],
+      "depts": [],
+      "projects": [],
+      "affiliated": false,
+      "typeStr": "Publications",
+      "subtypeStr": "Journal Article",
+      "journal": {
+        "id": "6b1a68f1d8ba74cf3d0022a4",
+        "name": "The Plant Genome",
+        "issn": ["1940-3372"]
+      },
+      "fields": [
+        {
+          "id": "title",
+          "key_en": "Title",
+          "key_de": "Titel",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "date",
+          "key_en": "Date",
+          "key_de": "Datum",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "journal",
+          "key_en": "Journal",
+          "key_de": "Journal",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "issue",
+          "key_en": "Issue",
+          "key_de": "Issue",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "volume",
+          "key_en": "Volume",
+          "key_de": "Volume",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pages",
+          "key_en": "Pages",
+          "key_de": "Seiten",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "doi",
+          "key_en": "DOI",
+          "key_de": "DOI",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "pubmed",
+          "key_en": "Pubmed-ID",
+          "key_de": "Pubmed-ID",
+          "value": "(removed: names people)"
+        },
+        {
+          "id": "openaccess",
+          "key_en": "Open Access",
+          "key_de": "Open Access",
+          "value": "(removed: names people)"
+        }
+      ],
+      "print": "(removed: names people)",
+      "bibtex": "(removed: names people)",
+      "ris": "(removed: names people)",
+      "infrastructures": [
+        {
+          "id": "74658f92-cd74-48f5-addb-b56349169171",
+          "name": "CATS - Crop Analysis Tools Suite",
+          "subtitle": null,
+          "start": "2018-01-01",
+          "end": null
+        }
+      ],
+      "topics": [
+        {
+          "id": "GCBN",
+          "color": "#39b54a",
+          "name": "GCBN – German Crop BioGreenformatics",
+          "name_de": null
+        }
+      ],
+      "connected_activities": [],
+      "news": []
+    }
+  }
+}

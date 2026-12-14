@@ -1,0 +1,37 @@
+{
+  "status": 200,
+  "count": 3,
+  "data": [
+    {
+      "_id": { "$oid": "665e00000000000000000001" },
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "name": "Fictional Sequence Aligner",
+      "name_de": "Fiktiver Sequenz-Aligner",
+      "subtitle": "An invented service",
+      "start_date": "2024-01-01",
+      "end_date": null,
+      "type_id": "research_infrastructure",
+      "logo": "<div class=\"infrastructure-logo-placeholder\"></div>"
+    },
+    {
+      "_id": { "$oid": "665e00000000000000000002" },
+      "id": "a0000000-0000-4000-8000-000000000002",
+      "name": "Demo Genome Browser",
+      "subtitle": null,
+      "start_date": "2023-05-01",
+      "end_date": null,
+      "type_id": "research_infrastructure",
+      "logo": "<div class=\"infrastructure-logo-placeholder\"></div>"
+    },
+    {
+      "_id": { "$oid": "665e00000000000000000003" },
+      "id": "example-lab",
+      "name": "Example Laboratory",
+      "subtitle": "Not a service of this registry",
+      "start_date": "2025-01-01",
+      "end_date": null,
+      "type_id": "research_infrastructure",
+      "logo": "<div class=\"infrastructure-logo-placeholder\"></div>"
+    }
+  ]
+}

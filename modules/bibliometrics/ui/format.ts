@@ -39,6 +39,10 @@ export function dayText(iso: string, locale: string): string {
 export const waitMinutes = (seconds: number | undefined) =>
   Math.max(1, Math.ceil((seconds ?? 600) / 60));
 
+/** A text of a contribution (`{ en, de? }`) in the page's language: German when there is one and the page is German, else English. */
+export const textIn = (text: { en: string; de?: string | undefined }, locale: string) =>
+  locale.toLowerCase().startsWith('de') && text.de ? text.de : text.en;
+
 /** The link of a DOI: `https://doi.org/` and the DOI with each path segment encoded (the DOI's own `/` stays a separator). */
 export const doiHref = (doi: string) =>
   `https://doi.org/${doi.split('/').map(encodeURIComponent).join('/')}`;

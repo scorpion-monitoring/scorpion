@@ -15,7 +15,7 @@ import type { AuthzService } from '@scorpion/core-authz/public';
 import type { BlobService } from '@scorpion/core-blob/public';
 import type { SettingsService } from '@scorpion/core-settings/public';
 import type { Spdx, SpdxLicense } from '@scorpion/integrations';
-import { ids, mountPath, type Db, type ModuleContext } from '@scorpion/kernel';
+import { ids, mountPath, type AuditActor, type Db, type ModuleContext } from '@scorpion/kernel';
 import type {
   OrganisationRecord,
   OrganisationsPublic,
@@ -23,7 +23,13 @@ import type {
 } from '@scorpion/registry-organisations/public';
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { ResolvedConfig } from '../config/validate.ts';
-import { fieldValue, service, serviceOrganisation, slugHistory } from '../db/schema.ts';
+import {
+  fieldValue,
+  service,
+  serviceIdentifier,
+  serviceOrganisation,
+  slugHistory,
+} from '../db/schema.ts';
 import {
   CATALOGUE_FILTERS_SINCE,
   settingsSchema,
@@ -66,6 +72,9 @@ import type { MemberPolicy } from './policy.ts';
 import {
   CATALOGUE_SORT_KEYS,
   FACET_EMPTY,
+  identifierUrl,
+  MAX_IDENTIFIER_LENGTH,
+  type IdentifierSchemeEntry,
   type Choice,
   type ChoiceEnv,
   type FacetEntry,
@@ -116,6 +125,19 @@ export interface ServiceSummary {
   organisations: ServiceOrganisation[];
 }
 
+/** An identifier of the service in another system (ADR-0061), with what its scheme says about it. */
+export interface ServiceIdentifierView {
+  /** The id of the scheme (a key of the registry `service.identifierScheme`). */
+  scheme: string;
+  /** What the scheme calls the identifier ("SRP id"). */
+  label: string;
+  value: string;
+  /** The link through the scheme's `url` template; absent when the scheme has none. */
+  url?: string;
+  /** `false`: only the contributing module writes it, and the form shows it read-only. */
+  editable: boolean;
+}
+
 export interface ServiceView extends ServiceSummary {
   description: string | null;
   url: string | null;
@@ -127,6 +149,8 @@ export interface ServiceView extends ServiceSummary {
   contactType?: string | null;
   /** Set when the slug asked for is an old one: the record answers under its current slug. */
   redirectedFrom?: string;
+  /** Its identifiers in other systems, by scheme id; only those of schemes a module of the profile contributes. */
+  identifiers: ServiceIdentifierView[];
   createdAt: Date;
   updatedAt: Date;
   /** Only for an Admin. */
@@ -425,6 +449,24 @@ export interface ServicesService {
    * the list does not know is missing from the answer. It answers from the cached list with the bundled fallback (the adapter of this
    * module); the live fetch is the adapter's own business, at most once a day.
    */
+  /**
+   * Sets the service's identifier in `scheme`, or removes it with `null` (ADR-0061). Needs `…service.manage` (Admin): the
+   * trusted code of the module that contributes the scheme calls it as its account. Writes an audit entry when something
+   * changed and answers whether it did; the value the service holds already changes nothing. 422 for an id that is no UUID,
+   * a scheme no module contributes (`scheme`) and a value its pattern refuses (`value`); 404 for an unknown service; 409 for a
+   * value another service holds. It runs in the caller's transaction when there is one (`ctx.db.tx()` nests as a savepoint),
+   * so a move is `null` on the old holder and the value on the new one in one transaction of the caller.
+   */
+  setIdentifier: (
+    actor: Actor,
+    serviceId: string,
+    scheme: string,
+    value: string | null,
+  ) => Promise<{ changed: boolean }>;
+  /** Every service with an identifier in `scheme` and its value, by value. Empty for a scheme nobody contributes. */
+  listIdentifiersAsSystem: (scheme: string) => Promise<{ serviceId: string; value: string }[]>;
+  /** The id of the service whose identifier in `scheme` is `value` (compared as stored), or `undefined`. */
+  findByIdentifierAsSystem: (scheme: string, value: string) => Promise<string | undefined>;
   findLicencesAsSystem: (
     ids: readonly string[],
   ) => Promise<Record<string, { id: string; osiApproved: boolean; deprecated: boolean }>>;
@@ -456,6 +498,31 @@ function isSlugClash(error: unknown): boolean {
   return false;
 }
 
+/** The unique index that holds one service per value of a scheme. */
+const IDENTIFIER_VALUE_INDEX = 'svc_service_identifier_value_idx';
+
+/** Whether `error` (or its cause) is a duplicate-key error on the identifier's value index. */
+function isIdentifierClash(error: unknown): boolean {
+  for (let e: unknown = error, depth = 0; e && depth < 4; depth++) {
+    const err = e as { code?: string; constraint?: string; cause?: unknown };
+    if (err.code === '23505' && err.constraint === IDENTIFIER_VALUE_INDEX) return true;
+    e = err.cause;
+  }
+  return false;
+}
+
+/** Who an audit entry names: the person, or the person behind a token. */
+function auditActorOf(actor: Actor): AuditActor {
+  if (actor.kind !== 'user') return { kind: 'anonymous' };
+  return actor.via === 'token'
+    ? { kind: 'token', userId: actor.userId, tokenId: actor.tokenId ?? null }
+    : { kind: 'user', userId: actor.userId };
+}
+
+/** The audit actions of the identifiers (ADR-0061). */
+export const AUDIT_IDENTIFIER_SET = 'registry.services.identifier.set';
+export const AUDIT_IDENTIFIER_REMOVED = 'registry.services.identifier.removed';
+
 export interface ServicesDeps {
   authz: Pick<AuthzService, 'require' | 'can'>;
   blob: Pick<BlobService, 'put' | 'setReference'>;
@@ -475,6 +542,8 @@ export interface ServicesDeps {
   publicationMail?: PublicationMail;
   /** The entries of `service.profileContributor`. */
   contributors?: readonly ProfileContributorEntry[];
+  /** The entries of `service.identifierScheme`; without them no identifier can be set or shown. */
+  schemes?: readonly IdentifierSchemeEntry[];
   /** The entries of `service.facet`; the catalogue is empty of facets without them. */
   facets?: readonly FacetEntry[];
   /** Whether the schema tells the wizard to offer the JSON console (never in production). Default: no. */
@@ -509,6 +578,7 @@ export function createServicesService(ctx: ModuleContext, deps: ServicesDeps): S
   // Fields whose type stores the value itself, in the create transaction (ADR-0040 addendum).
   const moduleFields = deps.config.fields.filter((f) => f.field.storage.kind === 'module');
   const roleFields = deps.config.fields.filter((f) => f.field.storage.kind === 'organisations');
+  const schemes = new Map((deps.schemes ?? []).map((scheme) => [scheme.id, scheme]));
 
   /** An id that is no UUID is a bad request (422), never a database error (500). */
   function requireId(id: string): void {
@@ -649,6 +719,38 @@ export function createServicesService(ctx: ModuleContext, deps: ServicesDeps): S
     return out;
   }
 
+  /** The identifiers of `serviceIds` in the contributed schemes, by scheme id. */
+  async function identifiersOf(
+    serviceIds: readonly string[],
+  ): Promise<Map<string, ServiceIdentifierView[]>> {
+    const out = new Map<string, ServiceIdentifierView[]>();
+    if (serviceIds.length === 0 || schemes.size === 0) return out;
+    const rows = await db
+      .select()
+      .from(serviceIdentifier)
+      .where(
+        and(
+          inArray(serviceIdentifier.serviceId, [...serviceIds]),
+          inArray(serviceIdentifier.scheme, [...schemes.keys()]),
+        ),
+      )
+      .orderBy(asc(serviceIdentifier.scheme));
+    for (const row of rows) {
+      const scheme = schemes.get(row.scheme)!;
+      const url = identifierUrl(scheme, row.value);
+      const list = out.get(row.serviceId) ?? [];
+      list.push({
+        scheme: row.scheme,
+        label: scheme.label,
+        value: row.value,
+        ...(url !== undefined && { url }),
+        editable: scheme.editable,
+      });
+      out.set(row.serviceId, list);
+    }
+    return out;
+  }
+
   const summary = (row: Row, organisations: ServiceOrganisation[]): ServiceSummary => ({
     id: row.id,
     slug: row.slug,
@@ -694,9 +796,10 @@ export function createServicesService(ctx: ModuleContext, deps: ServicesDeps): S
 
   async function views(actor: Actor, rows: readonly Row[]): Promise<ServiceView[]> {
     const wanted = rows.map((row) => row.id);
-    const [organisations, values, admin, settings, canPublish] = await Promise.all([
+    const [organisations, values, identifiers, admin, settings, canPublish] = await Promise.all([
       organisationsOf(wanted),
       valuesOf(wanted),
+      identifiersOf(wanted),
       deps.authz.can(actor, PERMISSION_MANAGE),
       settingsNow(),
       deps.authz.can(actor, PERMISSION_PUBLISH),
@@ -719,6 +822,7 @@ export function createServicesService(ctx: ModuleContext, deps: ServicesDeps): S
           sameAs: row.sameAs,
           values: values.get(row.id) ?? {},
           ...(contact && { contactEmail: row.contactEmail, contactType: row.contactType }),
+          identifiers: identifiers.get(row.id) ?? [],
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
           ...(admin && { createdBy: row.createdBy, updatedBy: row.updatedBy }),
@@ -1747,6 +1851,102 @@ export function createServicesService(ctx: ModuleContext, deps: ServicesDeps): S
           },
         ]);
       return rows;
+    },
+
+    async setIdentifier(actor, serviceId, schemeId, value) {
+      await deps.authz.require(actor, PERMISSION_MANAGE);
+      requireId(serviceId);
+      const scheme = schemes.get(schemeId);
+      if (scheme === undefined)
+        throw new Invalid('The request is not valid.', [
+          {
+            in: 'body',
+            path: 'scheme',
+            message: `No module of this instance offers the identifier scheme "${String(schemeId).slice(0, 40)}".`,
+          },
+        ]);
+      if (
+        value !== null &&
+        (typeof value !== 'string' ||
+          value.length === 0 ||
+          value.length > MAX_IDENTIFIER_LENGTH ||
+          !scheme.pattern.test(value))
+      )
+        throw new Invalid('The request is not valid.', [
+          { in: 'body', path: 'value', message: `This is not the form of a ${scheme.label}.` },
+        ]);
+      const id = serviceId.toLowerCase();
+      const takenBy = (other: string | undefined) =>
+        new Conflict(
+          `Another service has this ${scheme.label}${other ? ` (service ${other})` : ''}. Remove it there first.`,
+        );
+      const ofService = and(
+        eq(serviceIdentifier.serviceId, id),
+        eq(serviceIdentifier.scheme, scheme.id),
+      );
+      try {
+        // Every read through `tx`: inside a caller's transaction this is a savepoint of it, and sees what it wrote.
+        return await db.tx(async (tx) => {
+          await load(tx, id);
+          const [current] = await tx
+            .select({ value: serviceIdentifier.value })
+            .from(serviceIdentifier)
+            .where(ofService)
+            .for('update');
+          if ((current?.value ?? null) === value) return { changed: false };
+          if (value === null) {
+            await tx.delete(serviceIdentifier).where(ofService);
+          } else {
+            const [holder] = await tx
+              .select({ serviceId: serviceIdentifier.serviceId })
+              .from(serviceIdentifier)
+              .where(
+                and(eq(serviceIdentifier.scheme, scheme.id), eq(serviceIdentifier.value, value)),
+              );
+            if (holder) throw takenBy(holder.serviceId);
+            const values = { value, setAt: new Date(), setBy: actorId(actor) };
+            await tx
+              .insert(serviceIdentifier)
+              .values({ serviceId: id, scheme: scheme.id, ...values })
+              .onConflictDoUpdate({
+                target: [serviceIdentifier.serviceId, serviceIdentifier.scheme],
+                set: values,
+              });
+          }
+          await ctx.audit({
+            action: value === null ? AUDIT_IDENTIFIER_REMOVED : AUDIT_IDENTIFIER_SET,
+            outcome: 'ok',
+            actor: auditActorOf(actor),
+            subject: { type: RESOURCE_TYPE, id },
+            // Not `value`: the audit sink hides a key of that name.
+            payload: { scheme: scheme.id, identifier: value, previous: current?.value ?? null },
+          });
+          return { changed: true };
+        });
+      } catch (error) {
+        // Two writers of one value at once: the second meets the unique index.
+        if (isIdentifierClash(error)) throw takenBy(undefined);
+        throw error;
+      }
+    },
+
+    async listIdentifiersAsSystem(schemeId) {
+      if (!schemes.has(schemeId)) return [];
+      return db
+        .select({ serviceId: serviceIdentifier.serviceId, value: serviceIdentifier.value })
+        .from(serviceIdentifier)
+        .where(eq(serviceIdentifier.scheme, schemeId))
+        .orderBy(asc(serviceIdentifier.value), asc(serviceIdentifier.serviceId));
+    },
+
+    async findByIdentifierAsSystem(schemeId, value) {
+      if (!schemes.has(schemeId) || typeof value !== 'string' || value.length === 0)
+        return undefined;
+      const [row] = await db
+        .select({ serviceId: serviceIdentifier.serviceId })
+        .from(serviceIdentifier)
+        .where(and(eq(serviceIdentifier.scheme, schemeId), eq(serviceIdentifier.value, value)));
+      return row?.serviceId;
     },
 
     async findLicencesAsSystem(wanted) {

@@ -95,6 +95,7 @@ describe('profile full with core.authz', () => {
       'public-api',
       'matomo',
       'denbi.srp',
+      'osiris',
     ]);
   });
 

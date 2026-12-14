@@ -1428,3 +1428,70 @@ What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 t
   nested elements (`<g>`, `<script>`, any tag), and it grows faster than the input; an icon upload may be up to 2 MB.
   Measured 2026-12-09 before and after the SVG styling change, the same. Cap the nesting depth (or the element count) before
   the purifier runs, with a test in the style of the linear-time tests in `packages/sanitize/src/svg.test.ts`.
+
+## Service identifiers follow-ups (M16c sprint 1, docs/osiris-publications-plan.md)
+
+What sprint 1 of M16c (identifiers of a service, the SRP id) found outside its scope. The plan's own out-of-scope list (§13: a
+`biotools` scheme, editable identifiers in the form, identifiers in public v1 and as Schema.org `identifier`) is not repeated here.
+
+- **A link for the SRP id.** The scheme `denbi` has no `url`: the SRP's API has no public page per submission. If the SRP gets
+  one (or a public read of a submission), set the template in `denbi-srp/service/identifier.ts`.
+- **The SRP id when a service is deleted.** The identifier cascades with the service; the SRP link then reports `link-broken`
+  (see "SRP matching: a link whose service is deleted" above). Nothing to do until registry.services deletes services.
+- **An identifier route for editable schemes.** `setIdentifier` needs `…service.manage` and no route calls it. The first editable
+  scheme (bio.tools) needs a route that refuses a scheme with `editable: false` and allows the provider's members, and a field of the
+  service form; the permission split (members may set an editable identifier) wants an ADR-0036 note.
+
+## OSIRIS follow-ups (M16c sprint 2, docs/osiris-publications-plan.md)
+
+What sprint 2 of M16c (the `osiris` module's skeleton and dry run) found outside its scope. The plan's own out-of-scope list (§13)
+is not repeated here.
+
+- **One account service for module accounts.** `osiris/service/account.ts` is a copy of `denbi-srp/service/account.ts` with
+  another username (`osiris-sync`): neither module may import the other. Once a role registry gives each account a narrow role
+  (see "A narrow role for the sync's account" above), move "find or create an account with a role, never give a role to a found
+  one" into core.identity's public service and let both modules call it.
+- **The identifier scheme in the settings form.** `osiris`' setting `identifierScheme` is free text checked only for the form of a
+  scheme id; a scheme no module contributes makes the dry run find no service (it says `services: 0`). A picker of the contributed
+  schemes (a settings widget, as bibliometrics' indicator picker) and a `settings.check` that refuses an unknown scheme would
+  catch a typo on save.
+- **The doi.org lookup of imported publications.** `bibliometrics`' setting `enabled` is on by default (the plan's D2 assumed it
+  off), so each publication the import adds (sprint 3) is looked up at doi.org after its transaction. The first import may add
+  hundreds (the dry run's "with a DOI" count says how many). Decide for `denbi` instances whether to keep it on, and whether the
+  import should batch or skip the lookup for DOIs whose metadata is stored already. **Measured in sprint 3:** one lookup per DOI
+  added (`add` skips it when the DOI's metadata is stored `ok` already, e.g. from another service); the de.NBI instance's first
+  import adds 18 (December 2026), so nothing is needed yet. Each lookup happens inside the transaction of its publication's write
+  (plan §9, "As built"): with hundreds of adds and a slow doi.org, the job's 60 minutes are the limit to watch.
+
+## OSIRIS follow-ups (M16c sprint 3, docs/osiris-publications-plan.md)
+
+What sprint 3 of M16c (the import) found outside its scope.
+
+- **A command for held removals.** `releaseHeld` and `dismissHeld` have no entry point until sprint 4's routes and page. If a
+  held removal must be decided before sprint 4 ships, a command `osiris-held <run> <service> release|dismiss` (as a named admin,
+  `--as <username>`, so the audit names a person) would do; not built, the plan asks for none.
+  **Sprint 4:** the report page and its routes decide them now; a command is still not built (only if an operator asks).
+- **The infrastructure list carries images.** The real `/portfolio/infrastructures` answers each infrastructure's `description`
+  and, for some, an `image` with base64 data (about 70 KB for one logo; 135 KB for five rows). With many infrastructures the page
+  of 100 could reach the adapter's 5 MB body cap (`too-large`, the run fails). Watch it; if it happens, ask OSIRIS for a smaller
+  page or a field list, or lower the page size of that list.
+- **Old held removals pile up.** Each run that finds the same removals over the hold limit stores them again (one set per run),
+  until an admin decides one; deciding the newest set makes the older ones `stale` at their decision. Sprint 4's page should show
+  only the latest undecided set per service, or a run should drop the undecided sets of a service it holds again.
+  **Done in sprint 4:** an import that reads a service completely and decides its removals afresh deletes the service's
+  undecided sets of earlier runs (ADR-0062 decision 8); deciding a replaced set is a 404.
+- **The DOI cache is read again monthly.** Since sprint 3 every detail, one with a DOI too, is read again after `refetchAfterDays`
+  (default 30): about one OSIRIS request per publication per month. If that grows large, a separate, longer refetch for `ok`
+  details is the knob.
+
+## OSIRIS follow-ups (M16c sprint 4, docs/osiris-publications-plan.md)
+
+What sprint 4 of M16c (the report and "From OSIRIS") found outside its scope.
+
+- **Origins on the public API and the service page.** `biblio.publicationOrigin` answers on the internal list route only. The
+  public v1 publications (if they come) and a service's public page could carry the label too (additive); nobody asked yet.
+- **The held publications' titles once removed.** The report shows a held publication's DOI and title through
+  `bibliometrics.findByIdsAsSystem`; once released (removed) the page says "removed already" and no longer knows its DOI. If the
+  report should keep showing what was removed, `osiris_held_removal` needs the DOI (the import row's `doi`) copied in at hold time.
+- **A filter "From OSIRIS" on the publications list.** The label is per page (one registry call per page); filtering or sorting by
+  origin would need the registry to answer for a whole service, or a facet contributed by `osiris`.

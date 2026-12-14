@@ -1,5 +1,5 @@
 // The only file other modules may import. It offers what a contributing module needs (the names of the
-// five registries and the shape of their entries) and the trusted reads for M8, M9 and M13.
+// six registries and the shape of their entries) and the trusted reads for M8, M9 and M13.
 //
 // The reads check no permission and name no caller (ADR-0015, hence the `AsSystem` suffix): a route that
 // uses one must check its own permission first. They return the descriptive fields and the organisation
@@ -9,6 +9,7 @@ export {
   FACET_REGISTRY,
   FIELD_SCHEMA_ORG_PROPERTIES,
   FIELD_TYPE_REGISTRY,
+  IDENTIFIER_SCHEME_REGISTRY,
   ORG_ROLE_REGISTRY,
   PROFILE_CONTRIBUTOR_REGISTRY,
   WIZARD_STEP_REGISTRY,
@@ -23,6 +24,7 @@ export {
   type FieldEnv,
   type FieldSchemaOrgProperty,
   type FieldTypeEntry,
+  type IdentifierSchemeEntry,
   type OrgRoleEntry,
   type ProfileContributorEntry,
   type ProfileSubject,
@@ -30,7 +32,12 @@ export {
   type WizardStepEntry,
 } from './service/registries.ts';
 export { fieldValueFacet } from './service/facets.ts';
-export type { ImpactRow, ServiceRecord, ServiceView } from './service/services.ts';
+export type {
+  ImpactRow,
+  ServiceIdentifierView,
+  ServiceRecord,
+  ServiceView,
+} from './service/services.ts';
 // The slug rule (ADR-0035), pure: the migration tool derives and checks slugs with it before it writes (ADR-0052).
 export { MAX_SLUG_LENGTH, parseSlug, RESERVED_SLUGS } from './service/fields.ts';
 export { MAX_IMPACT_ROWS } from './service/services.ts';
@@ -47,7 +54,8 @@ export { DEMO_SERVICE_SLUGS } from './service/demo-seed.ts';
 
 // `create` and `update` check the caller's permission like a request does: the migration tool writes through them as its
 // account (ADR-0052). `get`, `setIcon` and `setPublication` too: the SRP sync of denbi.srp reads, writes the logo and
-// publishes as its account (docs/srp-sync-plan.md, sprint 3).
+// publishes as its account (docs/srp-sync-plan.md, sprint 3). `setIdentifier` needs `…service.manage` as well; the module that
+// contributes a scheme writes its identifiers as its account, in its own transaction when it moves one (ADR-0061).
 export type ServicesPublic = Pick<
   ServicesService,
   | 'create'
@@ -55,6 +63,9 @@ export type ServicesPublic = Pick<
   | 'get'
   | 'setIcon'
   | 'setPublication'
+  | 'setIdentifier'
+  | 'listIdentifiersAsSystem'
+  | 'findByIdentifierAsSystem'
   | 'findByIdsAsSystem'
   | 'findBySlugAsSystem'
   | 'listByOrganisationAsSystem'

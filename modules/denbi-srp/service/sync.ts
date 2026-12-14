@@ -13,6 +13,11 @@
 // stored through registry.services' `setIcon` (core.blob re-encodes a raster and sanitises an SVG). A failure keeps the icon,
 // is reported, and is tried again at the next run.
 //
+// The SRP id of a record goes on its service as the identifier of the scheme `denbi` (ADR-0061, plan §5 of
+// docs/osiris-publications-plan.md): set for `update` (and a created service), removed for `terminate`, kept for `hold` and
+// `report`. It is written after the record's write, whatever that did, also for a record whose data did not change, so the
+// first run after the upgrade sets it on every linked, approved service; a service that holds it already is not written.
+//
 // The sync never deletes a service: `terminate` sets a stage. It never reads or writes another module's tables.
 import { createHash } from 'node:crypto';
 import { Conflict, DomainError, type UserActor } from '@scorpion/contracts';
@@ -48,6 +53,7 @@ import {
   type SeenValues,
 } from './run-store.ts';
 import { freeSlug, slugOf } from './slug.ts';
+import { applyStep, heldIds, identifierStep, SRP_ID_SCHEME, type HeldIds } from './identifier.ts';
 import { decide, statusAction, type Outcome } from './status.ts';
 
 /** The role of a consortium on a service (registry.services' shipped field `consortia`). */
@@ -67,6 +73,8 @@ export type SyncReport =
       updated: number;
       terminated: number;
       kept: number;
+      /** The SRP ids this run set on a service (a move counts once) and removed from one. */
+      identifiers: { set: number; removed: number };
       problems: ProblemLine[];
     };
 
@@ -80,6 +88,9 @@ export interface SyncSummary extends SeenValues {
   waiting: number;
   /** Records the sync could not write. */
   failed: number;
+  /** SRP ids set on a service (a move counts once) and removed from one. */
+  identifiersSet: number;
+  identifiersRemoved: number;
 }
 
 type SyncServices = Pick<
@@ -93,6 +104,8 @@ type SyncServices = Pick<
   | 'update'
   | 'setIcon'
   | 'setPublication'
+  | 'setIdentifier'
+  | 'listIdentifiersAsSystem'
 >;
 
 export interface SyncDeps {
@@ -321,6 +334,7 @@ export function createSyncService(
         ).map((row) => [row.srpId, row]),
       );
       const existing = new Set((await readAllServices(deps.services)).map((s) => s.id));
+      const held = heldIds(await deps.services.listIdentifiersAsSystem(SRP_ID_SCHEME));
 
       const counts: Record<Result, number> = {
         created: 0,
@@ -336,6 +350,8 @@ export function createSyncService(
         unchanged: 0,
         waiting: 0,
         failed: 0,
+        identifiersSet: 0,
+        identifiersRemoved: 0,
         // What the admin page lists without a mapping (sprint 4), as the dry run stores it.
         ...seenValues(listed.records, settings, context, names),
       };
@@ -361,6 +377,8 @@ export function createSyncService(
           outcome: Outcome | undefined,
           action = actionOf(kind, outcome),
         ) => lines.push({ srpId: item.id, serviceName: item.service_name, kind, detail, action });
+        // What the record's SRP id needs: its outcome and its service, known once decided (a created service once created).
+        let target: { outcome: Outcome; serviceId: string | null } | undefined;
         const result = await (async (): Promise<Result | 'unchanged' | 'waiting'> => {
           if (linkOf?.decision === 'ignored') return 'kept';
           const serviceId = linkedServiceOf(linkOf);
@@ -373,6 +391,7 @@ export function createSyncService(
             serviceId !== null,
             linkOf?.decision === 'new' || settings.autoCreate,
           );
+          target = { outcome: decision.outcome, serviceId };
           if (decision.problem)
             line(
               decision.problem,
@@ -439,6 +458,7 @@ export function createSyncService(
             }
             const created = await attempt(() => create(write), line, decision.outcome);
             if (created === undefined) return 'failed';
+            target.serviceId = created;
             done = { result: 'created', serviceId: created };
             if (settings.newServicePublic) {
               try {
@@ -463,6 +483,11 @@ export function createSyncService(
           }
           return done.result;
         })();
+        if (target !== undefined) {
+          const written = await identifier(item.id, target, actor, held, line);
+          if (written === 'set') summary.identifiersSet += 1;
+          if (written === 'removed') summary.identifiersRemoved += 1;
+        }
         problems.push(...lines);
         if (result === 'unchanged') {
           summary.unchanged += 1;
@@ -499,10 +524,45 @@ export function createSyncService(
         updated: counts.updated,
         terminated: counts.terminated,
         kept: counts.kept + counts.failed,
+        identifiers: { set: summary.identifiersSet, removed: summary.identifiersRemoved },
         problems,
       };
     },
   };
+
+  /**
+   * Sets, moves or removes the record's SRP id on its service, in one transaction (a move is the removal from the old holder
+   * and the set on the new one); `held` follows what was written. A refusal (an id that is not a UUID, a service gone meanwhile)
+   * is reported and the run goes on.
+   */
+  async function identifier(
+    srpId: string,
+    target: { outcome: Outcome; serviceId: string | null },
+    actor: UserActor,
+    held: HeldIds,
+    line: (kind: ProblemKind, detail: string, outcome: Outcome | undefined) => void,
+  ): Promise<'set' | 'removed' | undefined> {
+    const step = identifierStep(srpId, target.outcome, target.serviceId, held);
+    if (step.kind === 'none') return undefined;
+    try {
+      await ctx.db.tx(async () => {
+        if (step.kind === 'remove') {
+          await deps.services.setIdentifier(actor, step.serviceId, SRP_ID_SCHEME, null);
+          return;
+        }
+        if (step.from !== undefined)
+          await deps.services.setIdentifier(actor, step.from, SRP_ID_SCHEME, null);
+        await deps.services.setIdentifier(actor, step.serviceId, SRP_ID_SCHEME, srpId);
+      });
+    } catch (error) {
+      if (!(error instanceof DomainError))
+        ctx.log.error({ err: error }, 'denbi.srp: the SRP id of a record could not be written');
+      line('identifier-failed', reasonOf(error), target.outcome);
+      return undefined;
+    }
+    applyStep(held, srpId, step);
+    return step.kind === 'remove' ? 'removed' : 'set';
+  }
 
   /** Runs one record's write; a failure is reported and gives `undefined`, so the run goes on. */
   async function attempt<T>(

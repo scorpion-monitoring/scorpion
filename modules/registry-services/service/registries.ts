@@ -10,6 +10,7 @@ export const FIELD_TYPE_REGISTRY = 'service.fieldType';
 export const WIZARD_STEP_REGISTRY = 'service.wizardStep';
 export const FACET_REGISTRY = 'service.facet';
 export const PROFILE_CONTRIBUTOR_REGISTRY = 'service.profileContributor';
+export const IDENTIFIER_SCHEME_REGISTRY = 'service.identifierScheme';
 
 const key = z
   .string()
@@ -341,3 +342,42 @@ export const profileContributorEntrySchema = z.strictObject({
     >(),
 });
 export type ProfileContributorEntry = z.output<typeof profileContributorEntrySchema>;
+
+// ----- service.identifierScheme ------------------------------------------------------------------
+
+/** The id of an identifier scheme: also what `svc_service_identifier.scheme` holds (a check of the table repeats it). */
+export const IDENTIFIER_SCHEME_ID = /^[a-z][a-z0-9-]{0,31}$/;
+/** The longest identifier value the table holds. */
+export const MAX_IDENTIFIER_LENGTH = 200;
+
+/**
+ * A scheme of external identifiers of a service: the id the service has in another system (ADR-0061). `pattern` checks a
+ * value whole (it must start with `^` and end with `$`); `url` is a template with `{value}` for the link on the service page
+ * (https only); `editable: false` means only trusted code of the contributing module writes it, and the service form shows
+ * it read-only. A value for a scheme nobody contributes is refused (422).
+ */
+export const identifierSchemeEntrySchema = z.strictObject({
+  id: z.string().regex(IDENTIFIER_SCHEME_ID, 'must be a lower-case scheme id').max(32),
+  /** What the service page and the form call the identifier ("SRP id"). */
+  label: labelSchema,
+  pattern: z
+    .instanceof(RegExp)
+    .refine((pattern) => pattern.source.startsWith('^') && pattern.source.endsWith('$'), {
+      message: 'must be anchored with ^ and $, so it checks the whole value',
+    })
+    .refine((pattern) => !pattern.global && !pattern.sticky, {
+      message: 'must not have the flags g or y (they make test() remember where it stopped)',
+    }),
+  url: z
+    .string()
+    .max(300)
+    .regex(/^https:\/\/[^\s{}]+\{value\}[^\s{}]*$/, 'must be an https URL with one {value}')
+    .optional(),
+  editable: z.boolean(),
+});
+export type IdentifierSchemeEntry = z.output<typeof identifierSchemeEntrySchema>;
+
+/** The link of an identifier through its scheme's template, the value encoded as one path or query part. */
+export function identifierUrl(scheme: Pick<IdentifierSchemeEntry, 'url'>, value: string) {
+  return scheme.url?.replace('{value}', encodeURIComponent(value));
+}

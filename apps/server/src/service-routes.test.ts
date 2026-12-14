@@ -277,6 +277,42 @@ describe('GET /services/{id} and /services/by-slug/{slug}', () => {
     conforms(s, old, 'GET', '/services/by-slug/{slug}');
   });
 
+  it('answers the identifiers of a profile’s schemes, which the form and the page draw from (ADR-0061)', async () => {
+    const s = await start({ srp: true });
+    const user = await s.signedIn('plain');
+    const provider = await makeOrganisation(s.kernel.pool, { type: 'provider' });
+    const row = await makeService(s.kernel.pool, { slug: slug(), provider: provider.id });
+    const bare = await s.get(`/services/${row.id}`, as(user));
+    expect((bare.body as { identifiers: unknown[] }).identifiers).toEqual([]);
+    conforms(s, bare, 'GET', '/services/{id}');
+
+    // As the SRP sync writes it (denbi.srp contributes the scheme `denbi`): through registry.services' writer, as an admin.
+    const services = s.kernel.services.get('registry.services') as {
+      setIdentifier(actor: unknown, id: string, scheme: string, value: string): Promise<unknown>;
+    };
+    const root = await admin(s);
+    const srpId = '8b0024a4-a0b0-4054-a324-5a9787eadede';
+    await services.setIdentifier(
+      { kind: 'user', userId: root.user.id, username: 'adminy', roles: [], via: 'session' },
+      row.id,
+      'denbi',
+      srpId,
+    );
+    for (const path of [`/services/${row.id}`, `/services/by-slug/${row.slug}`]) {
+      const reply = await s.get(path, as(user));
+      expect(reply.status).toBe(200);
+      expect((reply.body as { identifiers: unknown[] }).identifiers).toEqual([
+        { scheme: 'denbi', label: 'SRP id', value: srpId, editable: false },
+      ]);
+      conforms(
+        s,
+        reply,
+        'GET',
+        path.includes('by-slug') ? '/services/by-slug/{slug}' : '/services/{id}',
+      );
+    }
+  });
+
   it('answers 404 for an unknown id or slug and 422 for an id that is no UUID, as problem+json', async () => {
     const { s, user } = await world();
     const missing = await s.get('/services/0198f9c0-1234-7abc-8def-0123456789ab', as(user));

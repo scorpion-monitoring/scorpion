@@ -15,11 +15,18 @@ import {
 } from '@scorpion/contracts';
 import type { AuthzService } from '@scorpion/core-authz/public';
 import { normaliseDoi, type DoiResolver, type DoiResult } from '@scorpion/integrations';
-import { ids, type AuditActor, type Db, type ModuleContext } from '@scorpion/kernel';
+import {
+  activeTransaction,
+  ids,
+  type AuditActor,
+  type Db,
+  type ModuleContext,
+} from '@scorpion/kernel';
 import type { ServicesPublic } from '@scorpion/registry-services/public';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { doiMetadata, publication } from '../db/schema.ts';
 import type { CitationService, ServiceCitations } from './citations.ts';
+import type { OriginView } from './origins.ts';
 import type { RetrievalService, RetrievalState } from './retrieval.ts';
 import { PERMISSION_READ, PERMISSION_WRITE, RESOURCE_SERVICE } from './permissions.ts';
 
@@ -61,9 +68,15 @@ export interface Publication {
   monthKnown: boolean;
 }
 
+/** A publication of the list, with where it came from when another module put it there (`biblio.publicationOrigin`). */
+export interface ListedPublication extends Publication {
+  /** In the order of the registry, at most one per contributing module; empty for most publications. */
+  origins: OriginView[];
+}
+
 export interface PublicationPage {
   totalCount: number;
-  items: Publication[];
+  items: ListedPublication[];
   /** The citations of the whole service (every page), and over how many publications they are taken. */
   citations: ServiceCitations;
   /** How many publications of the service (all pages) have no date precise to the month: the provider is asked for them. */
@@ -106,6 +119,22 @@ export interface PublicationsService {
     publicationId: string,
     issued: unknown,
   ): Promise<Publication>;
+  /**
+   * The ids of the service's publications of these DOIs, by normalised DOI; a DOI the service does not list is absent, and one
+   * that is not a DOI is ignored. **A trusted read**: it checks no permission and no route calls it. For trusted code that adds
+   * publications and must find the one a 409 points to (the OSIRIS import, docs/osiris-publications-plan.md §5 step 4) without
+   * reading the message of the error. Reads through the caller's transaction when there is one.
+   */
+  findByDoisAsSystem(serviceId: string, dois: readonly string[]): Promise<Map<string, string>>;
+  /**
+   * The DOI and the looked-up title (`null` until a lookup found one) of these publications of the service, by id; an id that
+   * is not a publication of **this** service is absent, as is one that is no UUID. **A trusted read**: no permission, no caller.
+   * For a module that keeps publication ids and shows them to an admin (the held removals of the OSIRIS import's report).
+   */
+  findByIdsAsSystem(
+    serviceId: string,
+    publicationIds: readonly string[],
+  ): Promise<Map<string, { doi: string; title: string | null }>>;
 }
 
 export interface PublicationsDeps {
@@ -118,6 +147,11 @@ export interface PublicationsDeps {
   citations: Pick<CitationService, 'latest' | 'serviceTotal'>;
   /** The opt-in the list shows. */
   retrieval: Pick<RetrievalService, 'get'>;
+  /** Where the publications of a page came from (the registry `biblio.publicationOrigin`). Default: nowhere. */
+  origins?: (
+    serviceId: string,
+    publicationIds: readonly string[],
+  ) => Promise<Map<string, OriginView[]>>;
   /** "Now", for the current month a given date may not pass. Default: the system clock. */
   clock?: () => Date;
 }
@@ -431,11 +465,17 @@ export function createPublicationsService(
         .limit(page.pageSize)
         .offset(page.page * page.pageSize);
       const { counts } = await deps.citations.latest(rows.map((r) => r.publication.doi));
+      const origins =
+        (await deps.origins?.(
+          service,
+          rows.map((r) => r.publication.id),
+        )) ?? new Map<string, OriginView[]>();
       return {
         totalCount: total?.n ?? 0,
-        items: rows.map((r) =>
-          publicationOf(r.publication, r.metadata, counts.get(r.publication.doi)),
-        ),
+        items: rows.map((r) => ({
+          ...publicationOf(r.publication, r.metadata, counts.get(r.publication.doi)),
+          origins: origins.get(r.publication.id) ?? [],
+        })),
         undated: await countUndated(service),
         citations: await deps.citations.serviceTotal(service),
         canEdit: await deps.authz.can(actor, PERMISSION_WRITE, {
@@ -510,6 +550,57 @@ export function createPublicationsService(
       const [meta] = await db.select().from(doiMetadata).where(eq(doiMetadata.doi, row.doi));
       const known = (await deps.citations.latest([row.doi])).counts.get(row.doi);
       return publicationOf(row, meta ?? null, known);
+    },
+
+    async findByDoisAsSystem(serviceId, dois) {
+      const found = new Map<string, string>();
+      if (!uuidPattern.test(serviceId)) return found;
+      const wanted = [
+        ...new Set(
+          dois.flatMap((raw) => {
+            const checked = normaliseDoi(raw);
+            return checked.ok ? [checked.doi] : [];
+          }),
+        ),
+      ];
+      const reader = activeTransaction() ?? db;
+      for (let i = 0; i < wanted.length; i += 500) {
+        const rows = await reader
+          .select({ id: publication.id, doi: publication.doi })
+          .from(publication)
+          .where(
+            and(
+              eq(publication.serviceId, serviceId.toLowerCase()),
+              inArray(publication.doi, wanted.slice(i, i + 500)),
+            ),
+          );
+        for (const row of rows) found.set(row.doi, row.id);
+      }
+      return found;
+    },
+
+    async findByIdsAsSystem(serviceId, publicationIds) {
+      const found = new Map<string, { doi: string; title: string | null }>();
+      if (!uuidPattern.test(serviceId)) return found;
+      const wanted = [
+        ...new Set(
+          publicationIds.filter((id) => uuidPattern.test(id)).map((id) => id.toLowerCase()),
+        ),
+      ];
+      for (let i = 0; i < wanted.length; i += 500) {
+        const rows = await db
+          .select({ id: publication.id, doi: publication.doi, title: doiMetadata.title })
+          .from(publication)
+          .leftJoin(doiMetadata, eq(doiMetadata.doi, publication.doi))
+          .where(
+            and(
+              eq(publication.serviceId, serviceId.toLowerCase()),
+              inArray(publication.id, wanted.slice(i, i + 500)),
+            ),
+          );
+        for (const row of rows) found.set(row.id, { doi: row.doi, title: row.title ?? null });
+      }
+      return found;
     },
   };
 }

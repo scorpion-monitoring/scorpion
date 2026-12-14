@@ -11,6 +11,7 @@ import {
   index,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   boolean,
@@ -166,3 +167,27 @@ export const licenseCache = pgTable('svc_license_cache', {
   releaseVersion: text('release_version'),
   fetchedAt: timestamptz('fetched_at').notNull(),
 });
+
+/**
+ * The identifiers a service has in other systems (ADR-0061): one value per scheme per service, and one service per value of a
+ * scheme. `scheme` is an id of the registry `service.identifierScheme`, checked in the service; `set_by` is a user id, kept as
+ * written (no foreign key, as for the other user columns).
+ */
+export const serviceIdentifier = pgTable(
+  'svc_service_identifier',
+  {
+    serviceId: uuid('service_id')
+      .notNull()
+      .references(() => service.id, { onDelete: 'cascade' }),
+    scheme: text().notNull(),
+    value: text().notNull(),
+    setAt: timestamptz('set_at').notNull().defaultNow(),
+    setBy: uuid('set_by'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.serviceId, table.scheme] }),
+    uniqueIndex('svc_service_identifier_value_idx').on(table.scheme, table.value),
+    check('svc_service_identifier_scheme_check', sql`${table.scheme} ~ '^[a-z][a-z0-9-]{0,31}$'`),
+    check('svc_service_identifier_value_check', sql`char_length(${table.value}) between 1 and 200`),
+  ],
+);

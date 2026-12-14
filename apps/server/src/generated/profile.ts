@@ -35,10 +35,12 @@ import module15 from '@scorpion/matomo/module';
 import package15 from '@scorpion/matomo/package.json' with { type: 'json' };
 import module16 from '@scorpion/denbi-srp/module';
 import package16 from '@scorpion/denbi-srp/package.json' with { type: 'json' };
+import module17 from '@scorpion/osiris/module';
+import package17 from '@scorpion/osiris/package.json' with { type: 'json' };
 
 export const profileName = "full";
 
-export const moduleIds = ["core.authz","core.settings","core.blob","core.notifications","core.identity","core.audit","core.ui-shell","registry.organisations","registry.services","kpi.framework","kpi.ingestion","kpi.analytics","kpi.impact","bibliometrics","public-api","matomo","denbi.srp"] as const;
+export const moduleIds = ["core.authz","core.settings","core.blob","core.notifications","core.identity","core.audit","core.ui-shell","registry.organisations","registry.services","kpi.framework","kpi.ingestion","kpi.analytics","kpi.impact","bibliometrics","public-api","matomo","denbi.srp","osiris"] as const;
 
 export const sources: ModuleSource[] = [
   { manifest: module0, packageJson: package0 },
@@ -58,4 +60,5 @@ export const sources: ModuleSource[] = [
   { manifest: module14, packageJson: package14 },
   { manifest: module15, packageJson: package15 },
   { manifest: module16, packageJson: package16 },
+  { manifest: module17, packageJson: package17 },
 ];

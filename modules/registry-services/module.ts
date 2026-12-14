@@ -44,6 +44,8 @@ import {
   fieldTypeEntrySchema,
   FACET_REGISTRY,
   FIELD_TYPE_REGISTRY,
+  IDENTIFIER_SCHEME_REGISTRY,
+  identifierSchemeEntrySchema,
   ORG_ROLE_REGISTRY,
   orgRoleEntrySchema,
   PROFILE_CONTRIBUTOR_REGISTRY,
@@ -53,6 +55,7 @@ import {
   wizardStepEntrySchema,
   type FacetEntry,
   type FieldTypeEntry,
+  type IdentifierSchemeEntry,
   type OrgRoleEntry,
   type ProfileContributorEntry,
   type WizardStepEntry,
@@ -231,13 +234,14 @@ export function createServicesModule(options: ServicesModuleOptions = {}) {
       },
     },
 
-    // The five registries other modules contribute to (M9 adds the category through them).
+    // The six registries other modules contribute to (M9 adds the category through them; denbi.srp the scheme of the SRP id).
     registries: {
       [ORG_ROLE_REGISTRY]: orgRoleEntrySchema,
       [FIELD_TYPE_REGISTRY]: fieldTypeEntrySchema,
       [WIZARD_STEP_REGISTRY]: wizardStepEntrySchema,
       [FACET_REGISTRY]: facetEntrySchema,
       [PROFILE_CONTRIBUTOR_REGISTRY]: profileContributorEntrySchema,
+      [IDENTIFIER_SCHEME_REGISTRY]: identifierSchemeEntrySchema,
     },
 
     // The pages (Svelte) are loaded by the web app only; the manifest just names the entry.
@@ -336,6 +340,11 @@ export function createServicesModule(options: ServicesModuleOptions = {}) {
         ctx.registry(PROFILE_CONTRIBUTOR_REGISTRY) as readonly ProfileContributorEntry[],
       );
 
+      const schemes = uniqueById(
+        IDENTIFIER_SCHEME_REGISTRY,
+        ctx.registry(IDENTIFIER_SCHEME_REGISTRY) as readonly IdentifierSchemeEntry[],
+      );
+
       const config = options.config ?? { fields: FIELDS, steps: STEPS };
       const resolved = validateServicesConfig({
         fields: config.fields,
@@ -370,6 +379,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}) {
         roles,
         contributors: profileContributors,
         facets,
+        schemes,
         memberPolicy: policy,
         devConsole: options.devConsole ?? devConsoleAllowed(process.env.NODE_ENV),
         publicationMail: createPublicationMail(ctx, {

@@ -107,6 +107,24 @@ const serviceSchema = summarySchema.extend({
     .describe(
       'Present when the slug asked for is an old one; the record is under its current slug.',
     ),
+  identifiers: z
+    .array(
+      z.object({
+        scheme: z.string().describe('A key of the registry `service.identifierScheme`.'),
+        label: z.string().describe('What the scheme calls the identifier.'),
+        value: z.string(),
+        url: z
+          .string()
+          .optional()
+          .describe("The identifier's page in the other system. Absent when the scheme has none."),
+        editable: z
+          .boolean()
+          .describe('`false`: only the module that contributes the scheme sets it.'),
+      }),
+    )
+    .describe(
+      'The identifiers of the service in other systems (ADR-0061), by scheme. Only schemes a module of this instance contributes.',
+    ),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   createdBy: z.string().nullable().optional().describe('Administrators only.'),
@@ -798,6 +816,13 @@ const serviceOut = (s: ServiceView) => ({
   values: s.values,
   ...(s.contactEmail !== undefined && { contactEmail: s.contactEmail, contactType: s.contactType }),
   ...(s.redirectedFrom !== undefined && { redirectedFrom: s.redirectedFrom }),
+  identifiers: s.identifiers.map(({ scheme, label, value, url, editable }) => ({
+    scheme,
+    label,
+    value,
+    ...(url !== undefined && { url }),
+    editable,
+  })),
   createdAt: s.createdAt.toISOString(),
   updatedAt: s.updatedAt.toISOString(),
   ...(s.createdBy !== undefined && { createdBy: s.createdBy, updatedBy: s.updatedBy }),

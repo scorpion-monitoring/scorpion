@@ -1,6 +1,7 @@
 <script lang="ts">
   // One service: the icon, name, short name, stage and licence in words, description, links, who operates it and
-  // what it is part of (each links to its organisation page), the contact point when the API returned it, a
+  // what it is part of (each links to its organisation page), the contact point when the API returned it, its identifiers
+  // in other systems (each under its scheme's label, linked when the scheme gives a link, ADR-0061), a
   // "Public" or "Private" badge in words, and the buttons the API says the caller may use (`allowedActions`).
   // The page shows what the API returns and decides nothing: no button comes from a role. The Schema.org block
   // in the head is rendered on the server from the profile route by the one audited component (ui-kit's
@@ -271,6 +272,16 @@
           {#if service.contactType}<span class="opacity-70"> ({service.contactType})</span>{/if}
         </dd>
       {/if}
+      {#each service.identifiers as identifier (identifier.scheme)}
+        <dt class="font-medium">{identifier.label}</dt>
+        <dd data-testid={`service-identifier-${identifier.scheme}`}>
+          {#if identifier.url}
+            <a class="link" href={identifier.url} rel="noopener noreferrer">{identifier.value}</a>
+          {:else}
+            <span class="font-mono">{identifier.value}</span>
+          {/if}
+        </dd>
+      {/each}
     </dl>
     {#each sections as [name, Section] (name)}
       <Section service={{ id: service.id, slug: service.slug, name: service.name }} />

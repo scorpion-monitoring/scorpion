@@ -16,7 +16,15 @@
     getShell,
     type ServiceSectionProps,
   } from '@scorpion/ui-kit';
-  import { authorLine, dayText, doiHref, historySpec, issuedText, waitMinutes } from './format.ts';
+  import {
+    authorLine,
+    dayText,
+    doiHref,
+    historySpec,
+    issuedText,
+    textIn,
+    waitMinutes,
+  } from './format.ts';
 
   let { service }: ServiceSectionProps = $props();
   const { t, api, locale, toaster } = getShell();
@@ -390,6 +398,21 @@
                 {:else if !row.monthKnown && loaded.canEdit}
                   <span class="text-sm font-medium">{t('biblio.date.missing')}</span>
                 {/if}
+                <!-- Where another module put it from (biblio.publicationOrigin): the label for everyone, the hint for those
+                     who may change the publication. -->
+                {#each row.origins as origin (origin.source)}
+                  <span
+                    class="flex flex-wrap items-baseline gap-2 text-sm"
+                    data-testid="publication-origin"
+                  >
+                    <span class="badge badge-outline badge-sm">
+                      {textIn(origin.label, locale())}
+                    </span>
+                    {#if loaded.canEdit}<span class="opacity-80">
+                        {textIn(origin.hint, locale())}
+                      </span>{/if}
+                  </span>
+                {/each}
               </div>
               <div
                 class="flex shrink-0 flex-col gap-1 text-sm whitespace-nowrap sm:items-end"

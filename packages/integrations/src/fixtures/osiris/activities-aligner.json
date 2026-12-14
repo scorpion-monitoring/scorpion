@@ -1,0 +1,71 @@
+{
+  "status": 200,
+  "count": 5,
+  "data": [
+    {
+      "_id": { "$oid": "6650000000000000000000a1" },
+      "html": "<a href=\"**PORTAL**/activity/6650000000000000000000a1\">Invented publication one</a>",
+      "print": "Invented publication one (2026).",
+      "search": "invented publication one",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2026,
+      "month": 3,
+      "day": 1,
+      "icon": "<i class=\"ph ph-file\"></i>",
+      "affiliated": true
+    },
+    {
+      "_id": { "$oid": "6650000000000000000000a2" },
+      "html": "<a href=\"**PORTAL**/activity/6650000000000000000000a2\">Invented report without a DOI</a>",
+      "print": "Invented report without a DOI (2025).",
+      "search": "invented report without a doi",
+      "type": "publication",
+      "subtype": "misc",
+      "year": 2025,
+      "month": 11,
+      "day": null,
+      "icon": "<i class=\"ph ph-file\"></i>",
+      "affiliated": false
+    },
+    {
+      "_id": { "$oid": "6650000000000000000000a3" },
+      "html": "<a href=\"**PORTAL**/activity/6650000000000000000000a3\">Invented lecture</a>",
+      "print": "Invented lecture (2025).",
+      "search": "invented lecture",
+      "type": "lecture",
+      "subtype": "lecture",
+      "year": 2025,
+      "month": 6,
+      "day": 12,
+      "icon": "<i class=\"ph ph-chalkboard\"></i>",
+      "affiliated": true
+    },
+    {
+      "id": "6650000000000000000000a4",
+      "_id": { "$oid": "6650000000000000000000ff" },
+      "html": "<a href=\"**PORTAL**/activity/6650000000000000000000a4\">Invented publication with both ids</a>",
+      "print": "Invented publication with both ids (2024).",
+      "search": "invented publication with both ids",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2024,
+      "month": 2,
+      "day": 3,
+      "icon": "<i class=\"ph ph-file\"></i>",
+      "affiliated": true
+    },
+    {
+      "html": "<a href=\"**PORTAL**/activity/unknown\">Invented row without an id</a>",
+      "print": "Invented row without an id (2024).",
+      "search": "invented row without an id",
+      "type": "publication",
+      "subtype": "article",
+      "year": 2024,
+      "month": 1,
+      "day": 1,
+      "icon": "<i class=\"ph ph-file\"></i>",
+      "affiliated": true
+    }
+  ]
+}
