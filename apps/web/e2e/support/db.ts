@@ -153,3 +153,49 @@ export function runSrpSync(
     throw new Error(`run-srp-sync failed:\n${result.stdout}\n${result.stderr}`);
   return JSON.parse(result.stdout.trim().split('\n').at(-1)!) as Record<string, unknown>;
 }
+
+/**
+ * Stores a dummy OSIRIS Portfolio key on the stack, as an operator does with `scorpion set-secret osiris.api-key`. The stack's
+ * OSIRIS address never resolves (`https://osiris.invalid`, see stack.ts), so the key opens nothing real.
+ */
+export function storeOsirisKey(basePath: string): void {
+  const stack = stackFor(basePath);
+  const result = spawnSync('node', ['apps/server/src/cli.ts', 'set-secret', 'osiris.api-key'], {
+    cwd: resolve(import.meta.dirname, '../../../..'),
+    env: cliEnv(stack),
+    input: 'e2e-dummy-osiris-key-not-real\n',
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  if (result.status !== 0)
+    throw new Error(`set-secret failed:\n${result.stdout}\n${result.stderr}`);
+}
+
+/**
+ * Runs the OSIRIS import once as a second node of the stack, over the fixture snapshot made the journey's own by `tag`, for the
+ * service `serviceId` (which gets the tagged infrastructure id). `list` is `full` (the fixture's activities) or `empty` (OSIRIS
+ * lists nothing for it). Returns its report: the run id, counts and the problem kinds.
+ */
+export function runOsirisImport(
+  basePath: string,
+  tag: string,
+  serviceId: string,
+  list: 'full' | 'empty',
+): Record<string, unknown> {
+  const stack = stackFor(basePath);
+  const result = spawnSync('node', ['apps/server/src/testing/run-osiris-import.ts'], {
+    cwd: resolve(import.meta.dirname, '../../../..'),
+    env: {
+      ...cliEnv(stack),
+      OSIRIS_E2E_TAG: tag,
+      OSIRIS_E2E_SERVICE: serviceId,
+      OSIRIS_E2E_LIST: list,
+    },
+    encoding: 'utf8',
+    // A hung second node fails the journey, not the whole run.
+    timeout: 120_000,
+  });
+  if (result.status !== 0)
+    throw new Error(`run-osiris-import failed:\n${result.stdout}\n${result.stderr}`);
+  return JSON.parse(result.stdout.trim().split('\n').at(-1)!) as Record<string, unknown>;
+}

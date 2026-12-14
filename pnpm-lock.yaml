@@ -233,6 +233,9 @@ importers:
       '@scorpion/matomo':
         specifier: workspace:*
         version: link:../../modules/matomo
+      '@scorpion/osiris':
+        specifier: workspace:*
+        version: link:../../modules/osiris
       '@scorpion/registry-organisations':
         specifier: workspace:*
         version: link:../../modules/registry-organisations
@@ -980,6 +983,9 @@ importers:
       '@scorpion/core-notifications':
         specifier: workspace:*
         version: link:../core-notifications
+      '@scorpion/core-ui-shell':
+        specifier: workspace:*
+        version: link:../core-ui-shell
       '@scorpion/kpi-framework':
         specifier: workspace:*
         version: link:../kpi-framework
@@ -992,6 +998,9 @@ importers:
       '@scorpion/testing':
         specifier: workspace:*
         version: link:../../packages/testing
+      '@scorpion/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
 
   modules/public-api:
     dependencies:

@@ -198,6 +198,11 @@ the same file answers 401 and 403 on every non-public route.
 | `POST /api/v1/measurements`                                                    | kpi.ingestion          | `kpi.ingestion.v1.write`                     | default    | yes            |
 | `POST /kpi/ingestion/preview`                                                  | kpi.ingestion          | `kpi.ingestion.measurement.ingest`           | default    | yes            |
 | `POST /kpi/ingestion/runs`                                                     | kpi.ingestion          | `kpi.ingestion.measurement.ingest`           | default    | yes            |
+| `GET /osiris/runs`                                                             | osiris                 | `osiris.admin`                               | default    | no             |
+| `GET /osiris/runs/{runId}/held`                                                | osiris                 | `osiris.admin`                               | default    | no             |
+| `GET /osiris/runs/{runId}/problems`                                            | osiris                 | `osiris.admin`                               | default    | no             |
+| `POST /osiris/runs/{runId}/held/{serviceId}/dismiss`                           | osiris                 | `osiris.admin`                               | default    | yes            |
+| `POST /osiris/runs/{runId}/held/{serviceId}/release`                           | osiris                 | `osiris.admin`                               | default    | yes            |
 | `GET /api/v1/openapi.json`                                                     | public-api             | **public**                                   | default    | no             |
 | `DELETE /organisations/{id}`                                                   | registry.organisations | `registry.organisations.organisation.manage` | default    | yes            |
 | `DELETE /organisations/{id}/logo`                                              | registry.organisations | `registry.organisations.organisation.read`   | default    | yes            |

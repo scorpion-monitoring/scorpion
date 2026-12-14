@@ -6,16 +6,17 @@ in the scheme the setting `identifierScheme` names (`denbi` by default, the SRP 
 `denbi` and `full`; `nfdi` leaves it out. Plan: [docs/osiris-publications-plan.md](../../docs/osiris-publications-plan.md);
 the identifiers: [ADR-0061](../../docs/adr/0061-service-identifiers.md).
 
-**State (sprint 3):** the settings, the activity cache, the account `osiris-sync`, the dry run, and the **weekly import** with its
-guards and the held removals. The run report pages, the routes of the held removals and "From OSIRIS" on the publications list
-come with sprint 4; until then a held removal is decided by trusted code only (no page, no command).
+**State (sprint 4, M16c done):** the settings, the activity cache, the account `osiris-sync`, the dry run, the **weekly import**
+with its guards and the held removals, the **run report** with the decisions on held removals (pages and routes, Admin only), and
+**"From OSIRIS"** on a service's publications list. Decisions: [ADR-0062](../../docs/adr/0062-osiris-import.md).
 
-The permission, the settings, the event, the job and the commands are declared in the manifest ([module.ts](module.ts)); this
-file says what the manifest cannot. No route yet.
+The permission, the settings, the event, the job, the commands, the routes and the pages are declared in the manifest
+([module.ts](module.ts)); this file says what the manifest cannot.
 
-**Depends on** bibliometrics (the publications: `add`, `remove` and the trusted `findByDoisAsSystem` of its public service),
-core.authz (the account's role, `osiris.admin`), core.identity (the account), core.settings (the settings and the secret) and
-registry.services (`listIdentifiersAsSystem`: which services have an identifier of the scheme). It never imports `denbi.srp`
+**Depends on** bibliometrics (the publications: `add`, `remove` and the trusted `findByDoisAsSystem` and `findByIdsAsSystem` of its
+public service, and its registry `biblio.publicationOrigin`), core.authz (the account's role, `osiris.admin`), core.identity (the
+account), core.settings (the settings and the secret) and registry.services (`listIdentifiersAsSystem`: which services have an
+identifier of the scheme; `findByIdsAsSystem`: the names on the report). `core.ui-shell` is an optional peer (the pages). It never imports `denbi.srp`
 and never reads another module's tables. The adapter is `packages/integrations/src/osiris.ts`; `normaliseDoi` comes from the
 same package. No new runtime dependency.
 
@@ -97,8 +98,8 @@ its doi.org lookup, and a service may have hundreds.
 
 ## The held removals
 
-A held removal waits for an admin with `osiris.admin` (Admin only), per run and service, through the module's service
-(`held.releaseHeld` and `held.dismissHeld`; the pages and routes come with sprint 4):
+A held removal waits for an admin with `osiris.admin` (Admin only), per run and service, on the run's report page ("Remove",
+after a confirmation, and "Keep") or through its routes:
 
 - **release** removes the publications through bibliometrics **as that admin**, so the audit names a person;
 - **dismiss** keeps them, and their import rows are no longer owned: the import never removes them.
@@ -107,6 +108,44 @@ A held removal that is no longer what it was (a later run saw the activity again
 another publication) is left alone and counted as `stale`; one a person removed meanwhile is counted as `gone`. Each decision
 is one transaction with its audit entry, `osiris.held.released` or `osiris.held.dismissed` (subject the run, payload the
 service and the counts); a second decision of the same run and service is a 409.
+
+**Only the newest undecided set of a service waits.** An import that reads a service completely and decides its removals afresh
+(does them, holds them again as a new set, or finds none due) deletes that service's undecided held removals of earlier runs:
+they are moot, and deciding one later would only find them `stale`. A run that a bad id or a failed add stopped decided
+nothing, so the older set stays. Decided sets stay until their run passes `runRetentionDays`. Deciding a replaced set answers 404.
+
+## The run report
+
+`/admin/osiris/runs` (navigation "OSIRIS imports", Admin only) lists the runs, newest first, with their counts and the held
+removals that wait; a run opens `/admin/osiris/runs/:id`: its counts, its held removals per service (with the publications'
+DOIs and titles, read through bibliometrics; "removed already" once one is gone) and its problems grouped by kind. Every route
+needs `osiris.admin`, checked by the route and again by the service; every answer is `no-store`; lists use the envelope with
+0-based pages.
+
+| Route                                                | Answers                                                                                                                                  |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /osiris/runs`                                   | The runs with their counts and `heldOpen`, newest first, then by id                                                                      |
+| `GET /osiris/runs/{runId}/problems`                  | The run (`run`), every kind with its lines (`kinds`), and one page of problem lines by kind, service id, activity id, id; `kind` filters |
+| `GET /osiris/runs/{runId}/held`                      | One item per service whose removals the run held, by service name then id, with its publications and the decision                        |
+| `POST /osiris/runs/{runId}/held/{serviceId}/release` | `{ removed, kept, gone, stale }`; 404 when the run held nothing of the service (or a later run replaced it), 409 when decided            |
+| `POST /osiris/runs/{runId}/held/{serviceId}/dismiss` | The same                                                                                                                                 |
+
+An id that is no UUID is a 422, an unknown run a 404. The two decisions are audited by the pipeline too (`audit: true`), so a
+refused call is recorded.
+
+## From OSIRIS on the publications list
+
+osiris contributes the entry `osiris` to bibliometrics' registry `biblio.publicationOrigin`. bibliometrics asks it with a
+service's id and the ids of one page of publications; it answers from `osiris_import` only:
+
+- a publication the import added (owned) is **"From OSIRIS"**, with the hint "Change this publication in OSIRIS; it comes back at
+  the next import otherwise" (plan decision D4);
+- a publication a person added that OSIRIS lists too (a row made from a 409, not owned) is **"Also in OSIRIS"**, with the hint
+  that, removed here, it comes back at the next import while OSIRIS lists it (the import then owns it). "Change it in OSIRIS"
+  would be wrong for it: the import never removes it;
+- a publication whose held removal an admin kept gets no label (OSIRIS no longer lists its activity).
+
+The list shows the label to everyone and the hint to those who may change the publication.
 
 ## The problems
 

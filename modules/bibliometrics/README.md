@@ -9,8 +9,9 @@ Bibliographic KPIs, new citations and publications per month ([below](#the-bibli
 
 Dependencies: `core.authz`, `core.settings`, `registry.services`, `kpi.framework` (the indicator of the KPI) and
 `kpi.ingestion` (its trusted write); `core.ui-shell` is an optional peer (the `ui` entry runs in its web app). `osiris` depends
-on it: its import adds and removes publications through `publications.add` and `remove` as its account, and reads
-`findByDoisAsSystem` ([below](#for-trusted-code)).
+on it: its import adds and removes publications through `publications.add` and `remove` as its account, reads
+`findByDoisAsSystem` and `findByIdsAsSystem` ([below](#for-trusted-code)), and contributes "From OSIRIS" to
+`biblio.publicationOrigin` ([below](#where-a-publication-came-from)).
 
 The manifest (`module.ts`) is the reference for the permissions, the settings and their meaning
 (`pnpm scorpion docs:export`). This file says what the manifest cannot.
@@ -69,6 +70,9 @@ All under `/api/internal/bibliometrics/services/{serviceId}`, answered with `Cac
 | `GET /publications/{publicationId}/history`        | The citation counts over time: one point per source and month (the latest of the month), the last 120, oldest first; 404 for another service's                                                              |
 | `POST /citations/refresh` ("check now")            | 202 with `runIds` (one per citation source that is on); 409 while lookups are off or the service is not opted in; 429 with `Retry-After` within ten minutes (rate limit `strict`)                           |
 | `PUT /retrieval` `{ optedIn }`                     | 200 with `{ optedIn, changedAt }`; the provider's opt-in ([above](#the-providers-opt-in-to-citation-retrieval)); 403 for anyone but Admin and a manager of the provider; 404 for an unknown service         |
+
+Each publication of the list carries `origins`: where another module put it from ([below](#where-a-publication-came-from)),
+empty for one a person added.
 
 The list is ordered by the date the work was issued (the one a provider gave, else the agency's), newest first, with unknown dates last, then by id. Dates are as
 precise as the registration agency knows them: `2020`, `2020-09` or `2020-09-16`.
@@ -150,6 +154,20 @@ Another module contributes an entry to the registry `biblio.citationSource`:
 `{ id, label, enabled(settings), fetchCounts(dois, { signal }) }`. `fetchCounts` gets at most 100 normalised DOIs and
 answers `{ counts, notFound, failed: [{ dois, reason }] }`; it never writes. Every entry that is on is asked, and its
 snapshots are stored under its `id`. The list and the total show the first entry of the registry that is on (OpenAlex).
+
+### Where a publication came from
+
+Another module that adds publications to a service contributes an entry to the registry `biblio.publicationOrigin`:
+`{ id, origins(serviceId, publicationIds) }`. The list asks every entry, once per page, with the service's id and the ids of
+the page's publications, nothing else (no caller, no DOI): a trusted read of the entry's own tables. It answers
+`{ publicationId, label: { en, de? }, hint: { en, de? } }[]` for the publications it put there; the section shows the label
+as a badge to everyone and the hint to those who may change the publication (in German when the entry has a German text and
+the page is German). This module stores nothing of the answers and never branches on an entry's id.
+
+What an entry answers is checked: a publication that was not asked about, a second answer of one entry for one publication and
+an answer of a wrong shape are dropped; an entry that throws is logged and answers nothing. The list never fails because of an
+entry. Two entries may answer for one publication: both labels show, in the order of the registry. Two entries with one `id`
+stop the start. The only entry today is `osiris`' ("From OSIRIS", ADR-0062).
 
 ### The event
 
@@ -242,6 +260,10 @@ It exists so that trusted code which adds publications can find the publication 
 message, also when two adds raced and the 409 carries no id. Inside a caller's `ctx.db.tx()` it reads through that transaction.
 `add` and `remove` join a caller's transaction too (their own `tx()` becomes a savepoint of it), but `add` looks the DOI up at
 doi.org before it returns: a caller that wraps it holds its transaction open for that lookup.
+
+`publications.findByIdsAsSystem(serviceId, publicationIds)` answers the DOI and the looked-up title (`null` until a lookup found
+one) of the service's publications of these ids, by id; an id that is not one of **this** service's publications is absent. It
+checks no permission; the OSIRIS run report uses it to show the publications a run held, behind its own permission.
 
 ## Audit
 

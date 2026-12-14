@@ -37,6 +37,13 @@ import {
   type PublicationsService,
 } from './service/publications.ts';
 import {
+  indexOrigins,
+  originsOf,
+  PUBLICATION_ORIGIN_REGISTRY,
+  publicationOriginEntrySchema,
+  type PublicationOriginEntry,
+} from './service/origins.ts';
+import {
   CITATION_SOURCE_REGISTRY,
   citationSourceEntrySchema,
   indexSources,
@@ -152,7 +159,12 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
     migrations: new URL('./migrations', import.meta.url),
 
     // Where citation counts come from; another module adds a source by contributing an entry. Nothing here branches on an id.
-    registries: { [CITATION_SOURCE_REGISTRY]: citationSourceEntrySchema },
+    // Where a publication came from when another module put it there (osiris: "From OSIRIS"); the list shows each answer as a
+    // label with a hint. Asked with the service's id and the ids of one page only; this module learns nothing about the source.
+    registries: {
+      [CITATION_SOURCE_REGISTRY]: citationSourceEntrySchema,
+      [PUBLICATION_ORIGIN_REGISTRY]: publicationOriginEntrySchema,
+    },
 
     events: {
       // One per run of a source: ids and counts only. Nothing listens yet.
@@ -247,12 +259,18 @@ export function createBibliometricsModule(options: BibliometricsOptions = {}) {
         kpi: kpiParts,
         ...(options.clock ? { clock: options.clock } : {}),
       });
+      // Two origins with one id stop the start.
+      const originEntries = indexOrigins(
+        ctx.registry(PUBLICATION_ORIGIN_REGISTRY) as PublicationOriginEntry[],
+      );
       const publications = createPublicationsService(ctx, {
         ...common,
         resolver,
         lookupsEnabled: async () => (await ctx.settings.get()).enabled,
         citations,
         retrieval,
+        origins: (serviceId, publicationIds) =>
+          originsOf(originEntries, serviceId, publicationIds, ctx.log),
         ...(options.clock ? { clock: options.clock } : {}),
       });
       demoParts = {

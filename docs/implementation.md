@@ -56,6 +56,7 @@ Terms used below come from the architecture: **kernel**, **manifest** (`defineMo
 | M15 | `onboarding` | 4 Parity | M | M14 | 8 |
 | M16 | `bibliometrics` ([m16-sprint-plan.md](m16-sprint-plan.md)), **done** (`0.19.0`) | 4 Parity | M | G3 | none |
 | M16b | `denbi.srp`: sync of de.NBI services from the SRP ([srp-sync-plan.md](srp-sync-plan.md), ADR-0060), **done** (`0.21.0`) | 4 Parity | M | M16 | none |
+| M16c | `osiris`: publications of services from OSIRIS ([osiris-publications-plan.md](osiris-publications-plan.md), ADR-0061, ADR-0062), **done** (`0.22.0`) | 4 Parity | M | M16b | none |
 | M17 | `network-graph` + `announcements` | 4 Parity | M | G3 | none |
 | M18 | `backup` + hardening + release | 4 Parity | M | M14–M17 | none |
 | **G4** | **Gate 4: `full` profile live, old app retired** | | | all | |
@@ -397,6 +398,14 @@ The legacy application in use is `ipk-bit/scorpion` (FastAPI, Neo4j 3.5, InfluxD
 - The mappings page (organisation and KPI-set pickers over core.settings with a `settings.check`), EDAM topics in the Schema.org profile, and a notice to the provider when a run changed the KPI set or extras.
 
 **Done (2026-12-10, `0.21.0`, decision D1).** Sprint by sprint in the plan's §6 to §9 with their "As built" notes.
+
+### M16c: `osiris`, publications of services from OSIRIS (M, four sprints, [osiris-publications-plan.md](osiris-publications-plan.md), ADR-0061, ADR-0062)
+
+- External identifiers of a service in `registry.services` (registry `service.identifierScheme`); `denbi.srp` writes the scheme `denbi` (ADR-0061).
+- A module of the `denbi` and `full` profiles that imports the publications OSIRIS lists for each service: OSIRIS adapter in `packages/integrations` (with the id fallback), a dry run, the weekly import as the `osiris-sync` account with its guards (complete read, `bad-id`, the hold limit) and held removals; `bibliometrics` joins the `denbi` profile (ADR-0058 amended).
+- The run report with the decisions on held removals (Admin only), and "From OSIRIS" on a service's publications list through `bibliometrics`' registry `biblio.publicationOrigin`.
+
+**Done (2026-12-10, `0.22.0`, decision D1).** Sprint by sprint in the plan's §7 to §10 with their "As built" notes. The first run on the de.NBI instance is still owed (plan §3).
 
 ### M17: `network-graph` + `announcements` (M)
 

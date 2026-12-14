@@ -5,22 +5,58 @@
     "outDir": "dist",
     "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },
-  "include": ["*.ts", "package.json", "db", "service", "test"],
+  "include": ["*.ts", "package.json", "db", "service", "test", "ui"],
   "references": [
-    { "path": "../../packages/kernel" },
-    { "path": "../../packages/contracts" },
-    { "path": "../../packages/integrations" },
-    { "path": "../../packages/testing" },
-    { "path": "../bibliometrics" },
-    { "path": "../core-audit" },
-    { "path": "../core-authz" },
-    { "path": "../core-blob" },
-    { "path": "../core-identity" },
-    { "path": "../core-notifications" },
-    { "path": "../core-settings" },
-    { "path": "../kpi-framework" },
-    { "path": "../kpi-ingestion" },
-    { "path": "../registry-organisations" },
-    { "path": "../registry-services" }
+    {
+      "path": "../../packages/kernel"
+    },
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/integrations"
+    },
+    {
+      "path": "../../packages/testing"
+    },
+    {
+      "path": "../bibliometrics"
+    },
+    {
+      "path": "../core-audit"
+    },
+    {
+      "path": "../core-authz"
+    },
+    {
+      "path": "../core-blob"
+    },
+    {
+      "path": "../core-identity"
+    },
+    {
+      "path": "../core-notifications"
+    },
+    {
+      "path": "../core-settings"
+    },
+    {
+      "path": "../kpi-framework"
+    },
+    {
+      "path": "../kpi-ingestion"
+    },
+    {
+      "path": "../registry-organisations"
+    },
+    {
+      "path": "../registry-services"
+    },
+    {
+      "path": "../core-ui-shell"
+    },
+    {
+      "path": "../../packages/ui-kit"
+    }
   ]
 }

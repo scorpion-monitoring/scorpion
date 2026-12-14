@@ -1,6 +1,7 @@
 // The only file other modules may import. It offers the permission ids, the limits, the names of the job, the event, the
-// registry and the secret, the route definitions (for their contract tests in apps/server) and the service's type: osiris adds
-// and removes publications through it (and reads `findByDoisAsSystem`). Nothing reads `biblio_*` except through the service.
+// registries and the secret, the route definitions (for their contract tests in apps/server) and the service's type: osiris adds
+// and removes publications through it (and reads `findByDoisAsSystem` and `findByIdsAsSystem`), and contributes "From OSIRIS"
+// to `biblio.publicationOrigin`. Nothing reads `biblio_*` except through the service.
 export {
   PERMISSION_READ,
   PERMISSION_RETRIEVAL,
@@ -33,6 +34,12 @@ export {
   CITATIONS_UPDATED_EVENT,
 } from './service/citations.ts';
 export { CITATION_SOURCE_REGISTRY, OPENALEX_KEY_SECRET } from './service/sources.ts';
+export {
+  PUBLICATION_ORIGIN_REGISTRY,
+  type OriginText,
+  type PublicationOrigin,
+  type PublicationOriginEntry,
+} from './service/origins.ts';
 
 import type { BibliometricsService } from './module.ts';
 
