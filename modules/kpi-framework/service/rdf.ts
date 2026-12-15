@@ -8,6 +8,8 @@
 // - one escaping function for Turtle string literals (`turtleString`); JSON-LD strings go through `JSON.stringify`;
 // - a lone surrogate becomes U+FFFD before either renderer sees it, so both formats read back the same string.
 
+import { necessityRank, type NecessityRank } from './necessity.ts';
+
 /** The prefixes of the output. The namespace `scorpion` is minted from the IRI base (`<base>/kpi/ns#`). */
 const FIXED_PREFIXES = {
   rimo: 'http://w3id.org/RIMO#',
@@ -20,18 +22,20 @@ const FIXED_PREFIXES = {
 /** How the necessity of an indicator in a set is written: RIMO has two sub-properties and the base property. */
 export type RimoRelation = 'mandatoryFor' | 'recommendedFor' | 'appliedTo';
 
+/** The relations by the rank of the necessity they stand for (`necessityRank`, the one order of the necessities). */
+const RELATION_BY_RANK = ['appliedTo', 'recommendedFor', 'mandatoryFor'] as const satisfies Record<
+  NecessityRank,
+  RimoRelation
+>;
+
 /** `mandatory` and `recommended` are RIMO's; every other term of the vocabulary `necessity` is `appliedTo`. */
 export function relationOf(necessity: string): RimoRelation {
-  if (necessity === 'mandatory') return 'mandatoryFor';
-  if (necessity === 'recommended') return 'recommendedFor';
-  return 'appliedTo';
+  return RELATION_BY_RANK[necessityRank(necessity)];
 }
-
-const STRENGTH: Record<RimoRelation, number> = { mandatoryFor: 2, recommendedFor: 1, appliedTo: 0 };
 
 /** The stronger of two relations: when two sets map to the same RIMO category, the indicator keeps one triple. */
 export function strongerRelation(a: RimoRelation, b: RimoRelation): RimoRelation {
-  return STRENGTH[b] > STRENGTH[a] ? b : a;
+  return RELATION_BY_RANK.indexOf(b) > RELATION_BY_RANK.indexOf(a) ? b : a;
 }
 
 export interface RdfUnit {
