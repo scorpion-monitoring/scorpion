@@ -59,8 +59,8 @@ export interface DryRunSummary {
   decisions: Record<LinkDecision | 'open', number>;
   statuses: { status: string; records: number; action: string | null }[];
   matches: Record<MatchClass, number>;
-  /** Mapped records with more than one KPI set: the first is the service's set, the others give its extras (spec §5.1). */
-  withExtras: number;
+  /** Mapped records with more than one KPI set: one is the main set, the others are additional sets. */
+  severalSets: number;
   categories: SeenValues['categories'];
   institutes: SeenValues['institutes'];
   serviceCenters: SeenValues['serviceCenters'];
@@ -158,7 +158,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
       const decided: DryRunSummary['decisions'] = { linked: 0, new: 0, ignored: 0, open: 0 };
       const statuses = new Map<string, number>();
       const matches: Record<MatchClass, number> = { exact: 0, close: 0, none: 0 };
-      let withExtras = 0;
+      let severalSets = 0;
       const matchRows: MatchRow[] = [];
 
       for (const bad of listed.invalid)
@@ -219,7 +219,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
         ) {
           const mapped = mapRecord(item, context);
           for (const found of mapped.problems) line(found.kind, found.detail);
-          if (mapped.extraSets.length > 0) withExtras += 1;
+          if (mapped.kpiSets.length > 1) severalSets += 1;
           // A service needs a name and a provider: without either it is not created.
           if (
             outcome === 'create' &&
@@ -262,7 +262,7 @@ export function createSrpService(ctx: ModuleContext, deps: DryRunDeps): SrpServi
             action: statusAction(settings.statusActions, status) ?? null,
           })),
         matches,
-        withExtras,
+        severalSets,
         ...seenValues(listed.records, settings, context, names),
       };
       const seen = listed.records.length + listed.invalid.length;

@@ -53,9 +53,8 @@ describe('mapRecord', () => {
     expect(mapped.markdown).toContain('**invented**');
     expect(mapped.provider).toBe(PROVIDER);
     expect(mapped.consortia).toEqual([CONSORTIUM]);
-    // Categories 7 and 3, both mapped: the set of 3, and the indicators of 7's set as extras. No problem.
-    expect(mapped.kpiSet).toBe('data');
-    expect(mapped.extraSets).toEqual(['tools']);
+    // Categories 7 and 3, both mapped: both sets, in the SRP's order. No problem.
+    expect(mapped.kpiSets).toEqual(['tools', 'data']);
     expect(mapped.problems).toEqual([]);
   });
 
@@ -63,8 +62,7 @@ describe('mapRecord', () => {
     const mapped = mapRecord(byName('Demo Genome Browser'), context);
     expect(mapped.provider).toBe(OTHER_PROVIDER);
     expect(mapped.fields.license).toBe('Apache-2.0');
-    expect(mapped.kpiSet).toBe('training');
-    expect(mapped.extraSets).toEqual([]);
+    expect(mapped.kpiSets).toEqual(['training']);
     expect(mapped.fields.sameAs).toEqual(['https://catalogue.example.org/demo-genome-browser']);
     expect(mapped.problems).toEqual([
       { kind: 'several-licences', detail: 'Apache-2.0, GPL-3.0-only' },
@@ -77,7 +75,7 @@ describe('mapRecord', () => {
 
   it('reports a record whose only category is Toolbox', () => {
     const mapped = mapRecord(byName('Toolbox of Example Tools'), context);
-    expect(mapped.kpiSet).toBeUndefined();
+    expect(mapped.kpiSets).toEqual([]);
     expect(mapped.problems).toEqual([{ kind: 'no-mapped-category', detail: '12 Toolbox' }]);
   });
 
