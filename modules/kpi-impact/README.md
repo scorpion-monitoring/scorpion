@@ -48,7 +48,7 @@ from the evaluation and the measurements; sprint 3 may store the same figures, a
 services (default 50, at most 200) by name without case, then id; `totalCount` counts every service the filter keeps. A `consortium` that is no consortium and a
 `year` outside the years offered are a 422 naming the parameter; a consortium with no services is an empty list.
 
-Each row has `serviceId`, `name`, `slug`, `state`, `reason`, `advice`, `headline` (`indicatorId`, `name`, `unit`, `aggregate`, `label`), `months` (twelve entries,
+Each row has `serviceId`, `name`, `slug`, `state`, `reason`, `advice`, `headline` (`indicatorId`, `name`, `unit`, `aggregate`, `label`), `mainProposed` (M16d: nobody confirmed the main KPI set that gives the headline; `false` without a set), `months` (twelve entries,
 January first), `yearly`, `monthsWithValue` and `shown` (`months` and `yearly` as text, see "The page"). The state is one of four, exclusive, and each says in words what to do (`advice`, with a stable `reason` code a
 page can translate); none is a blank:
 
@@ -92,7 +92,7 @@ the `includeUnpublished` of decision 16. It shows:
   (a deactivated one says so, a stage nobody holds shows 0) and a line for a stage key the vocabulary lacks, which add up to the total too. Each line says what it means, and the stage counts are
   also written as a sentence. The stage label is the vocabulary's own (defect 9).
 - **The table**: a real `<table>` with a caption, `<th scope="col">` and `<th scope="row">` (the service name, linking to its page), the state **in words and an icon**
-  (never colour alone) with the sentence of its `reason` code in the person's language, the headline's name and unit, the twelve months, and the yearly figure with "n of 12 months" and
+  (never colour alone) with the sentence of its `reason` code in the person's language, the headline's name and unit (with the mark "KPI set proposed, not confirmed" while the main set is only a proposal: the figure is shown, not hidden, ADR-0063), the twelve months, and the yearly figure with "n of 12 months" and
   the aggregate's label. A month without a value, a headline-less service and a service without a yearly figure each say so; no cell is blank. A figure is written by the `shown` field of the
   row (see below). The table is in a keyboard-reachable scroll region, the focus stays on the control that changed, and a polite live region says "Table of 2025 for <consortium>: N services".
 - **No chart** (a sparkline per service is in the backlog) and no motion.
