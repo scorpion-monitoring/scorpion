@@ -213,7 +213,10 @@
   const useWords = (uses: NonNullable<ReturnType<typeof usesOf>>) =>
     uses
       .map((use) =>
-        use.what === 'sets' || use.what === 'evaluations' || use.what === 'services'
+        use.what === 'sets' ||
+        use.what === 'evaluations' ||
+        use.what === 'services' ||
+        use.what === 'additionalServices'
           ? t(`kpi.use.${use.what}`, { count: use.count })
           : t('kpi.use.other', { count: use.count, what: use.what }),
       )
