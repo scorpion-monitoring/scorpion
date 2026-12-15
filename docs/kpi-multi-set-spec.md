@@ -1,6 +1,6 @@
 # Spec: several KPI sets per service, with a main set
 
-Status: **draft, 2026-12-14** (proposed milestone M16d, plan [m16d-plan.md](m16d-plan.md), [ADR-0063](adr/0063-several-kpi-sets-per-service-with-a-main-set.md)).
+Status: **in progress** (2026-12-15; milestone M16d, plan [m16d-plan.md](m16d-plan.md), [ADR-0063](adr/0063-several-kpi-sets-per-service-with-a-main-set.md)).
 It changes `kpi.framework` and `denbi.srp`. It replaces §5.1 of the [SRP sync spec](srp-sync-spec.md) and decisions 4 and 5 of
 [ADR-0060](adr/0060-denbi-srp-sync.md).
 

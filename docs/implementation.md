@@ -407,7 +407,7 @@ The legacy application in use is `ipk-bit/scorpion` (FastAPI, Neo4j 3.5, InfluxD
 
 **Done (2026-12-10, `0.22.0`, decision D1).** Sprint by sprint in the plan's §7 to §10 with their "As built" notes. The first run on the de.NBI instance is still owed (plan §3).
 
-### M16d: several KPI sets per service, with a main set (M, three sprints, [m16d-plan.md](m16d-plan.md), [spec](kpi-multi-set-spec.md), ADR-0063, proposed)
+### M16d: several KPI sets per service, with a main set (M, three sprints, [m16d-plan.md](m16d-plan.md), [spec](kpi-multi-set-spec.md), ADR-0063, in progress)
 
 - `kpi.framework`: a main set and additional sets per service; the effective list is their union, the strongest necessity (RIMO's order) winning, plus the extras; the main set is proposed or confirmed (Admin, the provider's managers); the history records the additional sets.
 - `denbi.srp`: categories map to the main and additional sets (the first category seen is proposed as the main one and kept while it stays valid); no more extras from categories; the upgrade run turns the old SRP extras into additional sets.

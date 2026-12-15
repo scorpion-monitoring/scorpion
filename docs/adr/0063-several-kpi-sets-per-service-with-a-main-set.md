@@ -1,10 +1,10 @@
 # ADR-0063: several KPI sets per service, with a main set
 
-- Status: Proposed
+- Status: Accepted (2026-12-15, with the decisions D1 to D6 of the [plan](../m16d-plan.md) §10)
 - Date: 2026-12-14
 - Relates to: [ADR-0040](0040-indicators-follow-rimo.md), [ADR-0041](0041-measurement-model.md),
   [ADR-0036](0036-service-access.md). Supersedes decisions 4 and 5 of [ADR-0060](0060-denbi-srp-sync.md).
-- Spec: [kpi-multi-set-spec.md](../kpi-multi-set-spec.md). Milestone: M16d (proposed).
+- Spec: [kpi-multi-set-spec.md](../kpi-multi-set-spec.md). Milestone: M16d.
 
 ## Context
 

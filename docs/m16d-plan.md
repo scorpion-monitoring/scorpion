@@ -1,6 +1,6 @@
 # Implementation plan: several KPI sets per service, with a main set
 
-Status: **draft, 2026-12-14.** Milestone **M16d**, proposed release `0.23.0` (D1). Scope comes from a brainstorm with the
+Status: **in progress** (sprint 1 built 2026-12-15). Milestone **M16d**, proposed release `0.23.0` (D1). Scope comes from a brainstorm with the
 maintainer on 2026-12-14 and the [spec](kpi-multi-set-spec.md); [ADR-0063](adr/0063-several-kpi-sets-per-service-with-a-main-set.md)
 records the architecture. The decisions taken in the brainstorm are listed in §2 and are not open again.
 
@@ -31,6 +31,19 @@ The first day of sprint 1 checks each row again on `dev` and writes what it find
 | UI                             | `ui/ServiceKpis.svelte` (215 lines, the service section), `ui/KpiEditor.svelte` (303, set picker and extras), `ui/KpiSetWidget.svelte` (the wizard step). e2e `apps/web/e2e/kpi-framework.spec.ts` has the journey "a service with a KPI set and an extra" and **a test that counts the calls** the KPI parts make on the service page and in the wizard step: a new read there breaks it.                                                    |
 | Factories                      | `makeIndicator`, `makeKpiSet` in `packages/testing/src/kpi.ts`. No factory for a service's sets: tests call the writer.                                                                                                                                                                                                                                                                                                                       |
 
+**Checked again on 2026-12-15 on `dev` at `d5291e8`** (the merge-back of `0.22.0`: the same tree as `53ae311`). Every row holds, with these
+corrections and additions:
+
+- **Factories:** there are some. `makeServiceKpis` (a service's set and extras, inserted directly) and `makeServiceKpiHistory` exist in
+  `packages/testing/src/kpi.ts`; both get the additional sets in sprint 1.
+- **Public v1 reads the main set too.** The facet entry `kpi-set` carries a `v1` part: the field `category` of `GET /api/v1/services` is the name of
+  the service's set, and the `category` filter uses the facet's own condition. So D2 reaches the public filter (see "As built", §7).
+- **The history's trigger compares its columns by name** (`0002_service_kpi_history.sql`), so it does not cover a column added later.
+- **The response schema of `GET` and `PUT /kpi/services/{id}/kpis` requires `canChangeSet`**, a field the server has never sent and nobody reads
+  (left from M9 sprint 3).
+- **A new route touches `docs/security/authorization.md`** (its table is generated from the live routes and a test compares them). That file is in the
+  ASVS scope (`docs/security/**`), for every chapter: the label of §4 is needed for that reason too.
+
 ## 2. Decided in the brainstorm (2026-12-14)
 
 1. **A main category exists** for every service; the categories are facets of one service, and the main one gives the headline.
@@ -46,7 +59,7 @@ The first day of sprint 1 checks each row again on `dev` and writes what it find
 ## 3. Before sprint 1
 
 - [x] D1 to D6 decided (§10, 2026-12-14).
-- [ ] ADR-0063 reviewed; status moves to Accepted with the decisions of §10.
+- [x] ADR-0063 reviewed; status moves to Accepted with the decisions of §10 (2026-12-15, sprint 1).
 - [ ] A copy of the dev instance's database for sprint 3's upgrade check (§8), taken after the last SRP run of `0.22.0`.
 
 ## 4. Cross-sprint rules
