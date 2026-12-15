@@ -13,7 +13,7 @@
     "dev": "node scripts/dev.ts",
     "build": "node scripts/build.ts",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm generated:check",
-    "lint": "eslint .",
+    "lint": "node scripts/lint.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -b && pnpm --filter @scorpion/web check",

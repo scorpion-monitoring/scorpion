@@ -1507,3 +1507,9 @@ What sprint 1 of M16d (the model in `kpi.framework`) found outside its scope. Wh
 - **The public `category` filter finds more than `category` says.** Since sprint 1, `GET /api/v1/services?category=Web` also returns a service that has
   _Web_ as an additional set, while its `category` names its main set. A v1 field with all the sets of a service (additive, plan §12) would let a
   client see why.
+
+## From the lint split (2026-12-15)
+
+- **The shards of CI are uneven.** On `dev` the end-to-end shards took 267 to 847 s and the unit shards 219 to 410 s (one run, 2026-12). A run takes as
+  long as its slowest shard, so splitting the end-to-end specs by their duration would shorten every run; the memory of the tests is no problem (under
+  200 MB of heap for each worker measured, and about 260 MB for its Postgres).
