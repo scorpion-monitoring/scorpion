@@ -156,6 +156,7 @@ describe('evaluationOfServiceAsSystem', () => {
     await makeServiceKpis(w.pool, { serviceId: w.svc.id, setId: set.id });
     expect(await w.kpi.evaluationOfServiceAsSystem(w.svc.id)).toEqual({
       setId: set.id,
+      mainProposed: false,
       headline: null,
     });
   });
@@ -176,6 +177,7 @@ describe('evaluationOfServiceAsSystem', () => {
     const found = await w.kpi.evaluationOfServiceAsSystem(w.svc.id);
     expect(found).toEqual({
       setId: set.id,
+      mainProposed: false,
       headline: {
         indicatorId: head.id,
         name: head.name,
@@ -191,6 +193,16 @@ describe('evaluationOfServiceAsSystem', () => {
       'unit',
       'valueType',
     ]);
+  });
+
+  it('says when the main set is only proposed, until somebody confirms it', async () => {
+    const w = await serviceWorld(await h.start());
+    const set = await makeKpiSet(w.pool, { name: uniq('set') });
+    await makeServiceKpis(w.pool, { serviceId: w.svc.id, setId: set.id, mainProposed: true });
+    const proposed = async () => (await w.kpi.evaluationOfServiceAsSystem(w.svc.id))?.mainProposed;
+    expect(await proposed()).toBe(true);
+    await w.kpi.serviceKpis.confirmMain(w.people.manager, w.svc.id, { setId: set.id });
+    expect(await proposed()).toBe(false);
   });
 
   it('reads as no headline when the headline indicator left the set, as the set service removes the evaluation with it', async () => {
@@ -211,6 +223,7 @@ describe('evaluationOfServiceAsSystem', () => {
     });
     expect(await w.kpi.evaluationOfServiceAsSystem(w.svc.id)).toEqual({
       setId: set.id,
+      mainProposed: false,
       headline: null,
     });
   });
@@ -323,6 +336,7 @@ describe('the other readers of a service with several sets', () => {
     expect(rows[0]).not.toHaveProperty('sets');
     expect(await w.kpi.evaluationOfServiceAsSystem(w.svc.id)).toEqual({
       setId: main.id,
+      mainProposed: false,
       headline: null,
     });
   });

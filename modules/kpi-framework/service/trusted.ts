@@ -116,6 +116,8 @@ export const MAX_SERVICES_OF_SET = 5000;
 /** The main KPI set a service has and, when the set has one, its headline with what a reader needs to use it (M12 sprint 2). */
 export interface EvaluationOfService {
   setId: string;
+  /** The main set is only proposed: nobody confirmed that this is the headline of the service (ADR-0063). */
+  mainProposed: boolean;
   /** The headline of the set, `null` when the set has none (an administrator has not set it, or removed its indicator from the set). */
   headline: {
     indicatorId: string;
@@ -141,6 +143,7 @@ export async function evaluationOfServiceAsSystem(
   const [row] = await db
     .select({
       setId: serviceSet.setId,
+      confirmedAt: serviceSet.mainConfirmedAt,
       indicatorId: evaluation.indicatorId,
       aggregate: evaluation.aggregate,
       name: indicator.name,
@@ -154,6 +157,7 @@ export async function evaluationOfServiceAsSystem(
   if (!row) return null;
   return {
     setId: row.setId,
+    mainProposed: row.confirmedAt === null,
     headline:
       row.indicatorId === null || row.aggregate === null || row.name === null
         ? null

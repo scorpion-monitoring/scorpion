@@ -98,7 +98,7 @@ describe('the manifest', () => {
       'necessity',
       'aggregate',
     ]);
-    // What it adds to the registries of registry.services (ADR-0040 addendum): one field type, step and facet, and
+    // What it adds to the registries of registry.services (ADR-0040 addendum): one field type and step, two facets, and
     // the policy of its scoped permission.
     expect((contributes['service.fieldType'] as { id: string }[]).map((t) => t.id)).toEqual([
       'kpi-set',
@@ -108,6 +108,7 @@ describe('the manifest', () => {
     ]);
     expect((contributes['service.facet'] as { id: string }[]).map((t) => t.id)).toEqual([
       'kpi-set',
+      'kpi-main',
     ]);
     expect(
       (contributes['authz.resourcePolicy'] as { resourceType: string }[]).map(

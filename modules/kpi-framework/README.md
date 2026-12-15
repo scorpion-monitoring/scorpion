@@ -9,21 +9,21 @@ Status: M9 sprint 4: the model, the vocabularies and the RIMO seed (sprint 1), t
 internal routes, administration pages and evaluation (sprint 2), the link of a service to its KPI set and extra indicators, the
 `kpi-set` wizard step, the section of the service page, the catalogue facet and the v1 reads `categories` and `indicators` (sprint 3),
 and the RDF reads of the indicators as Turtle and JSON-LD, token-bearing and public (sprint 4). M16d sprint 1: several KPI sets per
-service, with a main set that is proposed or confirmed ([ADR-0063](../../docs/adr/0063-several-kpi-sets-per-service-with-a-main-set.md)). The module is in the `full` profile only.
+service, with a main set that is proposed or confirmed ([ADR-0063](../../docs/adr/0063-several-kpi-sets-per-service-with-a-main-set.md)); sprint 3: the pages edit them. The module is in the `full` profile only.
 
 ## Manifest
 
-| Part         | Value                                                                                                                                                                                                                                                                                                                       |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| id           | `kpi.framework` (package `@scorpion/kpi-framework`)                                                                                                                                                                                                                                                                         |
-| table prefix | `kpif_` (set in the manifest; ADR-0004): `kpif_indicator`, `kpif_indicator_means`, `kpif_indicator_tool`, `kpif_kpi_set`, `kpif_kpi_set_indicator`, `kpif_evaluation`, `kpif_service_set`, `kpif_service_additional_set`, `kpif_service_extra_indicator`, `kpif_service_kpi_history`. `kpi.ingestion` uses `kpii_`          |
-| dependencies | `core.authz`, `core.settings` (vocabularies, settings) and `registry.services` (it contributes to its registries and asks it whether a service exists and who may change it). `registry.services` does **not** depend on this module. No foreign key points to another module's table, a service included                   |
-| routes       | the internal routes below, the two public reads `GET /catalog/kpi/rimo.ttl` and `.jsonld`, and four v1 routes (`GET /api/v1/categories`, `/indicators`, `/kpi/rimo.ttl` and `/kpi/rimo.jsonld`, see "Routes")                                                                                                               |
-| ui           | `./ui`: six pages through the registry `ui.routes` (see "Pages"), two `ui.nav` entries in the administration section, and the fourth export `wizardExtensions` (the widget of the `kpi-set` field and the section of the service page)                                                                                      |
-| events       | emits `kpi.indicator.changed@1`, `kpi.set.changed@1` and `kpi.serviceSet.changed@1` (see "Events")                                                                                                                                                                                                                          |
-| registries   | declares `kpi.valueType` and contributes its five entries; declares `kpi.indicatorUsage` (see "The history and the in-use hook"); contributes the vocabularies below to `vocabulary` (core.settings), and to `registry.services` the field type, the wizard step and the facet below, and to `core.authz` a resource policy |
-| settings     | `iriBase` (see "Settings"), shown by the generic settings form                                                                                                                                                                                                                                                              |
-| permissions  | `kpi.framework.indicator.read` and `.manage`, `kpi.framework.set.read` and `.manage`, the service-scoped `kpi.framework.service.kpis.edit` and `kpi.framework.v1.read` (see "Permissions")                                                                                                                                  |
+| Part         | Value                                                                                                                                                                                                                                                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id           | `kpi.framework` (package `@scorpion/kpi-framework`)                                                                                                                                                                                                                                                                              |
+| table prefix | `kpif_` (set in the manifest; ADR-0004): `kpif_indicator`, `kpif_indicator_means`, `kpif_indicator_tool`, `kpif_kpi_set`, `kpif_kpi_set_indicator`, `kpif_evaluation`, `kpif_service_set`, `kpif_service_additional_set`, `kpif_service_extra_indicator`, `kpif_service_kpi_history`. `kpi.ingestion` uses `kpii_`               |
+| dependencies | `core.authz`, `core.settings` (vocabularies, settings) and `registry.services` (it contributes to its registries and asks it whether a service exists and who may change it). `registry.services` does **not** depend on this module. No foreign key points to another module's table, a service included                        |
+| routes       | the internal routes below, the two public reads `GET /catalog/kpi/rimo.ttl` and `.jsonld`, and four v1 routes (`GET /api/v1/categories`, `/indicators`, `/kpi/rimo.ttl` and `/kpi/rimo.jsonld`, see "Routes")                                                                                                                    |
+| ui           | `./ui`: six pages through the registry `ui.routes` (see "Pages"), two `ui.nav` entries in the administration section, and the fourth export `wizardExtensions` (the widget of the `kpi-set` field and the section of the service page)                                                                                           |
+| events       | emits `kpi.indicator.changed@1`, `kpi.set.changed@1` and `kpi.serviceSet.changed@1` (see "Events")                                                                                                                                                                                                                               |
+| registries   | declares `kpi.valueType` and contributes its five entries; declares `kpi.indicatorUsage` (see "The history and the in-use hook"); contributes the vocabularies below to `vocabulary` (core.settings), and to `registry.services` the field type, the wizard step and the two facets below, and to `core.authz` a resource policy |
+| settings     | `iriBase` (see "Settings"), shown by the generic settings form                                                                                                                                                                                                                                                                   |
+| permissions  | `kpi.framework.indicator.read` and `.manage`, `kpi.framework.set.read` and `.manage`, the service-scoped `kpi.framework.service.kpis.edit` and `kpi.framework.v1.read` (see "Permissions")                                                                                                                                       |
 
 ## The model
 
@@ -91,7 +91,7 @@ them **after** its own scoped check, so a token needs the scopes of that module 
 `service/trusted.test.ts`.
 
 **Two trusted reads for `kpi.impact`** (M12 sprint 2, additive; on the service and so on `public.ts`; no permission check, descriptive fields and ids only).
-`evaluationOfServiceAsSystem(serviceId)` returns `{ setId, headline }` for the **main** set a service has **now** (proposed or confirmed; an additional set gives no headline), with `headline` `{ indicatorId, name, valueType, unit,
+`evaluationOfServiceAsSystem(serviceId)` returns `{ setId, mainProposed, headline }` for the **main** set a service has **now** (proposed or confirmed; an additional set gives no headline), with `mainProposed` (true while nobody confirmed the main set, so the headline is a guess) and `headline` `{ indicatorId, name, valueType, unit,
 aggregate }` or `null` when the set has no evaluation; `null` when the service has no set or the id is no service. It is the **current** evaluation, whatever
 year the caller asks about. An evaluation never names an indicator that left the set (a composite key refuses it, and `sets.setIndicators` removes the
 evaluation with the indicator), so that case reads as no headline. `servicesOfSetAsSystem(setId)` returns the ids of the services that have a set as their main **or** an
@@ -405,7 +405,7 @@ Labels of units, categories, necessities, aggregates, means, tools and value typ
 are in English and German (`ui/messages.ts`). Pure helpers (`ui/query.ts`, `form.ts`, `rows.ts`, `terms.ts`, `failure.ts`, `errors.ts`)
 have table-driven tests.
 
-## The wizard step, the service section and the facet
+## The wizard step, the service section and the facets
 
 What the module contributes to `registry.services` (it holds no code there beyond the entries; see ADR-0040, addendum of sprint 3):
 
@@ -414,10 +414,13 @@ What the module contributes to `registry.services` (it holds no code there beyon
 | `service.fieldType`                 | `kpi-set`: the value is `{ setId \| null, additionalSetIds?: [id], extras: [id], mainProposed? }`, widget `kpi-set`, storage `module` (its own tables, not `svc_field_value`); `check` answers 422 on the field for an unknown set or indicator; `choices` lists the sets by name (config `rimoCategory` narrows them to one RIMO service category); `store` writes in the create transaction |
 | `service.wizardStep`                | `kpi-set`, order 40 (after the three steps of `registry.services`): one optional field `kpiSet`                                                                                                                                                                                                                                                                                               |
 | `service.facet`                     | `kpi-set`: counted per set, main **and** additional, `emptyLabel` "No KPI set", `unknownOf` (a value that is no set id is 422), `labelsOf` (the set's name), and `v1` (the `category` of the v1 row and its filter)                                                                                                                                                                           |
+| `service.facet`                     | `kpi-main`: the services whose main set is only **proposed** (the one value `proposed`; any other is 422)                                                                                                                                                                                                                                                                                     |
 | `authz.resourcePolicy` (core.authz) | resource type `service`, for the permission `kpi.framework.service.kpis.edit`                                                                                                                                                                                                                                                                                                                 |
 
 **The wizard step.** A person picks a KPI set (the sets come with the schema, so the step asks the API for nothing until a set is chosen),
-sees its indicators locked with their necessity, and adds extras found by a search. The value is sent in the one `POST /services` body at
+sees its indicators locked with their necessity, may tick additional sets (at most 20, once a main set is chosen) and adds extras found by a search. The
+list is the union the server will answer with (`mergeEffective` in the browser), with the set that gave each necessity. A person's choice is never sent as
+`mainProposed`. The value is sent in the one `POST /services` body at
 `kpiSet`. The server writes it **inside the transaction that creates the service** (the field type's `store`, called with the new
 service's id), emits `kpi.serviceSet.changed@1` there, and a failure of any part takes the service back: no service, no set row, no extras
 (tested with a failing event insert and a failing KPI table). A `PATCH /services/{id}` that names `kpiSet` is 422: the KPIs change through
@@ -425,18 +428,31 @@ service's id), emits `kpi.serviceSet.changed@1` there, and a failure of any part
 that could not be one transaction, and the field type's `store` is the same idea made atomic.
 
 **The service section.** The service page draws the section "KPIs" after the record (a section registered through the module's
-`wizardExtensions` export): the main set, the additional sets under it (read-only until M16d sprint 3), the necessity of each indicator and, when the service
+`wizardExtensions` export): the main set, the additional sets under it, the necessity of each indicator and, when the service
 has several sets, which set gave it, the extras with their units, and, when `canEdit` is true, the
-way to change them (the same editor as the wizard, saved in one request; it edits the main set and the extras and keeps the additional sets). It reads from the one `GET /kpi/services/{id}/kpis`.
+way to change them (the same editor as the wizard, saved in one request). It reads from the one `GET /kpi/services/{id}/kpis`.
+
+- **Another main set in the editor.** One that was an additional set changes places with the old main set, as a confirmation does, so no KPI is lost. Any
+  other one replaces the old main set. "No KPI set" takes the additional sets with it, because the server refuses them without a main set.
+  The changes are pure functions over the whole value ([ui/kpi-types.ts](ui/kpi-types.ts)).
+- **A proposed main set** has the badge "Proposed: <set>" for everybody. Whoever may change the KPIs also gets **Confirm** and, when the service has more than
+  one set, **Choose another** (`POST /kpi/services/{id}/kpis/main`): the KPIs stay and only the headline moves. Saving the editor with the same main set does
+  not confirm it.
+- **A service linked to the SRP** (`denbi.srp`): the sync owns its sets. A set that a person adds and that no SRP category of the service gives is
+  removed by the next run that visits the record; an indicator added for the service stays. This module does not know the link, so the page does not say it.
 
 **The facet and the filter.** `GET /services/facets` lists the sets with counts and "No KPI set"; `GET /services?kpi-set=<id>` (several
 ids are OR, `:none` is the services without one) filters by it; a service counts under its main set and under each additional one, so the counts can add up
 to more than the number of services; the catalogue page keeps it in its address as `?f.kpi-set=<id>`.
 
+**The facet "Main KPI set"** (`?f.kpi-main=proposed`) counts and finds the services whose main set nobody confirmed yet, so the people who look after the
+instance see how many are open. Every signed-in user has it, as they see the badge: the registry `service.facet` has no permission for an entry (backlog), and
+`public` is unset, so a visitor does not. With no such service it has no value and the page does not draw it.
+
 **Calls added to a page that already loads.** The loaders of the pages run on the server and are unchanged. What the browser sends itself:
 the service page one `GET /kpi/services/{id}/kpis` and, the first time in a session and only when the service has rows, two reads of the
 vocabularies `necessity` and `kpi.unit` for the words (kept in memory, so a second visit asks nobody); editing adds one `GET /kpi/sets`.
-The wizard step none on arrival (the sets are in the schema's `choices`); when a set is chosen one `GET /kpi/sets/{id}` (and the two
+The wizard step none on arrival (the sets are in the schema's `choices`); for each set that is chosen, main or additional, one `GET /kpi/sets/{id}`, once while the editor is open (and the two
 vocabulary reads the first time); each search for extras one `GET /kpi/indicators`. `apps/web/e2e/kpi-framework.spec.ts` counts them, writes the
 calls into the report of the run as annotations and prints them as `[kpi-calls]` lines. **Measured in sprint 4** (the same on both base
 paths): service page, first visit, `GET /kpi/services/{id}/kpis` and the two vocabulary reads; second visit in the same session, the one
@@ -481,5 +497,6 @@ the wizard step and the service section. Sprint 4 adds the writer ([service/rdf.
 ([service/rdf-model.test.ts](service/rdf-model.test.ts)), the contract tests of the two v1 reads (`apps/server/src/kpi.contract.test.ts`), the public pair, the
 no-leak test and the denied cases (`apps/server/src/kpi-rdf-routes.test.ts`), and the journey from the indicator form to the RDF read and the
 navigation entries (`apps/web/e2e/kpi-framework.spec.ts`, `shell.spec.ts`). M16d sprint 1 adds the order of the necessities ([service/necessity.test.ts](service/necessity.test.ts)), the union over several sets, the pinned one-set
-service ([service/one-set.test.ts](service/one-set.test.ts)) and the contract test of the three routes (`apps/server/src/service-kpis.contract.test.ts`).
+service ([service/one-set.test.ts](service/one-set.test.ts)) and the contract test of the three routes (`apps/server/src/service-kpis.contract.test.ts`). Sprint 3 adds the editor's value ([ui/kpi-types.test.ts](ui/kpi-types.test.ts)), the facet
+`kpi-main` ([service/wizard.test.ts](service/wizard.test.ts)) and the journeys with several sets and a proposed main set (`apps/web/e2e/kpi-framework.spec.ts`).
 Factories: `makeIndicator`, `makeKpiSet`, `makeServiceKpis` and `makeServiceKpiHistory` in `packages/testing`.

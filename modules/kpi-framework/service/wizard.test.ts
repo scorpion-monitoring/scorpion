@@ -1,6 +1,6 @@
 // What kpi.framework contributes to the registries of registry.services, with both modules on real Postgres: the wizard step
-// and its field type (the service is created with its set and extras in one transaction or not at all), the facet `kpi-set`
-// in the catalogue, the `category` of the v1 row and its filter, and the storage `module` that the create transaction uses.
+// and its field type (the service is created with its set and extras in one transaction or not at all), the facets `kpi-set`
+// and `kpi-main` in the catalogue, the `category` of the v1 row and its filter, and the storage `module` that the create transaction uses.
 import type { Actor } from '@scorpion/contracts';
 import {
   makeIndicator,
@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { useKpi, type KpiStarted } from '../test/harness.ts';
 import { breakOutbox, payloads, rejection, stored, storedSets, uniq } from '../test/world.ts';
+import { kpiMainFacet } from './contributions.ts';
 
 const h = useKpi();
 
@@ -38,8 +39,13 @@ interface Services {
   facets(
     actor: Actor,
     filter: { filters?: Record<string, string[]> },
+    locale?: string,
   ): Promise<
-    { id: string; values: { key: string; label: string; count: number; selected: boolean }[] }[]
+    {
+      id: string;
+      label: string;
+      values: { key: string; label: string; count: number; selected: boolean }[];
+    }[]
   >;
   listV1(
     actor: Actor,
@@ -302,6 +308,61 @@ describe('the facet kpi-set', () => {
     );
     expect(ghost.status).toBe(422);
     expect(ghost.errors?.[0]?.path).toBe('kpi-set');
+  });
+});
+
+describe('the facet kpi-main', () => {
+  it('counts and finds the services whose main set is only proposed, over the other filters, for every signed-in user', async () => {
+    const { s, services, admin, set, other, provider } = await start();
+    const [open, openToo, confirmed, none] = [
+      await makeService(s.pool, { provider: provider.id }),
+      await makeService(s.pool, { provider: provider.id }),
+      await makeService(s.pool, { provider: provider.id }),
+      await makeService(s.pool, { provider: provider.id }),
+    ];
+    await makeServiceKpis(s.pool, { serviceId: open.id, setId: set.id, mainProposed: true });
+    await makeServiceKpis(s.pool, { serviceId: openToo.id, setId: other.id, mainProposed: true });
+    await makeServiceKpis(s.pool, { serviceId: confirmed.id, setId: set.id });
+    const member = await s.actor('user');
+    const facet = async (filters: Record<string, string[]>, locale = 'en') =>
+      (await services.facets(member, { filters }, locale)).find((f) => f.id === 'kpi-main')!;
+
+    // The provider of this test narrows the list to the four services above.
+    const mine = { provider: [provider.id] };
+    expect((await facet(mine)).values).toEqual([
+      { key: 'proposed', label: 'Proposed', count: 2, selected: false },
+    ]);
+    expect((await facet({ ...mine, 'kpi-set': [set.id] })).values[0]?.count).toBe(1);
+    expect(await facet(mine, 'de')).toMatchObject({
+      label: 'Haupt-KPI-Set',
+      values: [{ label: 'Vorgeschlagen' }],
+    });
+
+    const ids = async (filters: Record<string, string[]>) =>
+      (await services.list(member, { filters }, PAGE)).services.map((row) => row.id).sort();
+    expect(await ids({ ...mine, 'kpi-main': ['proposed'] })).toEqual([open.id, openToo.id].sort());
+    expect(await ids(mine)).toContain(none.id);
+
+    // Confirmed, it leaves the filter; with none left the facet has no value, and the page does not draw it.
+    await s.kpi.serviceKpis.confirmMain(admin, open.id, { setId: set.id });
+    await s.kpi.serviceKpis.confirmMain(admin, openToo.id, { setId: other.id });
+    expect((await facet(mine)).values).toEqual([]);
+    expect(await ids({ ...mine, 'kpi-main': ['proposed'] })).toEqual([]);
+  });
+
+  it('is 422 for any other value, and for "none", which it does not have', async () => {
+    const { services, admin } = await start();
+    for (const value of ['confirmed', ':none']) {
+      const error = await rejection(
+        services.list(admin, { filters: { 'kpi-main': [value] } }, PAGE),
+      );
+      expect(error.status).toBe(422);
+      expect(error.errors?.[0]?.path).toBe('kpi-main');
+    }
+  });
+
+  it('is not offered to a visitor of the public list', () => {
+    expect(kpiMainFacet().public).toBeUndefined();
   });
 });
 

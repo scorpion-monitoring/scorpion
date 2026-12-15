@@ -43,7 +43,13 @@ import {
 import { createRdfService, type RdfService } from './service/rdf-model.ts';
 import { createV1Service, type V1Service } from './service/v1.ts';
 import { createSetsService, type SetsService } from './service/sets.ts';
-import { kpiPolicy, kpiSetFacet, kpiSetFieldType, kpiSetStep } from './service/contributions.ts';
+import {
+  kpiMainFacet,
+  kpiPolicy,
+  kpiSetFacet,
+  kpiSetFieldType,
+  kpiSetStep,
+} from './service/contributions.ts';
 import {
   createKpisWriter,
   createServiceKpisService,
@@ -243,7 +249,7 @@ export function createKpiFrameworkModule() {
         kpiSetFieldType({ db: () => need(database), writer: () => need(writer) }),
       ],
       [WIZARD_STEP_REGISTRY]: [kpiSetStep],
-      [FACET_REGISTRY]: [kpiSetFacet({ db: () => need(database) })],
+      [FACET_REGISTRY]: [kpiSetFacet({ db: () => need(database) }), kpiMainFacet()],
       'authz.resourcePolicy': [
         kpiPolicy({
           isProviderManager: () => (userId, serviceId) =>
