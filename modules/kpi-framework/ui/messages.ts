@@ -14,7 +14,10 @@ export const messages: UiMessages = {
 
     'kpi.editor.set': 'KPI set',
     'kpi.editor.noSet': 'No KPI set',
-    'kpi.editor.setFailed': 'The indicators of this set could not be loaded.',
+    'kpi.editor.setFailed': 'The indicators of these sets could not be loaded: {sets}.',
+    'kpi.editor.additional': 'Additional KPI sets',
+    'kpi.editor.additional.help':
+      'For a service that fits more than one set. Its KPIs are those of all its sets, each as binding as the strictest set makes it. The set above stays the main one and gives the headline figure. At most {max}.',
     'kpi.editor.rows': 'KPIs of this service',
     'kpi.editor.rows.empty': 'No KPIs yet. Choose a KPI set or add indicators below.',
     'kpi.editor.col.name': 'Indicator',
@@ -47,6 +50,19 @@ export const messages: UiMessages = {
     'kpi.section.mainSet': 'Main KPI set:',
     'kpi.section.additionalSets': 'Additional KPI sets:',
     'kpi.section.necessityFrom': 'from {sets}',
+    'kpi.section.main.proposed': 'Proposed: {set}',
+    'kpi.section.main.help':
+      'This main KPI set was proposed automatically and nobody has confirmed it yet. It gives the headline figure of the service.',
+    'kpi.section.main.helpEdit':
+      'This main KPI set was proposed automatically. It gives the headline figure of the service: confirm it, or choose another of its sets. The KPIs stay the same.',
+    'kpi.section.main.confirm': 'Confirm',
+    'kpi.section.main.confirmNamed': 'Confirm {set} as the main KPI set',
+    'kpi.section.main.another': 'Choose another',
+    'kpi.section.main.choose': 'New main KPI set',
+    'kpi.section.main.use': 'Make it the main set',
+    'kpi.section.main.confirmed': '{set} is now the confirmed main KPI set.',
+    'kpi.section.main.changed':
+      'The KPI sets of this service have changed meanwhile. Reload the page and try again.',
     'kpi.section.noSet': 'This service has no KPI set.',
     'kpi.section.empty': 'No KPIs are chosen for this service.',
     'kpi.section.edit': 'Change KPIs',
@@ -234,7 +250,10 @@ export const messages: UiMessages = {
 
     'kpi.editor.set': 'KPI-Set',
     'kpi.editor.noSet': 'Kein KPI-Set',
-    'kpi.editor.setFailed': 'Die Indikatoren dieses Sets konnten nicht geladen werden.',
+    'kpi.editor.setFailed': 'Die Indikatoren dieser Sets konnten nicht geladen werden: {sets}.',
+    'kpi.editor.additional': 'Weitere KPI-Sets',
+    'kpi.editor.additional.help':
+      'Für einen Dienst, zu dem mehr als ein Set passt. Seine KPIs sind die aller seiner Sets, jeweils so verbindlich wie im strengsten Set. Das Set oben bleibt das Haupt-Set und liefert die Leit-KPI. Höchstens {max}.',
     'kpi.editor.rows': 'KPIs dieses Dienstes',
     'kpi.editor.rows.empty':
       'Noch keine KPIs. Wählen Sie ein KPI-Set oder fügen Sie unten Indikatoren hinzu.',
@@ -269,6 +288,19 @@ export const messages: UiMessages = {
     'kpi.section.mainSet': 'Haupt-KPI-Set:',
     'kpi.section.additionalSets': 'Weitere KPI-Sets:',
     'kpi.section.necessityFrom': 'aus {sets}',
+    'kpi.section.main.proposed': 'Vorgeschlagen: {set}',
+    'kpi.section.main.help':
+      'Dieses Haupt-KPI-Set wurde automatisch vorgeschlagen und noch von niemandem bestätigt. Es liefert die Leit-KPI des Dienstes.',
+    'kpi.section.main.helpEdit':
+      'Dieses Haupt-KPI-Set wurde automatisch vorgeschlagen. Es liefert die Leit-KPI des Dienstes: Bestätigen Sie es oder wählen Sie ein anderes seiner Sets. Die KPIs bleiben gleich.',
+    'kpi.section.main.confirm': 'Bestätigen',
+    'kpi.section.main.confirmNamed': '{set} als Haupt-KPI-Set bestätigen',
+    'kpi.section.main.another': 'Anderes wählen',
+    'kpi.section.main.choose': 'Neues Haupt-KPI-Set',
+    'kpi.section.main.use': 'Als Haupt-Set verwenden',
+    'kpi.section.main.confirmed': '{set} ist jetzt das bestätigte Haupt-KPI-Set.',
+    'kpi.section.main.changed':
+      'Die KPI-Sets dieses Dienstes haben sich inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es erneut.',
     'kpi.section.noSet': 'Dieser Dienst hat kein KPI-Set.',
     'kpi.section.empty': 'Für diesen Dienst sind keine KPIs gewählt.',
     'kpi.section.edit': 'KPIs ändern',

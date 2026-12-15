@@ -1,5 +1,5 @@
 // What kpi.framework contributes to the registries of registry.services (ADR-0040 addendum): the field type
-// `kpi-set` and its wizard step, the facet `kpi-set`, and the policy that lets a service's provider members change
+// `kpi-set` and its wizard step, the facets `kpi-set` and `kpi-main`, and the policy that lets a service's provider members change
 // its KPIs. Entries close over the database and the writer through functions, as the vocabulary `usage` does:
 // the manifest is built before either exists.
 import { Invalid, z } from '@scorpion/contracts';
@@ -19,6 +19,9 @@ import type { KpisWriter } from './service-kpis.ts';
 export const FIELD_TYPE_ID = 'kpi-set';
 export const STEP_ID = 'kpi-set';
 export const FACET_ID = 'kpi-set';
+export const MAIN_FACET_ID = 'kpi-main';
+/** The one value of the facet `kpi-main`. */
+export const MAIN_PROPOSED = 'proposed';
 /** The key of the wizard's field and its place in the form. */
 export const FIELD_KEY = 'kpiSet';
 export const FIELD_PATH = '/kpiSet';
@@ -219,6 +222,33 @@ export function kpiSetFacet(deps: { db: () => Db }): FacetEntry {
         return found;
       },
     },
+  };
+}
+
+/**
+ * The services whose main KPI set is only proposed (ADR-0063), so that the people who look after the instance see how many are
+ * still open. One value and no label for "none": a facet without a value is not drawn, so an instance where nothing proposes a
+ * main set never sees it. For every signed-in user, as the badge on the service page is; `public` stays unset.
+ */
+export function kpiMainFacet(): FacetEntry {
+  const proposed = (serviceId: SQL) =>
+    sql`exists (select 1 from ${serviceSet} where ${serviceSet.serviceId} = ${serviceId} and ${serviceSet.mainConfirmedAt} is null)`;
+  return {
+    id: MAIN_FACET_ID,
+    labels: { en: 'Main KPI set', de: 'Haupt-KPI-Set' },
+    order: 51,
+    where: (selection, serviceId) =>
+      selection.keys.includes(MAIN_PROPOSED) ? proposed(serviceId) : sql`false`,
+    async values(matching, db) {
+      const { rows } = await db.execute<{ count: number }>(
+        sql`select count(*)::int as count from (${matching}) m(id) where ${proposed(sql`m.id`)}`,
+      );
+      const count = rows[0]?.count ?? 0;
+      return count > 0 ? [{ key: MAIN_PROPOSED, count }] : [];
+    },
+    unknownOf: (keys) => Promise.resolve(keys.filter((key) => key !== MAIN_PROPOSED)),
+    labelsOf: (_keys, { locale }) =>
+      Promise.resolve(new Map([[MAIN_PROPOSED, locale === 'de' ? 'Vorgeschlagen' : 'Proposed']])),
   };
 }
 

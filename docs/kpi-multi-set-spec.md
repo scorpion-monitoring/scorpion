@@ -211,8 +211,8 @@ Until then, §5.1 applies. Keep the code shaped for the switch: the choice of th
   effective list shows each row's necessity and, when it comes from more than one set, _which_ set made it that strong.
 - **Proposed main set:** a badge _"Proposed: Database"_ with **Confirm** and **Choose another** (the other current sets) for
   the people who may edit. Plain members see the badge without the buttons.
-- **Admin list of services:** a filter _"main category proposed"_, so the platform team can see how many are still open and
-  chase or confirm them.
+- **List of services:** a filter _"main category proposed"_, so the platform team can see how many are still open and
+  chase or confirm them. As built, every signed-in user has it (a facet cannot ask for a permission, [plan](m16d-plan.md) §9).
 - Everything through the typed client and `url()`, no new filesystem routes.
 
 ## 10. Requirements

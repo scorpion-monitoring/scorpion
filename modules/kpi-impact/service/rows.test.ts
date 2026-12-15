@@ -12,6 +12,7 @@ const type = (numeric: boolean, aggregates: string[]) =>
   ({ numeric, aggregates }) as ValueTypeEntry;
 const headline = (over: Partial<NonNullable<EvaluationOfService['headline']>> = {}) => ({
   setId: 'set',
+  mainProposed: false,
   headline: {
     indicatorId: HEAD,
     name: 'Users',
@@ -50,7 +51,12 @@ describe('computeRow', () => {
   // [description, found, state, reason]
   const CASES: [string, EvaluationOfService | null, string, string][] = [
     ['no set', null, 'no-evaluation', 'no-set'],
-    ['a set with no headline', { setId: 's', headline: null }, 'no-evaluation', 'no-headline'],
+    [
+      'a set with no headline',
+      { setId: 's', mainProposed: false, headline: null },
+      'no-evaluation',
+      'no-headline',
+    ],
     ['a text headline', headline({ valueType: 'text', aggregate: 'sum' }), 'error', 'not-numeric'],
     ['an unknown value type', headline({ valueType: 'martian' }), 'error', 'value-type-unknown'],
     [
@@ -150,6 +156,15 @@ describe('computeRow', () => {
     expect(row).toMatchObject({ state: 'error', reason: 'read-failed' });
     expect(JSON.stringify(row)).not.toContain('secret detail');
     expect(seen).toHaveLength(1);
+  });
+
+  it('says that the main set is only proposed, with and without a headline, and not for a service without a set', async () => {
+    const proposed = async (found: EvaluationOfService | null) =>
+      (await computeRow(deps({ found }).deps, SERVICE, 2025)).mainProposed;
+    expect(await proposed({ ...headline(), mainProposed: true })).toBe(true);
+    expect(await proposed({ setId: 's', mainProposed: true, headline: null })).toBe(true);
+    expect(await proposed(headline())).toBe(false);
+    expect(await proposed(null)).toBe(false);
   });
 
   it('is an error row for a year that is no year', async () => {

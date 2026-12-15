@@ -1,6 +1,6 @@
 # Implementation plan: several KPI sets per service, with a main set
 
-Status: **in progress** (sprints 1 and 2 built 2026-12-15). Milestone **M16d**, proposed release `0.23.0` (D1). Scope comes from a brainstorm with the
+Status: **in progress** (sprints 1 to 3 built 2026-12-15, the release is open). Milestone **M16d**, proposed release `0.23.0` (D1). Scope comes from a brainstorm with the
 maintainer on 2026-12-14 and the [spec](kpi-multi-set-spec.md); [ADR-0063](adr/0063-several-kpi-sets-per-service-with-a-main-set.md)
 records the architecture. The decisions taken in the brainstorm are listed in §2 and are not open again.
 
@@ -316,36 +316,52 @@ The 6 linked services without a mapped category have no KPI set and no rows, so 
 
 ## 9. Sprint 3: UI, journeys, release
 
-**Work items**
+**Checked again on `dev` at `858ef42` (2026-12-15), before any code of this sprint.** What differs from the items below as they were written:
 
-1. `KpiEditor.svelte`: main-set picker, multi-picker for additional sets (at most 20), extras as today. The effective list in
-   the editor and the wizard step (`KpiSetWidget.svelte`) uses `mergeEffective` in the browser, so it shows the union before
-   saving. Sets are read through the existing `GET /kpi/sets`; the wizard step's call count stays (the test asserts _one_ sets
-   read when a set is chosen: check whether the multi-picker can reuse it).
-2. `ServiceKpis.svelte`: the badge _"Proposed: <set>"_ with **Confirm** and **Choose another** (the other current sets) for
-   holders of the edit permission (`canEdit` in the view); the badge only for others. Each row shows its necessity and, when more
-   than one set holds it, which set made it that strong.
-3. The admin list of services: a filter _"main KPI set proposed"_. It is a facet contribution of `kpi.framework` (registry
-   `service.facet`), not an `if` in registry.services.
-4. Messages (en, de) in `ui/messages.ts`; the UI style guide for the badge (DaisyUI `badge-warning`, text plus icon, not colour
-   alone).
-5. Spec open question 1 (D5): `kpi.impact`'s consortium table marks a service whose main set is proposed. That needs
-   `evaluationOfServiceAsSystem` to return `mainProposed`; additive.
-6. The upgrade check on the database copy (§3): run `pnpm scorpion migrate`, then one SRP run against the stub with the copy's
-   records; compare the effective lists before and after: no necessity lower, none lost; write the counts here.
-7. Release `0.23.0` per CONTRIBUTING.md (`release/0.23.0`, `changeset version`, ASVS gate, merge-back).
+| Topic                      | Finding                                                                                                                                                                          | Decided                                                                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Item 2 is built in part    | Sprint 1 already lists the additional sets and names the sets that gave a row its necessity.                                                                                     | Left: the badge, **Confirm**, **Choose another**.                                                                                                                                                                           |
+| The browser's value        | `KpisValue` and `kpisValue()` know `setId` and `extras` only, and each `onchange` of the editor builds a new object from those two, so additional sets would be lost on the way. | The value has `additionalSetIds`; each change is a pure function over the whole value. The wizard never sends `mainProposed` for a person's choice.                                                                         |
+| The editor reads one set   | It calls `GET /kpi/sets/{id}` for the main set and passes `additional: []` to `mergeEffective`.                                                                                  | One read per chosen set, each set once while the editor is open. The counts of the call-counting test stay; a case for an additional set is added.                                                                          |
+| A facet for administrators | `facetEntrySchema` has only `public` (for visitors). An entry cannot ask for a permission.                                                                                       | Every signed-in user gets the filter, as they see the badge; `public` stays unset. A permission on facets would change `registry.services`: backlog.                                                                        |
+| The sync owns the sets     | A set that a person adds to an SRP-linked service, and that no SRP category gives, is removed by the next run that visits the record. `kpi.framework` does not know the link.    | No special case in the UI; the READMEs say it, and the backlog has the rest.                                                                                                                                                |
+| Item 6, the upgrade check  | Done in sprint 2 with the SRP's real answer (§8).                                                                                                                                | Repeated only if this sprint changes the writer, `mergeEffective` or `denbi.srp`.                                                                                                                                           |
+| Another main set by `PUT`  | The plan did not say what happens to the old main set.                                                                                                                           | If the new one was an additional set, the two change places, as **Confirm** does, so no KPI is lost. Otherwise the old one is replaced, as before. "No KPI set" clears the additional sets (the server refuses them alone). |
+
+**Work items** (corrected)
+
+1. `KpiEditor.svelte`: the main-set select, checkboxes for the additional sets (at most 20), extras as today. The list in the editor and in the wizard step
+   (`KpiSetWidget.svelte`) uses `mergeEffective` in the browser over all chosen sets, so it shows the union before saving.
+2. `ServiceKpis.svelte`: the badge _"Proposed: <set>"_ with **Confirm** and **Choose another** (the other current sets) when `canEdit`; the badge only for others.
+3. The list of services: a filter for the services whose main KPI set is proposed, a facet contribution of `kpi.framework` (registry `service.facet`).
+4. Messages (en, de) in `ui/messages.ts`; the badge is `badge-warning` with text and icon, not colour alone.
+5. D5: the table of `kpi.impact` marks a service whose main set is proposed; `evaluationOfServiceAsSystem` returns `mainProposed` (additive).
+6. (Done in sprint 2, see the table.)
+7. Release `0.23.0` per CONTRIBUTING.md (`release/0.23.0`, `changeset version`, ASVS gate, merge-back), after the pull request of items 1 to 5 is merged.
 
 **Tests**
 
 - e2e `kpi-framework.spec.ts`, new journey: a manager adds an additional set on the service page, sees `A` become mandatory with
   the set's name, then confirms another main set; a plain member sees the badge without buttons. Under `/` and `/a/b`.
-- The accessibility tests of the service section and the wizard step in both themes include the badge and the multi-picker.
-- The call-counting test unchanged, or changed with the reason in the PR.
+- The accessibility tests of the service section and the wizard step in both themes include the badge and the checkboxes.
+- The call-counting test keeps its numbers and gets a case for an additional set.
 - `kpi-impact`: `rows.test.ts` with a proposed main set.
-- Facet "main KPI set proposed": counts and filter.
+- The facet: counts and filter.
 
-**Done when:** the release is tagged, and on the dev instance after the upgrade the admin filter shows how many main sets are
+**Done when:** the release is tagged, and on the dev instance after the upgrade the filter shows how many main sets are
 proposed. That number is the baseline for spec open question 3.
+
+**As built (sprint 3, 2026-12-15, branch `feature/m16d-ui-and-release`), items 1 to 5:** the table above, with these details. No new route and no migration;
+the writer, `mergeEffective`, `denbi.srp` and `registry.services` have no code change, so the upgrade check was not repeated.
+
+- **The facet is `kpi-main` ("Main KPI set") with the one value `proposed`.** A facet without a value is not drawn, so an instance where nothing proposes a main
+  set never sees it. There is no value for confirmed main sets.
+- **The additional sets are checkboxes**, shown once a main set is chosen. The select keeps its label "KPI set", so a service with one set looks as before.
+- **Saving the editor with the same main set does not confirm it**, as the writer already had it. Only **Confirm**, **Choose another** or a different main set does.
+- **The limits `MAX_EXTRAS` and `MAX_ADDITIONAL_SETS` moved to `service/limits.ts`**, which the browser can import; `input.ts` and `public.ts` still export them.
+- **`mainProposed` is on every row of the impact table**, also one without a headline; it is `false` for a service without a set and for one that could not be read.
+- **Tests that pinned a whole shape** got the new field: `trusted.test.ts` of `kpi.framework` and the list of keys in `table.test.ts` of `kpi.impact`.
+- **`docs/security/authorization.md`** names the facet, so the pull request needs the label of §4.
 
 ## 10. Decisions for the maintainer
 

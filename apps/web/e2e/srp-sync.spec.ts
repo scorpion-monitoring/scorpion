@@ -173,6 +173,7 @@ test.describe('journey: SRP mappings and the sync', () => {
         'Recommended',
       );
       // The set of the category the SRP lists first is the main one, and only proposed: nobody confirmed it.
+      await expect(section.getByText(`Proposed: ${toolsName}`)).toBeVisible();
       expect(await api.get(`/kpi/services/${serviceId}/kpis`)).toMatchObject({
         set: { id: tools.id },
         main: 'proposed',

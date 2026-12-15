@@ -15098,6 +15098,8 @@ export interface paths {
                                     /** @description The vocabulary’s label of the aggregate in the requested language. */
                                     label: string;
                                 } | null;
+                                /** @description The main KPI set of the service, which gives the headline, is only proposed: nobody confirmed it yet. `false` without a set. */
+                                mainProposed: boolean;
                                 /** @description January first: the stored value of the month, `null` for a month with no value (never zero). A duration is in seconds. */
                                 months: (number | null)[];
                                 /** @description The aggregate of the headline over the months that have a value; `null` when none has. */

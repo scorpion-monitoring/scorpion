@@ -3,7 +3,10 @@
 // route (a job, the migration tool) is held to the same rules. Vocabulary terms are checked later, against
 // their vocabularies, never here (CLAUDE.md rule 8).
 import { Invalid, paginationQuery, z, type FieldProblem } from '@scorpion/contracts';
+import { MAX_ADDITIONAL_SETS, MAX_EXTRAS } from './limits.ts';
 import { MAX_SLUG_LENGTH, SLUG_PATTERN } from './text.ts';
+
+export { MAX_ADDITIONAL_SETS, MAX_EXTRAS };
 
 export const MAX_NAME = 200;
 export const MAX_DESCRIPTION = 4000;
@@ -11,9 +14,6 @@ export const MAX_EXAMPLE = 1000;
 export const MAX_KEY = 64;
 export const MAX_TERMS = 50;
 export const MAX_SET_ROWS = 500;
-export const MAX_EXTRAS = 200;
-/** The most KPI sets a service may have beyond its main one (the history's check says the same). */
-export const MAX_ADDITIONAL_SETS = 20;
 
 /** Text that is trimmed; an empty text is "none" (`null`). */
 const optionalText = (max: number) =>

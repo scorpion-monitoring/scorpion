@@ -374,6 +374,12 @@
                     {:else}
                       {t('impact.headline.none')}
                     {/if}
+                    {#if row.mainProposed}
+                      <span class="badge badge-warning mt-1 gap-1" data-testid="main-proposed">
+                        <Icon name="info" size={14} />
+                        {t('impact.headline.proposed')}
+                      </span>
+                    {/if}
                   </td>
                   {#each row.shown.months as figure, index (index)}
                     <td class="text-end tabular-nums">

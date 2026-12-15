@@ -1,14 +1,17 @@
 <script lang="ts">
   // The section "KPIs" of the service page: the KPI sets (the main one and any additional ones) with the necessity of each
   // indicator, and the indicators the service added. When the service has several sets, each row says which of them gave it
-  // its necessity; with one set there is nothing to tell apart and the section looks as it always did. It reads from the one `GET /kpi/services/{id}/kpis`; whether the caller may change them is the
-  // answer's `canEdit`, never a guess from a role. Editing is the same editor as the wizard's, saved in one request.
+  // its necessity; with one set there is nothing to tell apart and the section looks as it always did. A main set that is only proposed
+  // has a badge, and whoever may change the KPIs confirms it or makes another of the service's sets the main one. It reads from the
+  // one `GET /kpi/services/{id}/kpis`; whether the caller may change them is the answer's `canEdit`, never a guess from a role.
+  // Editing is the same editor as the wizard's, saved in one request.
   import { unwrap } from '@scorpion/contracts/client';
   import {
     Alert,
     failureMessage,
     failureOf,
     getShell,
+    Icon,
     type ServiceSectionProps,
   } from '@scorpion/ui-kit';
   import { tick } from 'svelte';
@@ -57,7 +60,7 @@
 
   // ----- editing --------------------------------------------------------------------------------------
   let editing = $state(false);
-  let draft = $state<KpisValue>({ setId: null, extras: [] });
+  let draft = $state<KpisValue>({ setId: null, additionalSetIds: [], extras: [] });
   let sets = $state<{ id: string; name: string }[]>([]);
   let busy = $state(false);
   let failed = $state<string>();
@@ -70,12 +73,22 @@
     if (!loaded) return;
     failed = undefined;
     status = undefined;
-    draft = { setId: loaded.set?.id ?? null, extras: loaded.extras.map((row) => row.indicatorId) };
+    choosing = false;
+    const own = [...(loaded.set ? [loaded.set] : []), ...loaded.additionalSets];
+    draft = {
+      setId: loaded.set?.id ?? null,
+      additionalSetIds: loaded.additionalSets.map((set) => set.id),
+      extras: loaded.extras.map((row) => row.indicatorId),
+    };
     try {
       const answer = await unwrap(
         api.GET('/kpi/sets', { params: { query: { page: '0', pageSize: '100' } } }),
       );
-      sets = answer.result.map((row) => ({ id: row.id, name: row.name }));
+      // The service's own sets are always offered, also when the instance has more sets than one page.
+      sets = [
+        ...answer.result,
+        ...own.filter((set) => !answer.result.some((row) => row.id === set.id)),
+      ].map((row) => ({ id: row.id, name: row.name }));
     } catch {
       failed = t('kpi.section.setsFailed');
       return;
@@ -98,7 +111,7 @@
       loaded = await unwrap(
         api.PUT('/kpi/services/{id}/kpis', {
           params: { path: { id: service.id } },
-          body: { setId: draft.setId, extras: draft.extras },
+          body: draft,
         }),
       );
       editing = false;
@@ -111,6 +124,53 @@
         403: t('kpi.section.forbidden'),
         404: t('kpi.section.gone'),
         409: t('kpi.section.conflict'),
+      });
+    } finally {
+      busy = false;
+    }
+  }
+
+  // ----- the proposed main set ------------------------------------------------------------------------
+  let choosing = $state(false);
+  let other = $state('');
+  let otherSelect = $state<HTMLElement>();
+  let chooseButton = $state<HTMLElement>();
+
+  async function openChoice() {
+    other = loaded?.additionalSets[0]?.id ?? '';
+    choosing = true;
+    await tick();
+    otherSelect?.focus();
+  }
+
+  async function closeChoice() {
+    choosing = false;
+    await tick();
+    chooseButton?.focus();
+  }
+
+  /** Confirms the main set, or makes another of the service's sets the confirmed main one. */
+  async function confirmMain(setId: string) {
+    busy = true;
+    failed = undefined;
+    status = undefined;
+    try {
+      loaded = await unwrap(
+        api.POST('/kpi/services/{id}/kpis/main', {
+          params: { path: { id: service.id } },
+          body: { setId },
+        }),
+      );
+      choosing = false;
+      status = t('kpi.section.main.confirmed', { set: loaded.set?.name ?? '' });
+      toaster.success(status);
+      await tick();
+      statusLine?.focus();
+    } catch (error) {
+      failed = failureMessage(failureOf(error), t, {
+        403: t('kpi.section.forbidden'),
+        404: t('kpi.section.gone'),
+        422: t('kpi.section.main.changed'),
       });
     } finally {
       busy = false;
@@ -145,8 +205,7 @@
       <KpiEditor
         id="service-kpis-editor"
         {sets}
-        setId={draft.setId}
-        extras={draft.extras}
+        value={draft}
         {known}
         disabled={busy}
         onchange={(next: KpisValue) => (draft = next)}
@@ -171,6 +230,73 @@
         <span class="opacity-70">{t('kpi.section.noSet')}</span>
       {/if}
     </p>
+    {#if loaded.set && loaded.main === 'proposed'}
+      <div class="flex flex-col gap-2" data-testid="main-proposed">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="badge badge-warning h-auto gap-1 py-1">
+            <Icon name="info" size={14} />
+            {t('kpi.section.main.proposed', { set: loaded.set.name })}
+          </span>
+          {#if loaded.canEdit}
+            {@const main = loaded.set}
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={busy}
+              aria-label={t('kpi.section.main.confirmNamed', { set: main.name })}
+              onclick={() => void confirmMain(main.id)}
+            >
+              {t('kpi.section.main.confirm')}
+            </button>
+            {#if loaded.additionalSets.length > 0 && !choosing}
+              <button
+                type="button"
+                class="btn btn-sm"
+                disabled={busy}
+                bind:this={chooseButton}
+                onclick={() => void openChoice()}
+              >
+                {t('kpi.section.main.another')}
+              </button>
+            {/if}
+          {/if}
+        </div>
+        <p class="text-sm opacity-70">
+          {loaded.canEdit ? t('kpi.section.main.helpEdit') : t('kpi.section.main.help')}
+        </p>
+        {#if choosing}
+          <div class="flex flex-wrap items-end gap-2">
+            <div class="flex flex-col gap-1">
+              <label class="text-sm font-medium" for="{headingId}-main">
+                {t('kpi.section.main.choose')}
+              </label>
+              <select
+                id="{headingId}-main"
+                class="select select-bordered"
+                disabled={busy}
+                bind:this={otherSelect}
+                bind:value={other}
+              >
+                {#each loaded.additionalSets as set (set.id)}
+                  <option value={set.id}>{set.name}</option>
+                {/each}
+              </select>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary"
+              disabled={busy || !other}
+              onclick={() => void confirmMain(other)}
+            >
+              {t('kpi.section.main.use')}
+            </button>
+            <button type="button" class="btn" disabled={busy} onclick={() => void closeChoice()}>
+              {t('kpi.section.cancel')}
+            </button>
+          </div>
+        {/if}
+      </div>
+    {/if}
     {#if loaded.additionalSets.length > 0}
       <p>
         <span class="font-medium">{t('kpi.section.additionalSets')}</span>

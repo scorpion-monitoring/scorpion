@@ -107,7 +107,7 @@ async function world(
 
   const service = async (
     suffix: string,
-    over: { stage: string; license?: string; setId?: string },
+    over: { stage: string; license?: string; setId?: string; mainProposed?: boolean },
   ): Promise<Made> => {
     const made = await makeCatalogueService(api, `${tag}-${suffix}`, {
       name: `${tag} ${suffix}`,
@@ -115,12 +115,14 @@ async function world(
       consortia: [consortium.id],
       stage: over.stage,
       ...(over.license ? { license: over.license } : {}),
-      ...(over.setId ? { kpiSet: { setId: over.setId, extras: [] } } : {}),
+      ...(over.setId
+        ? { kpiSet: { setId: over.setId, extras: [], mainProposed: over.mainProposed === true } }
+        : {}),
     });
     return made;
   };
   const alpha = await service('alpha', { stage: 'PROD', license: 'MIT', setId: sumSet });
-  const beta = await service('beta', { stage: 'DEV', setId: sumSet });
+  const beta = await service('beta', { stage: 'DEV', setId: sumSet, mainProposed: true });
   const gamma = await service('gamma', { stage: stageKey, license: 'MIT', setId: timeSet });
   const delta = await service('delta', { stage: 'PROD', license: 'MIT' });
   const epsilon = await service('epsilon', { stage: 'PROD', license: 'MIT', setId: bareSet });
@@ -360,6 +362,12 @@ test.describe('the impact page', () => {
       'The KPI set of this service has no headline. Ask an administrator to set the evaluation of the set.',
     );
     await expect(cells(page, w.delta).nth(YEARLY)).toHaveText(/–\s*No yearly figure/);
+
+    // beta's KPI set is only proposed, and its headline says so in words and an icon; the confirmed ones do not.
+    const mark = cells(page, w.beta).nth(1).getByTestId('main-proposed');
+    await expect(mark).toHaveText('KPI set proposed, not confirmed');
+    await expect(mark.locator('svg')).toHaveCount(1);
+    await expect(page.getByTestId('main-proposed')).toHaveCount(1);
 
     // A state is an icon and words, never colour alone: each state cell has an svg and its words.
     for (const made of [w.alpha, w.beta, w.delta, w.epsilon])

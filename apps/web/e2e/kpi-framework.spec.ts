@@ -395,6 +395,196 @@ test.describe('journey: a service with a KPI set and an extra', () => {
   });
 });
 
+// M16d sprint 3: a service with several sets. Its main set came as a proposal (as the SRP sync creates it, through the field of
+// the create); a manager adds an additional set, which makes a KPI mandatory, then makes it the main one. A plain member sees
+// that the main set is proposed and is offered nothing.
+test.describe('journey: several KPI sets and a proposed main set', () => {
+  test('a manager adds a set, sees what it makes mandatory, and confirms another main set; a plain member only sees the badge', async ({
+    browser,
+    playwright,
+    baseURL,
+    at,
+  }) => {
+    test.slow();
+    const api = await adminApi(playwright, baseURL, at);
+    const tag = unique('km');
+    const w = await kpiWorld(api, tag);
+    // The second set makes Downloads mandatory, which the first one has as optional.
+    const filled = await api.send('PUT', `/kpi/sets/${w.second.id}/indicators`, {
+      indicators: [
+        { indicatorId: w.downloads.id, necessity: 'mandatory' },
+        { indicatorId: w.citations.id, necessity: 'recommended' },
+      ],
+    });
+    expect(filled.status, JSON.stringify(filled.body)).toBe(200);
+    const provider = await makeOrg(api, uniqueAbbreviation('KMA'));
+    const manager = newPerson('kpimgr');
+    await memberOf(api, playwright, baseURL, at, manager, provider, 'manager');
+    const plain = newPerson('kpimbr');
+    await memberOf(api, playwright, baseURL, at, plain, provider);
+    const made = await api.send('POST', '/services', {
+      slug: `${tag}-svc`,
+      name: `${tag} service`,
+      provider: provider.id,
+      kpiSet: { setId: w.first.id, extras: [w.users.id], mainProposed: true },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const kpisPath = `/kpi/services/${(made.body as { id: string }).id}/kpis`;
+    const stored = () =>
+      api.get<{
+        set: { id: string } | null;
+        main: string | null;
+        additionalSets: { id: string }[];
+        extras: { indicatorId: string }[];
+      }>(kpisPath);
+
+    // The plain member: the badge in words, and no button.
+    const plainPage = await pageAs(browser, baseURL, at, plain);
+    await plainPage.page.goto(at(`/services/${tag}-svc`));
+    const theirs = plainPage.page.getByTestId('service-kpis');
+    await expect(theirs.getByText(`Proposed: ${w.first.name}`)).toBeVisible();
+    await expect(theirs.getByText('nobody has confirmed it yet')).toBeVisible();
+    await expect(theirs.getByRole('button')).toHaveCount(0);
+    await plainPage.close();
+
+    // The list of services finds it by the filter, as one that is still open.
+    const opened = await pageAs(browser, baseURL, at, manager);
+    const page = opened.page;
+    await page.goto(at(`/services?q=${tag}&f.kpi-main=proposed`));
+    await expect(page.getByRole('row').filter({ hasText: `${tag} service` })).toBeVisible();
+
+    // The manager adds the second set: one row for Downloads, now mandatory, with the set that made it so.
+    await page.goto(at(`/services/${tag}-svc`));
+    const section = page.getByTestId('service-kpis');
+    const row = (name: string) => section.getByRole('row').filter({ hasText: name });
+    await expect(row(w.downloads.name)).toContainText('Optional');
+    await section.getByRole('button', { name: 'Change KPIs' }).click();
+    await section.getByRole('checkbox', { name: w.second.name }).check();
+    await expect(row(w.downloads.name)).toHaveCount(1);
+    await expect(row(w.downloads.name)).toContainText('Mandatory');
+    await expect(row(w.downloads.name)).toContainText(`from ${w.second.name}`);
+    await expect(row(w.views.name)).toContainText(`from ${w.first.name}`);
+    // An extra that is added and removed leaves the sets alone.
+    await section.getByRole('button', { name: `Remove ${w.users.name} from this service` }).click();
+    await expect(section.getByRole('checkbox', { name: w.second.name })).toBeChecked();
+    // Another main set that is an additional one changes places with it, and back.
+    const mainSelect = section.getByLabel('KPI set', { exact: true });
+    await mainSelect.selectOption({ label: w.second.name });
+    await expect(section.getByRole('checkbox', { name: w.first.name })).toBeChecked();
+    await expect(row(w.views.name)).toContainText('Mandatory');
+    await mainSelect.selectOption({ label: w.first.name });
+    await section.getByRole('button', { name: 'Save KPIs' }).click();
+    await expect(section.getByText('The KPIs were saved.')).toBeVisible();
+    await expect(row(w.downloads.name)).toContainText(`from ${w.second.name}`);
+    // Adding a set is no confirmation.
+    expect(await stored()).toMatchObject({
+      set: { id: w.first.id },
+      main: 'proposed',
+      additionalSets: [{ id: w.second.id }],
+      extras: [],
+    });
+
+    // Another of its sets becomes the main one: the list stays, the badge goes, the focus is on what happened.
+    await expect(section.getByText(`Proposed: ${w.first.name}`)).toBeVisible();
+    await section.getByRole('button', { name: 'Choose another' }).click();
+    const choice = section.getByLabel('New main KPI set');
+    await expect(choice).toBeFocused();
+    await section.getByRole('button', { name: 'Cancel' }).click();
+    await expect(section.getByRole('button', { name: 'Choose another' })).toBeFocused();
+    await section.getByRole('button', { name: 'Choose another' }).click();
+    await choice.selectOption({ label: w.second.name });
+    await section.getByRole('button', { name: 'Make it the main set' }).click();
+    const done = section.getByText(`${w.second.name} is now the confirmed main KPI set.`);
+    await expect(done).toBeFocused();
+    await expect(section.getByTestId('main-proposed')).toHaveCount(0);
+    await expect(row(w.downloads.name)).toContainText('Mandatory');
+    await expect(row(w.views.name)).toContainText('Mandatory');
+    expect(await stored()).toMatchObject({
+      set: { id: w.second.id },
+      main: 'confirmed',
+      additionalSets: [{ id: w.first.id }],
+    });
+    await page.goto(at(`/services?q=${tag}`));
+    await expect(page.getByRole('row').filter({ hasText: `${tag} service` })).toBeVisible();
+    expect(
+      (
+        await api.get<{ metadata: { totalCount: number } }>(
+          `/services?q=${tag}&kpi-main=proposed&page=0&pageSize=10`,
+        )
+      ).metadata.totalCount,
+    ).toBe(0);
+
+    // "No KPI set" takes the additional sets with it.
+    await page.goto(at(`/services/${tag}-svc`));
+    await section.getByRole('button', { name: 'Change KPIs' }).click();
+    await mainSelect.selectOption({ label: 'No KPI set' });
+    await expect(section.getByRole('checkbox')).toHaveCount(0);
+    await section.getByRole('button', { name: 'Save KPIs' }).click();
+    await expect(section.getByText('This service has no KPI set.')).toBeVisible();
+    expect(await stored()).toMatchObject({ set: null, main: null, additionalSets: [] });
+    await opened.close();
+    await api.dispose();
+  });
+
+  test('a manager confirms the proposed main set as it is, and the wizard creates a service with two sets that is confirmed', async ({
+    browser,
+    playwright,
+    baseURL,
+    at,
+  }) => {
+    test.slow();
+    const api = await adminApi(playwright, baseURL, at);
+    const tag = unique('kn');
+    const w = await kpiWorld(api, tag);
+    const provider = await makeOrg(api, uniqueAbbreviation('KNA'));
+    const manager = newPerson('kpicnf');
+    await memberOf(api, playwright, baseURL, at, manager, provider, 'manager');
+    const made = await api.send('POST', '/services', {
+      slug: `${tag}-svc`,
+      name: `${tag} service`,
+      provider: provider.id,
+      kpiSet: { setId: w.first.id, extras: [], mainProposed: true },
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const opened = await pageAs(browser, baseURL, at, manager);
+    const page = opened.page;
+    await page.goto(at(`/services/${tag}-svc`));
+    const section = page.getByTestId('service-kpis');
+    // One set only: there is no other one to choose.
+    await expect(section.getByRole('button', { name: 'Choose another' })).toHaveCount(0);
+    await section
+      .getByRole('button', { name: `Confirm ${w.first.name} as the main KPI set` })
+      .click();
+    await expect(
+      section.getByText(`${w.first.name} is now the confirmed main KPI set.`),
+    ).toBeFocused();
+    await expect(section.getByTestId('main-proposed')).toHaveCount(0);
+
+    await page.goto(at('/services/new'));
+    await page.getByLabel(/^Short name/).fill(`${tag}-new`);
+    await page.getByLabel(/^Name/).fill(`${tag} new`);
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByLabel(/^Operated by/).selectOption(provider.id);
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByLabel('KPI set', { exact: true }).selectOption({ label: w.first.name });
+    await page.getByRole('checkbox', { name: w.second.name }).check();
+    await expect(page.getByRole('row').filter({ hasText: w.citations.name })).toContainText(
+      `from ${w.second.name}`,
+    );
+    await page.getByRole('button', { name: 'Create service' }).click();
+    await expect(page.getByRole('heading', { name: 'Service created' })).toBeVisible();
+    const { id } = await api.get<{ id: string }>(`/services/by-slug/${tag}-new`);
+    expect(await api.get(`/kpi/services/${id}/kpis`)).toMatchObject({
+      set: { id: w.first.id },
+      main: 'confirmed',
+      additionalSets: [{ id: w.second.id }],
+    });
+    await opened.close();
+    await api.dispose();
+  });
+});
+
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`the wizard step and the service section of the KPIs, ${scheme} theme`, () => {
     test.use({ reducedMotion: 'reduce' });
@@ -415,7 +605,12 @@ for (const scheme of ['light', 'dark'] as const) {
         slug: `${tag}-svc`,
         name: `${tag} service`,
         provider: provider.id,
-        kpiSet: { setId: w.first.id, extras: [w.citations.id] },
+        kpiSet: {
+          setId: w.first.id,
+          additionalSetIds: [w.second.id],
+          extras: [w.users.id],
+          mainProposed: true,
+        },
       });
       expect(made.status, JSON.stringify(made.body)).toBe(201);
       const opened = await pageAs(browser, baseURL, at, member);
@@ -442,13 +637,22 @@ for (const scheme of ['light', 'dark'] as const) {
       await clean('the wizard step with a set, its rows and a search');
       await page.getByRole('button', { name: `Add ${w.users.name} to this service` }).click();
       await clean('the wizard step with an extra added');
+      await page.getByRole('checkbox', { name: w.second.name }).check();
+      await expect(page.getByRole('row').filter({ hasText: w.citations.name })).toContainText(
+        `from ${w.second.name}`,
+      );
+      await clean('the wizard step with an additional set');
 
       await page.goto(at(`/services/${tag}-svc`));
       const section = page.getByTestId('service-kpis');
-      await expect(section.getByText(w.first.name)).toBeVisible();
-      await clean('the service page with the KPIs section');
+      await expect(section.getByText(`Proposed: ${w.first.name}`)).toBeVisible();
+      await clean('the service page with the KPIs section and a proposed main set');
+      await section.getByRole('button', { name: 'Choose another' }).click();
+      await expect(section.getByLabel('New main KPI set')).toBeVisible();
+      await clean('the choice of another main set');
       await section.getByRole('button', { name: 'Change KPIs' }).click();
       await expect(section.getByLabel('KPI set', { exact: true })).toBeVisible();
+      await expect(section.getByRole('checkbox', { name: w.second.name })).toBeChecked();
       await clean('the section in edit mode');
       await opened.close();
       await api.dispose();
@@ -567,6 +771,25 @@ test.describe('the calls the KPI parts add', () => {
       .annotations.push({ type: 'wizard step, a search', description: kpiCalls().join(' | ') });
     console.log(`[kpi-calls] wizard step, a search: ${kpiCalls().join(' | ')}`);
     expect(kpiCalls()).toHaveLength(1);
+
+    // An additional set is one read of its rows; taken away and chosen again it is none, and so is a swap with the main set.
+    seen.length = 0;
+    const second = page.getByRole('checkbox', { name: w.second.name });
+    const citations = page.getByRole('row').filter({ hasText: w.citations.name });
+    await second.check();
+    await expect(citations).toContainText('Recommended');
+    await second.uncheck();
+    await expect(citations).toHaveCount(0);
+    await second.check();
+    await expect(citations).toContainText('Recommended');
+    await page.getByLabel('KPI set', { exact: true }).selectOption({ label: w.second.name });
+    await expect(page.getByRole('checkbox', { name: w.first.name })).toBeChecked();
+    test.info().annotations.push({
+      type: 'wizard step, an additional set chosen',
+      description: kpiCalls().join(' | '),
+    });
+    console.log(`[kpi-calls] wizard step, an additional set chosen: ${kpiCalls().join(' | ')}`);
+    expect(kpiCalls()).toEqual([`GET /kpi/sets/${w.second.id}`]);
     await opened.close();
     await api.dispose();
   });

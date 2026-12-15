@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The widget `kpi-set` of the create wizard: the editor of the KPIs, over the value `{ setId, extras }`. The sets to
+  // The widget `kpi-set` of the create wizard: the editor of the KPIs, over the value `{ setId, additionalSetIds, extras }`. The sets to
   // choose from came with the schema (the field's `choices`), so the step asks the API for nothing until a set is
   // chosen. An empty choice is no value at all, so a service without a KPI set sends nothing.
   import { getWizardFieldContext, type WidgetProps } from '@scorpion/ui-kit';
@@ -25,8 +25,7 @@
   <KpiEditor
     {id}
     {sets}
-    setId={current.setId}
-    extras={current.extras}
+    value={current}
     known={[]}
     {disabled}
     {errors}

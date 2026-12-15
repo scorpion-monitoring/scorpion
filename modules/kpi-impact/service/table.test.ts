@@ -98,6 +98,7 @@ describe('who may read the table', () => {
       [
         'advice',
         'headline',
+        'mainProposed',
         'months',
         'monthsWithValue',
         'name',
