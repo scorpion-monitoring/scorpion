@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.22.0
+
+### Minor Changes
+
+- 92db2e0: Services gain **identifiers in other systems**, and the SRP sync puts each service's **SRP id** on it.
+
+  - **The SRP id on a service.** In the `denbi` and `full` images, the service page now shows the service's id in the de.NBI Service Registration Platform under "SRP id", and the edit form shows it read-only under "Identifiers in other systems". Nobody types it: the SRP sync keeps it. A sync sets it on the service of a linked (or newly created) record whose SRP status is updated (`approved` by default), and removes it when the record is terminated (`deprecated`); held and reported statuses keep it. On the SRP matching page, linking a record to another service moves the id there, and undoing a link (or deciding "ignore" or "new" instead) removes it. A service holds one SRP id, and an SRP id is on one service at most.
+  - **After the upgrade, run the sync once** (or wait for the daily job): the first sync sets the SRP id on every linked, approved service, also those whose SRP data did not change; the next one writes nothing. `scorpion srp-sync` prints how many SRP ids it set and removed, and so does the job's result. A record whose SRP id is not in the SRP's usual form (a UUID) keeps its link and its other writes and is reported as "SRP id not set or removed".
+  - Each SRP id that is set or removed is an entry in the audit trail (`registry.services.identifier.set` or `.removed`), naming the sync's account or the administrator who decided the link.
+  - `GET /api/internal/services/{id}` and the other routes that return a service answer a new field `identifiers` (scheme, label, value, link, whether it can be edited). The public API v1 does not change.
+  - One migration adds the table `svc_service_identifier`.
+
+- cd63ece: A new module, **`osiris`**, prepares importing the publications of services from an **OSIRIS** instance, and the **`denbi` image now includes `bibliometrics`** (publications and citations).
+
+  - **What `osiris` does in this release: nothing on its own.** It reads the OSIRIS Portfolio API only when an administrator has set both its address (setting "OSIRIS address" of `osiris`, empty by default) and its key (`scorpion set-secret osiris.api-key`, the OSIRIS setting `portfolio_apikey`; the value is asked for). Without either, its commands stop before any request and store nothing. It has no job, page or route yet and writes no publication; the import follows in a later release.
+  - **An OSIRIS infrastructure is one service.** `osiris` finds a service's infrastructure by the service's identifier of the scheme its setting "Identifier scheme" names: `denbi` by default, the SRP id that the SRP sync puts on each linked, approved service. Run the SRP sync once after upgrading, if you have not since the release that added SRP ids.
+  - **`scorpion osiris-dry-run`** reads, for every service with such an identifier, the activities OSIRIS lists and the details of its publications, and prints the counts: services found and not found in OSIRIS, activities, publications with and without a DOI, affiliated ones, and how many rows still carry their id only as `_id` (expected for every row with the current OSIRIS release). It stores the run and its problem lines (service not in OSIRIS, a list or detail that could not be read, a row without a readable id or of a wrong shape, a publication without a DOI) and keeps what it read in a cache, so a publication with a DOI is never read twice. It writes no publication and changes no service.
+  - **`scorpion osiris-account`** creates the account `osiris-sync` (Admin, a random password shown nowhere) that the import will write as, or reports the one it finds; it never gives a role to an account it finds.
+  - **`bibliometrics` in the `denbi` image.** de.NBI instances get the publications list of a service and the publications and citations features. No DOI goes to a citation source until a service's provider opts in, which no provider has by default. The publication lookup at doi.org (title, authors, date of a DOI that is added) is on by default, as in `full`; turn off "Look up publications" in the settings of `bibliometrics` to make no request at all. The `denbi` image now holds the same modules as `full`; `nfdi` holds neither `bibliometrics`, `denbi.srp` nor `osiris`.
+  - One migration adds the tables `osiris_activity`, `osiris_run` and `osiris_problem`. On a `denbi` instance the upgrade also creates the tables of `bibliometrics` (`biblio_*`) for the first time.
+
+- f2a000b: **Publications from OSIRIS are imported every week** in the `denbi` and `full` images.
+
+  - **The weekly import.** The new job `osiris.import` runs on Mondays at 02:00 UTC (and once when its schedule is created). It adds each publication with a DOI that OSIRIS lists for an infrastructure to the service whose SRP id is that infrastructure's id, and removes a publication the import added once OSIRIS stops listing it for that infrastructure (or changes its DOI: the new one is added). **A publication a person added is never removed**, also when OSIRIS lists the same DOI. A publication the import added and a person removed comes back at the next import: change it in OSIRIS instead. Publications without a DOI are counted and skipped.
+  - **Without the OSIRIS address and key it does nothing**: no request, no run, one line in the log. Set the address in the settings of osiris and store the key with `scorpion set-secret osiris.api-key`.
+  - **Before the first import, run `scorpion osiris-account`**: it creates the account `osiris-sync` (Admin) that the import writes as, so the audit trail names it. Without the account the import stores a run with the reason and writes nothing. `scorpion osiris-import` runs the import at once and prints its counts; `scorpion osiris-dry-run` still reads without writing.
+  - **Large removals are held.** When OSIRIS stops listing more than 2 of a service's imported publications and more than half of them (settings "Hold removals above this number" and "… share"), nothing is removed for that service: the removals wait for an administrator with the new permission `osiris.admin` (Admin only). The page to release or keep them comes with the next release. Nothing is removed for a service either when its list could not be read completely or holds a row OSIRIS sent without an id.
+  - **doi.org lookups.** While bibliometrics' setting "Look up publications" is on (the default), each DOI the import adds is looked up at doi.org, as when a person adds one; the first import costs one lookup per DOI it adds.
+  - A publication's details are now read again from OSIRIS after "Read a publication again after (days)" (30), also one that had a DOI, so a changed DOI is seen.
+  - The event `osiris.run.finished@1` (ids and counts only) is emitted for each dry run and import. One migration adds the tables `osiris_import` and `osiris_held_removal`.
+
+- 0a7a009: **The OSIRIS import has a report, held removals can be decided, and the publications list says what came from OSIRIS.**
+
+  - **The report.** Administration → "OSIRIS imports" (`/admin/osiris/runs`, Admin only, permission `osiris.admin`) lists the dry runs and imports with their counts, the failure reason of a stopped run and the held removals that wait. A run's page shows its counts, its problems grouped by kind, and the held removals per service with the publications' DOIs and titles.
+  - **Releasing and keeping held removals.** On a run's page, "Remove" (after a confirmation) removes a service's held publications as the administrator who clicks it, so the audit trail names that person; "Keep" keeps them and the import never removes them. The page says what happened, including publications removed meanwhile ("gone already") and ones a later import saw again ("left alone"). Only the newest undecided set of a service waits: an import that reads a service completely replaces its older undecided sets.
+  - **"From OSIRIS" on a service's publications.** A publication the import added shows "From OSIRIS", and to those who may change it the hint "Change this publication in OSIRIS; it comes back at the next import otherwise." A publication a person added that OSIRIS lists too shows "Also in OSIRIS".
+  - **Internal API.** New routes `GET /api/internal/osiris/runs`, `.../runs/{runId}/problems`, `.../runs/{runId}/held` and `POST .../runs/{runId}/held/{serviceId}/release` and `.../dismiss`, all `osiris.admin`. The internal publications list answers a new field `origins` on each publication (empty without the osiris module). No change to the public API v1 and no migration.
+
 ## 0.21.0
 
 ### Minor Changes
