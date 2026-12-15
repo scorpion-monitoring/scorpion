@@ -199,6 +199,32 @@ Sprint 2 needs sprint 1 merged. Sprint 3's UI work can start once sprint 1's cli
 **Done when:** on a local `full` instance, a service with _Database_ and _Web_ shows `A` mandatory (from _Database_) and `B`
 recommended on its page, and every existing e2e test of `kpi-framework.spec.ts` passes unchanged.
 
+**As built (sprint 1, 2026-12-15, branch `feature/m16d-kpi-several-sets`):** the model of §5 with these differences and additions.
+
+- **`strongerNecessity(first, second)` has no `preferA`.** The first argument wins a tie; `merge.ts` passes the main set first and the others by
+  name, so the rule is in the order and not in a flag.
+- **`main` is on `effectiveSet`, not on `effectiveOf`.** `effectiveOf` also serves past months, where the main set's state is not stored (the history
+  holds the sets, not who confirmed them).
+- **`fields` names `main` only when the state proposed/confirmed moved**, and always on `confirmMain`. A person's change from one confirmed set to
+  another stays `['set']`, as today. Confirming a set that is confirmed already stamps it again and is audited.
+- **422 `additionalSetIds` also covers the stored ones:** `setId: null` without `additionalSetIds` is refused while the service has additional sets. The
+  caller clears them with `additionalSetIds: []`.
+- **A swap leaves the stored extras alone**, also one that a set holds: `mergeEffective` drops it from the list.
+- **The public v1 filter follows D2.** `GET /api/v1/services?category=` finds a service by its additional sets too, while the field `category` stays
+  the main set's name. The shape is unchanged; the mismatch is in `docs/backlog.md`.
+- **`canChangeSet` left the response schema** of `GET` and `PUT /kpi/services/{id}/kpis` (internal API; never sent, see §1).
+- **The 409 of a set's deletion** has a new count `additionalServices`, so `SetEdit.svelte` and `messages.ts` got its words. That is the one UI change
+  beyond work item 8.
+- **The history's trigger is untouched**, so it does not refuse an update of `additional_sets` (§1); in `docs/backlog.md`.
+- **`denbi.srp`:** no production code changed. Three typed stubs in `sync.test.ts` got `confirmMain`.
+- **`docs/security/authorization.md`** has the new route, so the pull request needs the label of §4.
+- **Until sprint 3** the editor and the wizard step know the main set only: the editor sends no `additionalSetIds`, which keeps the stored ones.
+
+**For sprint 2:** until then `denbi.srp` writes main sets through the writer without `mainProposed`, so on an instance that ran sprint 1's build a
+set that the sync chose is **confirmed by the `srp-sync` account** (`confirmedBy` = `updatedBy`), not by the backfill. Step 1 of the upgrade (§5) asks for
+`confirmedBy` null and would miss it: it has to accept `confirmedBy` null **or** the `srp-sync` account. An upgrade from `0.22.0` straight to the release
+is not affected.
+
 ## 8. Sprint 2: `denbi.srp` maps categories to sets
 
 **Work items**
