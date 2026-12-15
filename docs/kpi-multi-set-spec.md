@@ -181,7 +181,8 @@ extras alone. A record without a mapped category keeps its sets and extras, as t
 
 1. **`kpi.framework` migration:** the new table and columns. Every existing main set becomes **confirmed** with
    `main_confirmed_by` null: `kpi.framework` cannot tell a set that a person chose from one the sync wrote.
-2. **The first run of `denbi.srp` after the upgrade**, for each linked service:
+2. **The first run of `denbi.srp` after the upgrade**, for each linked service (as built, the first run that visits its record with a mapped category; what is
+   stored decides, see the [plan](m16d-plan.md) §5):
    - if its main set was last written by the `srp-sync` account (`kpi.framework` answers who last wrote it, through a new
      trusted read `mainStateAsSystem`), mark it proposed again: it came from the lowest-id rule, not from a person;
    - turn the extras listed in `denbi_srp_sync_extra` into additional sets (§5.1) and remove them from the extras;

@@ -68,12 +68,12 @@ stored with it), 2 no key stored or a wrong argument. A dry run never makes the 
 All mappings are settings, so no institute, category, centre or status is in the code. They are lists of pairs (the settings
 form edits lists, not maps), and a key may appear once per list.
 
-| Setting          | Pair                                                 | Rule                                                                                                                                                   |
-| ---------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `statusActions`  | SRP status → `update`, `hold`, `report`, `terminate` | Defaults as in spec §3; `report` keeps a linked service and lists it (`rejected`). A status not listed: nothing, reported                              |
-| `categorySets`   | SRP category id → KPI set slug                       | The mapped category with the **lowest id** gives the KPI set; every other mapped category adds its indicators as extras (spec §5.1). Leave out Toolbox |
-| `institutes`     | SRP host institute label → provider                  | Exact label (trimmed). Several labels may name one provider. Unknown: never guessed, reported                                                          |
-| `serviceCenters` | SRP service center id → consortium                   | Unknown: the service is written without that consortium, reported                                                                                      |
+| Setting          | Pair                                                 | Rule                                                                                                                                            |
+| ---------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `statusActions`  | SRP status → `update`, `hold`, `report`, `terminate` | Defaults as in spec §3; `report` keeps a linked service and lists it (`rejected`). A status not listed: nothing, reported                       |
+| `categorySets`   | SRP category id → KPI set slug                       | Every mapped category gives the service its KPI set: one main set, the others additional ([below](#categories-and-kpi-sets)). Leave out Toolbox |
+| `institutes`     | SRP host institute label → provider                  | Exact label (trimmed). Several labels may name one provider. Unknown: never guessed, reported                                                   |
+| `serviceCenters` | SRP service center id → consortium                   | Unknown: the service is written without that consortium, reported                                                                               |
 
 Next to them, `terminatedStage` (default `TERM`, a key of the stage vocabulary) is the stage `terminate` sets, and
 `newServiceStage`, `newServicePublic` and `contactType` say what a created service gets. A KPI set slug that names no set is
@@ -122,7 +122,8 @@ stores the categories, labels and centers it saw in its summary, so a sync run f
 | `several-licences`       | More than one licence; the first is used (cleanup list)                              |
 | `field-rejected`         | A value this instance's field rules refuse; that field is left out                   |
 | `logo-failed`            | The logo could not be fetched (a reason code) or core.blob refused it; icon kept     |
-| `too-many-extras`        | More than 200 extras (`MAX_EXTRAS`); none of the record's KPIs is written            |
+| `too-many-sets`          | More than 21 KPI sets (one main, `MAX_ADDITIONAL_SETS`); none of its KPIs is written |
+| `too-many-extras`        | Only in runs stored before M16d, when the sync still added extras                    |
 | `write-failed`           | The services refused or failed the record's write; nothing of the record is written  |
 | `identifier-failed`      | The SRP id could not be set on or removed from the service (an id that is no UUID)   |
 | `mapping-invalid`        | A mapping names an organisation or a KPI set that does not exist (or a wrong type)   |
@@ -202,20 +203,16 @@ reason, 2 no key or a wrong argument.
 
 A run reads every page, stores the records it saw, then handles each record **in one transaction** as the account `srp-sync`:
 
-- **Skip.** A linked record whose SRP `updated_at` and mapped values (a hash, which covers the mappings and the KPI sets'
-  indicators too) are what the sync last wrote is not written; its problem lines are reported again.
+- **Skip.** A linked record whose SRP `updated_at` and mapped values (a hash, which covers the mappings and which KPI sets they
+  give, in the SRP's order, but not the indicators of those sets) are what the sync last wrote is not written; its problem lines are reported again.
 - **Status.** The action of its status (spec §3). `update` of a linked service writes only what differs (read with `get`
   first): name, description (plain text), website, `sameAs`, licence, contact point, provider (kept when the label is not
   mapped), consortium (kept when the center is unknown; none when the SRP has none). `update` of an unlinked record creates a
   service only while **Create new services** is on or the record is decided `new`, and only with a mapped provider and a
   `newServiceStage`; its slug comes from the name (`-2`, `-3` when taken), set once. `terminate` sets `terminatedStage` and
   nothing else; nothing is deleted.
-- **KPIs.** The set of the first mapped category and, as extras, the indicators of the other mapped categories' sets that
-  the first lacks (spec §5.1), through `kpi.framework`; written only when the set or the extras differ, so the history gets a
-  row only for a real change. **The sync owns only the extras it added** (plan D6, table `denbi_srp_sync_extra`): each run
-  sets the extras to (the current extras minus those it added last time) plus today's category extras, and stores what it
-  added. An extra a provider chose by hand stays; the extras of a category removed in the SRP go. A record without a mapped
-  category keeps its KPI set and extras.
+- **KPIs.** The KPI sets of its categories ([below](#categories-and-kpi-sets)), through `kpi.framework`; written only when they
+  differ, so the history gets a row only for a real change.
 - **Own tables.** The SRP's Markdown description (`denbi_srp_description`, for a later Markdown description; the service
   gets the plain text) and the EDAM topics and operations (`denbi_srp_edam_term`).
 - A record that fails (`write-failed`) leaves nothing of itself behind, and the run goes on with the next one.
@@ -231,6 +228,45 @@ next run. An empty `logo_url` keeps the icon. A created service is made public a
 The run stores its report (counts and problem lines) and emits `denbi.srp.run.finished@1` with `mode: 'sync'`; a run in which
 no record changed writes nothing else and emits no other event. Two runs at once cannot create a service twice: the link of
 the record is locked and checked inside the record's transaction.
+
+## Categories and KPI sets
+
+A service has one main KPI set and up to 20 additional ones (ADR-0063; the model is in the README of `kpi.framework`). Every
+mapped category of a record gives the service its set, each once (`service/category.ts`, pure):
+
+- **The main set** is the one the service has, proposed or confirmed, as long as one of the record's categories gives it. Otherwise
+  it is the set of the first mapped category in the order the SRP lists them, marked as **proposed**: the SRP does not say which
+  category is the main one, so a manager of the provider or an Admin confirms it. `mainSetOf()` is the only place that chooses.
+- **The additional sets** are the other mapped sets. A set that a person added and that no category gives is removed by the next run
+  that visits the record: the SRP owns the categories.
+- **The extras** are what people chose. The sync does not touch them.
+- A change of the order of the categories writes nothing. A record without a mapped category keeps its sets and extras. A record
+  mapped to more than 21 sets keeps them too and is reported (`too-many-sets`).
+- A created service gets its sets through the wizard field `kpiSet`, in the transaction of the create, with a proposed main set.
+- The run passes `mainProposed` to `serviceKpis.set` only when it chose the main set, so it never undoes a confirmation.
+
+A person's change of the sets is not in the hash: the sync sees it when the SRP record changes the next time.
+
+The run counts `mainProposed` (services whose main set it proposed, created ones too) and `converted` (below) in its summary, the
+command's output and the job's result.
+
+### The upgrade
+
+Before M16d the category with the lowest id gave the only set, and the sync added the indicators of the other categories as extras,
+which it remembered in `denbi_srp_sync_extra`. A run converts such a service when it visits its record with a mapped category. What
+is stored decides, not a date or a first run:
+
+- A confirmed main set that the account `srp-sync` wrote last, and that the migration (`confirmedBy` null) or that account confirmed,
+  is proposed again: the lowest id picked it, no person. One that a person chose or confirmed stays confirmed.
+- The extras in `denbi_srp_sync_extra` are removed from the service, their sets come in as additional sets, and the rows are
+  deleted, all in the record's transaction. The provider's own extras stay.
+
+It is one change per service: one history row, one event and at most one notice. A service that only gets its main set proposed again
+keeps its KPIs, so it gets the event (the audit) and neither a history row nor a notice. **A KPI can become `recommended` or
+`mandatory` that was `optional`:** as an extra it had lost the necessity its set gives it.
+
+A terminated record, one without a mapped category, one on hold and one that fails are not converted: their services keep their KPIs
+and their rows until a run visits them with a mapped category. Nothing writes new rows, so the table can be dropped once it is empty.
 
 ## The SRP id on the service
 
@@ -292,14 +328,15 @@ type, which the OpenAPI diff counts as breaking (a v2 question; `docs/backlog.md
 
 ## The notice to the provider
 
-When the sync **changes the KPI set or the extras** of a linked service (a change of its categories in the SRP), every approved
-member of the service's provider (registry.organisations' `listApprovedMemberIdsAsSystem`, read when it is sent) with an active
-account gets the notice `denbi.srp.kpis-changed`: an inbox item and, unless they switched the category `srp-sync` off, a mail in
-their language (English or German). It names the service, the KPI set it has now and the one before, and the number of extras,
-and links to the service; it names nobody.
+When the sync **changes the KPI sets** of a linked service, every approved member of the service's provider
+(registry.organisations' `listApprovedMemberIdsAsSystem`, read when it is sent) with an active account gets the notice
+`denbi.srp.kpis-changed`: an inbox item and, unless they switched the category `srp-sync` off, a mail in their language (English or
+German). It names the service, its main set and the one before, the additional sets and the number of extras, and links to the
+service; it names nobody. It also says when the main set is only proposed and has to be confirmed, and when a main set that a person
+had confirmed was replaced because none of the service's categories gives it any more.
 
 - It is written **in the record's transaction** (core.notifications' outbox): a record that fails or rolls back sends nothing.
-- Only a KPI write sends it: a run that writes nothing, or a change of metadata only, sends none. One change, one notice per
-  person.
+- Only a change of the sets sends it: a run that writes nothing, a change of metadata only, or a main set that the upgrade only
+  proposes again sends none. One change, one notice per person.
 - A service the sync **creates** gets none: it had no KPIs to change, and its provider learns of it from the service itself.
 - The sync's own account is never a recipient.

@@ -1409,10 +1409,7 @@ What sprint 1 of the SRP sync (`denbi.srp`) found outside its scope. Sprints 2 t
   `runCommand` reuse the built services, or refuse it on a started kernel.
 - **Long SRP descriptions.** A description longer than 4,000 characters as plain text is refused (`field-rejected`, the field
   kept). Decide whether to cut it instead once the dry run against the real SRP shows how many there are.
-- **SRP extras keep no necessity.** A service in several SRP categories gets the indicators of its other categories as extras
-  (spec §5.1, 2026-12-09), and an extra is always `optional`: an indicator another category requires is optional for that
-  service. A per-service necessity of an extra would need a change to `kpi-framework` (see "The extras of a service are not
-  checked against the set's necessity").
+- **SRP extras keep no necessity.** Done in M16d (ADR-0063): the sets of the other categories are additional sets of the service.
 - **SRP matching: a link whose service is deleted.** The dry run reports it (`link-broken`) and the page shows "the linked
   service no longer exists"; the link stays until an admin decides again. Undoing it when registry.services deletes a service
   would need a listener on its deletion event.
@@ -1507,6 +1504,14 @@ What sprint 1 of M16d (the model in `kpi.framework`) found outside its scope. Wh
 - **The public `category` filter finds more than `category` says.** Since sprint 1, `GET /api/v1/services?category=Web` also returns a service that has
   _Web_ as an additional set, while its `category` names its main set. A v1 field with all the sets of a service (additive, plan §12) would let a
   client see why.
+
+- **Drop `denbi_srp_sync_extra`** (sprint 2; plan §12), in the release after `0.23.0` at the earliest, and **only when it is empty**. A service whose SRP
+  record is terminated, on hold or without a mapped category keeps its rows until a run visits it with one. The migration has to check that and stop,
+  or turn the rows that are left into the provider's own extras by leaving the service's extras as they are. The step "the sync's own choice" of
+  `kpiChange()` in `denbi.srp` can go with it.
+- **A confirmation during a sync run can be lost.** The run reads a service's KPIs just before the record's transaction. A person who confirms the main
+  set between that read and the write gets it proposed again, if the same run converts the service. It needs the conversion and the click within
+  milliseconds, and a service is converted once. Closing it needs a compare-and-set in `serviceKpis.set`.
 
 ## From the lint split (2026-12-15)
 

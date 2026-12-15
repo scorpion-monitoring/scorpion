@@ -110,7 +110,7 @@ export const settingsSchema = z.strictObject({
   categorySets: uniqueBy(categoryRow, 'categoryId', 200).default([]).meta({
     title: 'Categories and KPI sets',
     description:
-      "Which KPI set each SRP category gives a service. Of a record's categories, the mapped one with the lowest id is used; leave out a category that gives no KPI set (Toolbox).",
+      'Which KPI set each SRP category gives a service. A service gets the set of every mapped category of its record: one is its main set, the others are additional sets. Leave out a category that gives no KPI set (Toolbox).',
     group: 'Mappings',
     order: 2,
   }),
