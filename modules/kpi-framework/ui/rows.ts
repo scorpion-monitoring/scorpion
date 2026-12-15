@@ -64,3 +64,16 @@ export function badgeCounts(
     .map((key) => ({ key, count: counts[key]! }));
   return [...known, ...rest];
 }
+
+/**
+ * The names of the sets that gave a row of the effective list its necessity: those that hold the indicator with the very term
+ * the row has. `sets` are the service's sets (main first); a set that is not among them is left out.
+ */
+export function necessitySets(
+  row: { necessity: string; sets: readonly { setId: string; necessity: string }[] },
+  sets: readonly ({ id: string; name: string } | null)[],
+): string[] {
+  return row.sets
+    .filter((holder) => holder.necessity === row.necessity)
+    .flatMap((holder) => sets.find((set) => set?.id === holder.setId)?.name ?? []);
+}

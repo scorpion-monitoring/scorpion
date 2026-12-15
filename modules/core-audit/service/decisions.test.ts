@@ -148,6 +148,10 @@ describe('the audit decision for every declared event', () => {
     const change = { serviceId: 'svc-1', setId: 'set-1', fields: ['set'], actorId: 'user-1' };
     expect(kpis.actor(change)).toEqual({ kind: 'user', userId: 'user-1' });
     expect(kpis.subject(change)).toEqual({ type: 'service', id: 'svc-1' });
+    // A confirmation of the main set changes no KPI: this event is the only trace of it, so it is logged like any other (M16d, D4).
+    const confirmed = { ...change, fields: ['main'] };
+    expect(kpis.actor(confirmed)).toEqual({ kind: 'user', userId: 'user-1' });
+    expect(kpis.subject(confirmed)).toEqual({ type: 'service', id: 'svc-1' });
   });
 
   it('marks a membership that ends as critical when an Admin or a manager ended it, not when the person left', () => {

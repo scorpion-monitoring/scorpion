@@ -84,7 +84,16 @@
 
   const rows = $derived(
     mergeEffective(
-      setRows,
+      {
+        main: setId
+          ? {
+              setId,
+              setName: sets.find((option) => option.id === setId)?.name ?? '',
+              rows: setRows,
+            }
+          : null,
+        additional: [],
+      },
       extras.flatMap((extra) => (learned[extra] ? [learned[extra]] : [])),
     ),
   );

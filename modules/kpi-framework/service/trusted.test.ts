@@ -233,3 +233,97 @@ describe('servicesOfSetAsSystem', () => {
     expect(await w.kpi.servicesOfSetAsSystem('x')).toEqual([]);
   });
 });
+
+describe('servicesOfSetAsSystem with additional sets (M16d, D6)', () => {
+  it('lists a service that has the set as an additional one, and once when it has it both ways', async () => {
+    const w = await serviceWorld(await h.start());
+    const [asAdditional, both, neither] = [
+      await serviceWorld(w),
+      await serviceWorld(w),
+      await serviceWorld(w),
+    ];
+    const set = await makeKpiSet(w.pool, { name: uniq('set') });
+    const main = await makeKpiSet(w.pool, { name: uniq('main') });
+    await makeServiceKpis(w.pool, { serviceId: w.svc.id, setId: set.id });
+    await makeServiceKpis(w.pool, {
+      serviceId: asAdditional.svc.id,
+      setId: main.id,
+      additionalSetIds: [set.id],
+    });
+    // The writer never stores the main set among the additional ones; the read does not rely on it.
+    await makeServiceKpis(w.pool, {
+      serviceId: both.svc.id,
+      setId: set.id,
+      additionalSetIds: [set.id],
+    });
+    await makeServiceKpis(w.pool, { serviceId: neither.svc.id, setId: main.id });
+    expect(await w.kpi.servicesOfSetAsSystem(set.id)).toEqual(
+      [w.svc.id, asAdditional.svc.id, both.svc.id].sort(),
+    );
+  });
+});
+
+describe('mainStateAsSystem', () => {
+  it('says whether the main set is confirmed, by whom and who last wrote it; null without one or for a bad id', async () => {
+    const w = await serviceWorld(await h.start());
+    const set = await makeKpiSet(w.pool, { name: uniq('set') });
+    const other = await makeKpiSet(w.pool, { name: uniq('other') });
+    const { admin, manager } = w.people;
+    expect(await w.kpi.mainStateAsSystem(w.svc.id)).toBeNull();
+    expect(await w.kpi.mainStateAsSystem('x')).toBeNull();
+    await w.kpi.serviceKpis.set(
+      admin,
+      w.svc.id,
+      { setId: set.id, extras: [] },
+      { mainProposed: true },
+    );
+    expect(await w.kpi.mainStateAsSystem(w.svc.id)).toEqual({
+      setId: set.id,
+      confirmed: false,
+      confirmedBy: null,
+      updatedBy: admin.userId,
+    });
+    // Another person's additional set does not make them the one who wrote the main set.
+    await w.kpi.serviceKpis.set(manager, w.svc.id, {
+      setId: set.id,
+      additionalSetIds: [other.id],
+      extras: [],
+    });
+    expect((await w.kpi.mainStateAsSystem(w.svc.id))?.updatedBy).toBe(admin.userId);
+    await w.kpi.serviceKpis.confirmMain(manager, w.svc.id, { setId: set.id });
+    expect(await w.kpi.mainStateAsSystem(w.svc.id)).toEqual({
+      setId: set.id,
+      confirmed: true,
+      confirmedBy: manager.userId,
+      updatedBy: manager.userId,
+    });
+  });
+});
+
+describe('the other readers of a service with several sets', () => {
+  it('give the union to the effective list and the main set alone to the headline', async () => {
+    const w = await serviceWorld(await h.start());
+    const a = await makeIndicator(w.pool, { name: uniq('a') });
+    const main = await makeKpiSet(w.pool, {
+      name: uniq('main'),
+      indicators: [{ indicatorId: a.id, necessity: 'optional' }],
+    });
+    const additional = await makeKpiSet(w.pool, {
+      name: uniq('additional'),
+      indicators: [{ indicatorId: a.id, necessity: 'mandatory' }],
+      evaluation: { indicatorId: a.id, aggregate: 'sum' },
+    });
+    await makeServiceKpis(w.pool, {
+      serviceId: w.svc.id,
+      setId: main.id,
+      additionalSetIds: [additional.id],
+    });
+    const rows = await w.kpi.effectiveIndicatorsAsSystem(w.svc.id);
+    expect(rows.map((row) => [row.indicatorId, row.necessity])).toEqual([[a.id, 'mandatory']]);
+    expect(rows[0]).not.toHaveProperty('sets');
+    expect(await w.kpi.evaluationOfServiceAsSystem(w.svc.id)).toEqual({
+      setId: main.id,
+      headline: null,
+    });
+  });
+});

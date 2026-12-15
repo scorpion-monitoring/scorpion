@@ -1495,3 +1495,21 @@ What sprint 4 of M16c (the report and "From OSIRIS") found outside its scope.
   report should keep showing what was removed, `osiris_held_removal` needs the DOI (the import row's `doi`) copied in at hold time.
 - **A filter "From OSIRIS" on the publications list.** The label is per page (one registry call per page); filtering or sorting by
   origin would need the registry to answer for a whole service, or a facet contributed by `osiris`.
+
+## Several KPI sets per service, follow-ups (M16d sprint 1, docs/m16d-plan.md)
+
+What sprint 1 of M16d (the model in `kpi.framework`) found outside its scope. What the plan itself leaves out is in its §12.
+
+- **The append-only trigger of the KPI history does not know `additional_sets`.** `kpif_service_kpi_history_guard` (migration `0002`) compares the
+  columns by name, and sprint 1 was to leave it alone. So the one update it allows, closing the open row, could change `additional_sets` in the same
+  statement without being refused; every other update and every delete is still refused. The one writer never does it. A migration that replaces the
+  function with the column added to its comparison closes the gap, with a case in `db/constraints.test.ts`.
+- **The public `category` filter finds more than `category` says.** Since sprint 1, `GET /api/v1/services?category=Web` also returns a service that has
+  _Web_ as an additional set, while its `category` names its main set. A v1 field with all the sets of a service (additive, plan §12) would let a
+  client see why.
+
+## From the lint split (2026-12-15)
+
+- **The shards of CI are uneven.** On `dev` the end-to-end shards took 267 to 847 s and the unit shards 219 to 410 s (one run, 2026-12). A run takes as
+  long as its slowest shard, so splitting the end-to-end specs by their duration would shorten every run; the memory of the tests is no problem (under
+  200 MB of heap for each worker measured, and about 260 MB for its Postgres).

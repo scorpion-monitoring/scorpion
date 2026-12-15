@@ -11,7 +11,7 @@ import {
 } from '@scorpion/testing';
 import { describe, expect, it } from 'vitest';
 import { useKpi, type KpiStarted } from '../test/harness.ts';
-import { breakOutbox, payloads, rejection, stored, uniq } from '../test/world.ts';
+import { breakOutbox, payloads, rejection, stored, storedSets, uniq } from '../test/world.ts';
 
 const h = useKpi();
 
@@ -109,6 +109,39 @@ describe('the wizard step and the field type kpi-set', () => {
     ]);
   });
 
+  it('creates the service with additional sets and a proposed main set in its transaction (D3)', async () => {
+    const { s, services, admin, set, other, b, body } = await start();
+    const created = await services.create(
+      admin,
+      body({
+        kpiSet: {
+          setId: set.id,
+          additionalSetIds: [other.id],
+          extras: [b.id],
+          mainProposed: true,
+        },
+      }),
+    );
+    expect(await storedSets(s.pool, created.id)).toEqual({
+      main: { setId: set.id, confirmed: false, confirmedBy: null, updatedBy: admin.userId },
+      additional: [other.id],
+    });
+    const view = await s.kpi.serviceKpis.get(admin, created.id);
+    expect(view.main).toBe('proposed');
+    const events = (await payloads(s.pool, 'kpi.serviceSet.changed@1')).filter(
+      (event) => event.serviceId === created.id,
+    );
+    expect(events.map((event) => event.fields)).toEqual([
+      ['set', 'additionalSets', 'extras', 'main'],
+    ]);
+    // A person who picks a set in the wizard chose it: confirmed, by them.
+    const chosen = await services.create(admin, body({ kpiSet: { setId: set.id, extras: [] } }));
+    expect((await storedSets(s.pool, chosen.id)).main).toMatchObject({
+      confirmed: true,
+      confirmedBy: admin.userId,
+    });
+  });
+
   it('creates a service without a set when the step is left empty, and writes nothing for it', async () => {
     const { s, services, admin, body, count } = await start();
     const before = await count('kpif_service_set');
@@ -126,6 +159,8 @@ describe('the wizard step and the field type kpi-set', () => {
     for (const kpiSet of [
       { setId: ghost, extras: [] },
       { setId: set.id, extras: [ghost] },
+      { setId: set.id, additionalSetIds: [ghost], extras: [] },
+      { setId: null, additionalSetIds: [set.id], extras: [] },
       { setId: 'nonsense', extras: [] },
       { setId: set.id },
       'a set',
@@ -219,6 +254,34 @@ describe('the facet kpi-set', () => {
     if (empty) expect(empty.label).toBe('No KPI set');
   });
 
+  it('counts and finds a service under its main and its additional set, and never as one without (D2)', async () => {
+    const { s, services, admin, set, other, provider } = await start();
+    const several = await makeService(s.pool, { provider: provider.id });
+    const single = await makeService(s.pool, { provider: provider.id });
+    await makeServiceKpis(s.pool, {
+      serviceId: several.id,
+      setId: set.id,
+      additionalSetIds: [other.id],
+    });
+    await makeServiceKpis(s.pool, { serviceId: single.id, setId: other.id });
+    const counts = async (filters: Record<string, string[]>) => {
+      const facet = (await services.facets(admin, { filters })).find((f) => f.id === 'kpi-set')!;
+      return new Map(facet.values.map((value) => [value.key, value.count]));
+    };
+    const all = await counts({});
+    expect([all.get(set.id), all.get(other.id)]).toEqual([1, 2]);
+    const ids = async (values: string[]) =>
+      (await services.list(admin, { filters: { 'kpi-set': values } }, PAGE)).services.map(
+        (row) => row.id,
+      );
+    expect(await ids([set.id])).toEqual([several.id]);
+    expect((await ids([other.id])).sort()).toEqual([several.id, single.id].sort());
+    // Both of its sets chosen: the service is one row, not two.
+    const both = await services.list(admin, { filters: { 'kpi-set': [set.id, other.id] } }, PAGE);
+    expect(both.total).toBe(2);
+    expect(await ids([':none'])).not.toContain(several.id);
+  });
+
   it('filters the catalogue by a set, by none, and by several; an unknown key is 422', async () => {
     const { s, services, admin, set, other, provider } = await start();
     const one = await makeService(s.pool, { provider: provider.id });
@@ -260,5 +323,22 @@ describe('the category of the v1 row', () => {
     const unknown = await rejection(services.listV1(system, { category: ['No such set'] }, PAGE));
     expect(unknown.status).toBe(422);
     expect(unknown.errors?.[0]).toMatchObject({ in: 'query', path: 'category' });
+  });
+});
+
+describe('the category of the v1 row of a service with several sets', () => {
+  it('names the main set, and the filter finds the service by either name, as the facet does', async () => {
+    const { s, services, admin, set, other, provider } = await start();
+    const svc = await makeService(s.pool, { provider: provider.id });
+    await makeServiceKpis(s.pool, {
+      serviceId: svc.id,
+      setId: set.id,
+      additionalSetIds: [other.id],
+    });
+    expect((await services.getV1(admin, svc.id)).category).toBe(set.name);
+    for (const name of [set.name, other.name]) {
+      const found = await services.listV1(admin, { category: [name] }, PAGE);
+      expect(found.services.map((row) => [row.id, row.category])).toEqual([[svc.id, set.name]]);
+    }
   });
 });

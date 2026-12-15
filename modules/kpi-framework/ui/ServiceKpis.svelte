@@ -1,6 +1,7 @@
 <script lang="ts">
-  // The section "KPIs" of the service page: the KPI set with the necessity of each indicator, and the indicators the
-  // service added. It reads from the one `GET /kpi/services/{id}/kpis`; whether the caller may change them is the
+  // The section "KPIs" of the service page: the KPI sets (the main one and any additional ones) with the necessity of each
+  // indicator, and the indicators the service added. When the service has several sets, each row says which of them gave it
+  // its necessity; with one set there is nothing to tell apart and the section looks as it always did. It reads from the one `GET /kpi/services/{id}/kpis`; whether the caller may change them is the
   // answer's `canEdit`, never a guess from a role. Editing is the same editor as the wizard's, saved in one request.
   import { unwrap } from '@scorpion/contracts/client';
   import {
@@ -13,6 +14,7 @@
   import { tick } from 'svelte';
   import KpiEditor from './KpiEditor.svelte';
   import type { Known, KpisValue } from './kpi-types.ts';
+  import { necessitySets } from './rows.ts';
   import { labelOf, type Term } from './terms.ts';
   import { vocabularyTerms } from './vocabulary.ts';
 
@@ -161,11 +163,20 @@
   {:else}
     <p>
       {#if loaded.set}
-        <span class="font-medium">{t('kpi.section.set')}</span> {loaded.set.name}
+        <span class="font-medium">
+          {loaded.additionalSets.length > 0 ? t('kpi.section.mainSet') : t('kpi.section.set')}
+        </span>
+        {loaded.set.name}
       {:else}
         <span class="opacity-70">{t('kpi.section.noSet')}</span>
       {/if}
     </p>
+    {#if loaded.additionalSets.length > 0}
+      <p>
+        <span class="font-medium">{t('kpi.section.additionalSets')}</span>
+        {loaded.additionalSets.map((set) => set.name).join(', ')}
+      </p>
+    {/if}
     {#if loaded.rows.length > 0}
       <div class="overflow-x-auto">
         <table class="table table-sm">
@@ -187,6 +198,13 @@
                   <span class="badge badge-outline">
                     {labelOf(necessity, row.necessity, locale())}
                   </span>
+                  {#if loaded.additionalSets.length > 0 && row.source === 'set'}
+                    <span class="text-sm opacity-70">
+                      {t('kpi.section.necessityFrom', {
+                        sets: necessitySets(row, [loaded.set, ...loaded.additionalSets]).join(', '),
+                      })}
+                    </span>
+                  {/if}
                 </td>
                 <td class="opacity-70">
                   {row.source === 'set' ? t('kpi.editor.source.set') : t('kpi.editor.source.extra')}

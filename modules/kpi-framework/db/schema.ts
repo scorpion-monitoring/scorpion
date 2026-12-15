@@ -206,8 +206,9 @@ export const evaluation = pgTable(
 /**
  * The KPI set a service uses (Decision 6 of the M9 plan). `service_id` is a plain column, not a foreign key:
  * the service layer checks that the service exists through `registry.services/public`, so this module holds no
- * reference into another module's tables. One set per service. A set that a service uses is not deleted from
- * under it: the service layer answers 409 first and the key refuses as the last guard.
+ * reference into another module's tables. One row per service: its **main** set (ADR-0063), which gives the headline; the
+ * others are in `kpif_service_additional_set`. A set that a service uses is not deleted from under it: the service layer
+ * answers 409 first and the key refuses as the last guard.
  */
 export const serviceSet = pgTable(
   'kpif_service_set',
@@ -216,13 +217,37 @@ export const serviceSet = pgTable(
     setId: uuid('set_id')
       .notNull()
       .references(() => kpiSet.id, { onDelete: 'restrict' }),
+    /** When the main set or its state last changed, and who did it (the additional sets and the extras do not count). */
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
     updatedBy: uuid('updated_by'),
+    /** Null while the main set is only **proposed**; the time a person (or the migration) confirmed it otherwise. */
+    mainConfirmedAt: timestamptz('main_confirmed_at'),
+    /** Who confirmed it, kept as written; null for a proposed one and for the backfill of the migration. */
+    mainConfirmedBy: uuid('main_confirmed_by'),
   },
   (table) => [index('kpif_service_set_set_idx').on(table.setId)],
 );
 
-/** An indicator a service opted into beyond its set. An indicator that is in the set is not an extra. */
+/**
+ * The KPI sets a service has beyond its main one (ADR-0063), at most 20 (`MAX_ADDITIONAL_SETS`, the writer's rule). It never
+ * holds the main set, and a service without a main set has none: both are rules of the one writer (`KpisWriter`). A set that
+ * a service uses this way is not deleted either (409, then the key).
+ */
+export const serviceAdditionalSet = pgTable(
+  'kpif_service_additional_set',
+  {
+    serviceId: uuid('service_id').notNull(),
+    setId: uuid('set_id')
+      .notNull()
+      .references(() => kpiSet.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.serviceId, table.setId] }),
+    index('kpif_service_additional_set_set_idx').on(table.setId),
+  ],
+);
+
+/** An indicator a service opted into beyond its sets. An indicator that one of them holds is not an extra. */
 export const serviceExtraIndicator = pgTable(
   'kpif_service_extra_indicator',
   {
@@ -238,13 +263,14 @@ export const serviceExtraIndicator = pgTable(
 );
 
 /**
- * Which KPI set and which extras a service had, and when (M10 sprint 1, ADR-0041 Decision 3). `kpi.ingestion`,
+ * Which KPI sets and which extras a service had, and when (M10 sprint 1, ADR-0041 Decision 3). `kpi.ingestion`,
  * `kpi.analytics` and `kpi.impact` ask "which KPIs did this service have in this month"; the effective set now
  * cannot answer it once a set or the extras changed. A row is the state **from** `valid_from` (inclusive) **to**
  * `valid_to` (exclusive; null while it is the current one). The writer of the KPIs of a service appends one in the
  * same transaction as every change and closes the row before it: that closing (null to a time) is the only update
  * the table accepts, and a delete is refused (a trigger in the migration), so the history cannot be rewritten by
- * mistake. `extras` are the stored extras without the ones the set contains, sorted; there is no key to an
+ * mistake. `set_id` is the main set and `additional_sets` the others, sorted, without the main one.
+ * `extras` are the stored extras without the ones the sets contain, sorted; there is no key to an
  * indicator (an indicator that was an extra may be deleted later and stays named here). The rows of a set are not
  * versioned: the history says which set, and the set's rows are read as they are now (backlog).
  */
@@ -255,6 +281,10 @@ export const serviceKpiHistory = pgTable(
     /** The set the service had, or none. A set that a service used is never deleted (`restrict` on `kpif_service_set`). */
     setId: uuid('set_id'),
     extras: uuid()
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    additionalSets: uuid('additional_sets')
       .array()
       .notNull()
       .default(sql`'{}'::uuid[]`),
@@ -274,5 +304,9 @@ export const serviceKpiHistory = pgTable(
       sql`${table.validTo} is null or ${table.validTo} > ${table.validFrom}`,
     ),
     check('kpif_service_kpi_history_extras_check', sql`cardinality(${table.extras}) <= 200`),
+    check(
+      'kpif_service_kpi_history_additional_sets_check',
+      sql`cardinality(${table.additionalSets}) <= 20`,
+    ),
   ],
 );

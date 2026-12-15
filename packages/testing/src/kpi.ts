@@ -140,24 +140,35 @@ export async function makeKpiSet(db: Queryable, overrides: MakeKpiSet = {}): Pro
 
 export interface MakeServiceKpis {
   serviceId: string;
-  /** The KPI set of the service; none when absent. */
+  /** The main KPI set of the service; none when absent. */
   setId?: string | null;
+  /** The main set is only proposed; confirmed (by nobody, as after the migration of M16d) when absent. */
+  mainProposed?: boolean;
+  /** KPI sets beyond the main one. */
+  additionalSetIds?: readonly string[];
   /** Indicator ids the service opted into beyond its set. */
   extras?: readonly string[];
   updatedBy?: string | null;
 }
 
 /**
- * The link of a service to its KPI set and extra indicators (`kpif_service_set`, `kpif_service_extra_indicator`),
- * inserted directly. It does not check that the service exists (the table holds a plain column) and it does not
- * drop an extra that the set already contains: that is the service layer's rule, so a test can build the odd cases.
+ * The links of a service to its KPI sets and extra indicators (`kpif_service_set`, `kpif_service_additional_set`,
+ * `kpif_service_extra_indicator`), inserted directly. It does not check that the service exists (the tables hold a plain
+ * column), that an additional set is not the main one, or that no set contains an extra: those are the service layer's
+ * rules, so a test can build the odd cases.
  */
 export async function makeServiceKpis(db: Queryable, input: MakeServiceKpis): Promise<void> {
   if (input.setId)
     await db.query(
-      'insert into kpif_service_set (service_id, set_id, updated_by) values ($1, $2, $3)',
-      [input.serviceId, input.setId, input.updatedBy ?? null],
+      `insert into kpif_service_set (service_id, set_id, updated_by, main_confirmed_at)
+       values ($1, $2, $3, case when $4 then null else now() end)`,
+      [input.serviceId, input.setId, input.updatedBy ?? null, input.mainProposed ?? false],
     );
+  for (const setId of input.additionalSetIds ?? [])
+    await db.query('insert into kpif_service_additional_set (service_id, set_id) values ($1, $2)', [
+      input.serviceId,
+      setId,
+    ]);
   for (const indicatorId of input.extras ?? [])
     await db.query(
       'insert into kpif_service_extra_indicator (service_id, indicator_id) values ($1, $2)',
@@ -168,6 +179,7 @@ export async function makeServiceKpis(db: Queryable, input: MakeServiceKpis): Pr
 export interface MakeServiceKpiHistory {
   serviceId: string;
   setId?: string | null;
+  additionalSetIds?: readonly string[];
   extras?: readonly string[];
   /** When this state began; an ISO text or a Date. */
   validFrom: string | Date;
@@ -186,8 +198,8 @@ export async function makeServiceKpiHistory(
   input: MakeServiceKpiHistory,
 ): Promise<void> {
   await db.query(
-    `insert into kpif_service_kpi_history (service_id, set_id, extras, valid_from, valid_to, changed_by)
-     values ($1, $2, $3::uuid[], $4, $5, $6)`,
+    `insert into kpif_service_kpi_history (service_id, set_id, extras, valid_from, valid_to, changed_by, additional_sets)
+     values ($1, $2, $3::uuid[], $4, $5, $6, $7::uuid[])`,
     [
       input.serviceId,
       input.setId ?? null,
@@ -195,6 +207,7 @@ export async function makeServiceKpiHistory(
       input.validFrom,
       input.validTo ?? null,
       input.changedBy ?? null,
+      [...(input.additionalSetIds ?? [])].sort(),
     ],
   );
 }

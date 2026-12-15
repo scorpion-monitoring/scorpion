@@ -8,14 +8,15 @@ services. Its indicators follow the **Research Infrastructure Metrics Ontology (
 Status: M9 sprint 4: the model, the vocabularies and the RIMO seed (sprint 1), the indicators and KPI sets with their service layer,
 internal routes, administration pages and evaluation (sprint 2), the link of a service to its KPI set and extra indicators, the
 `kpi-set` wizard step, the section of the service page, the catalogue facet and the v1 reads `categories` and `indicators` (sprint 3),
-and the RDF reads of the indicators as Turtle and JSON-LD, token-bearing and public (sprint 4). The module is in the `full` profile only.
+and the RDF reads of the indicators as Turtle and JSON-LD, token-bearing and public (sprint 4). M16d sprint 1: several KPI sets per
+service, with a main set that is proposed or confirmed ([ADR-0063](../../docs/adr/0063-several-kpi-sets-per-service-with-a-main-set.md)). The module is in the `full` profile only.
 
 ## Manifest
 
 | Part         | Value                                                                                                                                                                                                                                                                                                                       |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | id           | `kpi.framework` (package `@scorpion/kpi-framework`)                                                                                                                                                                                                                                                                         |
-| table prefix | `kpif_` (set in the manifest; ADR-0004): `kpif_indicator`, `kpif_indicator_means`, `kpif_indicator_tool`, `kpif_kpi_set`, `kpif_kpi_set_indicator`, `kpif_evaluation`, `kpif_service_set`, `kpif_service_extra_indicator`, `kpif_service_kpi_history`. `kpi.ingestion` uses `kpii_`                                         |
+| table prefix | `kpif_` (set in the manifest; ADR-0004): `kpif_indicator`, `kpif_indicator_means`, `kpif_indicator_tool`, `kpif_kpi_set`, `kpif_kpi_set_indicator`, `kpif_evaluation`, `kpif_service_set`, `kpif_service_additional_set`, `kpif_service_extra_indicator`, `kpif_service_kpi_history`. `kpi.ingestion` uses `kpii_`          |
 | dependencies | `core.authz`, `core.settings` (vocabularies, settings) and `registry.services` (it contributes to its registries and asks it whether a service exists and who may change it). `registry.services` does **not** depend on this module. No foreign key points to another module's table, a service included                   |
 | routes       | the internal routes below, the two public reads `GET /catalog/kpi/rimo.ttl` and `.jsonld`, and four v1 routes (`GET /api/v1/categories`, `/indicators`, `/kpi/rimo.ttl` and `/kpi/rimo.jsonld`, see "Routes")                                                                                                               |
 | ui           | `./ui`: six pages through the registry `ui.routes` (see "Pages"), two `ui.nav` entries in the administration section, and the fourth export `wizardExtensions` (the widget of the `kpi-set` field and the section of the service page)                                                                                      |
@@ -44,34 +45,39 @@ order of the bounds, **a qualitative indicator has the value type `text` and no 
 (defect 14), an indicator that a set uses cannot be deleted (the service answers 409 first), the headline is in its set. What it cannot
 know, because it is registry data (is the type numeric, may it have bounds), the service checks with `boundsProblem`.
 
-| `kpif_service_set` | `service_id` (primary key, a **plain column**: no foreign key to `svc_service`), `set_id` (restrict), `updated_at`, `updated_by`. One KPI set per service |
-| `kpif_service_extra_indicator` | `(service_id, indicator_id restrict)`, primary key on the pair: an indicator a service chose beyond its set |
-| `kpif_service_kpi_history` | `(service_id, valid_from)` primary key, `set_id`, `extras` (`uuid[]`, at most 200), `valid_to` (null while current), `changed_by`: which set and extras a service had, and when (see "The history and the in-use hook") |
+| `kpif_service_set` | `service_id` (primary key, a **plain column**: no foreign key to `svc_service`), `set_id` (restrict), `updated_at`, `updated_by` (who last changed the main set or its state), `main_confirmed_at` (null while the main set is only proposed), `main_confirmed_by`. One row per service: its **main** KPI set |
+| `kpif_service_additional_set` | `(service_id, set_id restrict)`, primary key on the pair: the KPI sets beyond the main one, at most 20 (`MAX_ADDITIONAL_SETS`, exported from `public.ts`). Never the main set, and none without a main set (rules of the writer) |
+| `kpif_service_extra_indicator` | `(service_id, indicator_id restrict)`, primary key on the pair: an indicator a service chose beyond its sets |
+| `kpif_service_kpi_history` | `(service_id, valid_from)` primary key, `set_id` (the main set), `additional_sets` (`uuid[]`, at most 20), `extras` (`uuid[]`, at most 200), `valid_to` (null while current), `changed_by`: which sets and extras a service had, and when (see "The history and the in-use hook") |
 
-The migration of the service tables is `migrations/0001_service_link.sql`. The service layer checks that a service exists through
+The migration of the service tables is `migrations/0001_service_link.sql`; `0003_service_additional_sets.sql` adds the additional sets and
+confirms every main set that exists (`main_confirmed_at` the time of the migration, `main_confirmed_by` null: confirmed by nobody). The service layer checks that a service exists through
 `registry.services/public` (`existsAsSystem`); a service is never deleted today, so nothing is left behind (the delete will need a
-`service.usage` check, see the backlog). A KPI set that a service uses is not deleted (409, `restrict` as the last guard), and neither is
+`service.usage` check, see the backlog). A KPI set that a service uses, as its main or an additional set, is not deleted (409 naming both kinds of
+use with their counts, `restrict` as the last guard), and neither is
 an indicator that a service chose as an extra.
 
 ### The history and the in-use hook
 
-**History** (M10 sprint 1, [ADR-0041](../../docs/adr/0041-measurement-model.md) Decision 3). `kpif_service_kpi_history` records which KPI set and
+**History** (M10 sprint 1, [ADR-0041](../../docs/adr/0041-measurement-model.md) Decision 3). `kpif_service_kpi_history` records which KPI sets and
 which extras a service had, so that `kpi.ingestion`, `kpi.analytics` and `kpi.impact` can ask which KPIs a service had in a month; the
-effective set _now_ cannot answer that once a set or the extras changed. A row is a state from `valid_from` (inclusive) to `valid_to`
-(exclusive; null while it is the current one). The one writer of a service's KPIs (`KpisWriter.write`, used by `serviceKpis.set` and by the wizard's
-`store`) appends a row **in the same transaction** and closes the row before it, whenever the set or the extras changed; a change that
+effective set _now_ cannot answer that once a service's sets or its extras changed. A row is a state from `valid_from` (inclusive) to `valid_to`
+(exclusive; null while it is the current one). The one writer of a service's KPIs (`KpisWriter`, used by `serviceKpis.set`, `serviceKpis.confirmMain` and the wizard's
+`store`) appends a row **in the same transaction** and closes the row before it, whenever the main set, the additional sets or the extras
+changed; **confirming the main set without a change of set appends none** (the KPIs did not change; the event is the audit); a change that
 changes nothing writes nothing, and a rolled-back change leaves no row (tests for both transactions). The new row begins at the database
 clock, at least a microsecond after the one it closes, under the per-service advisory lock of the writer. The table is **append-only**
 (migration `0002`, a trigger like `core.audit`'s): a delete is refused, and so is every update except closing the open row, once. A later
 deletion of services needs a migration that drops the trigger, with an ADR.
 
 `kpisInPeriod(serviceId, period)` (on the service and so on `public.ts`; a trusted read, no permission check, the caller checks its own)
-answers with the state **in force at the end of the month** `period` names (`YYYY-MM` or `YYYY-MM-DD`, any day): `{ setId, extras, validFrom,
-rows }`, or `null` when the history holds none for that month (before the first row: history starts at the migration for what changed
+answers with the state **in force at the end of the month** `period` names (`YYYY-MM` or `YYYY-MM-DD`, any day): `{ setId, additionalSetIds,
+extras, validFrom, rows }`, or `null` when the history holds none for that month (before the first row: history starts at the migration for what changed
 before it; the backfill takes `valid_from` from the `updated_at` of the service's set row, and a service with extras only starts at the migration).
 Two changes in one month leave the later one. `rows` is the effective list of that state through the same function as today's
-(`effectiveOf`), so there is one rule. **Limits:** the rows of a _set_ are not versioned (a set edited later shows its new rows in every month
-that used it; backlog), and an extra whose indicator was deleted since is named in the history and dropped from `rows`. An impossible period
+(`effectiveOf`), so there is one rule. **Limits:** the rows of a _set_ are not versioned: the history names sets, and their rows are read as they are now, for
+the past too. **An administrator who edits one set therefore changes the past KPI lists of every service that had it, as its main or an
+additional set** (backlog). And an extra whose indicator was deleted since is named in the history and dropped from `rows`. An impossible period
 (`2026-02-30`, `2026-13`) is 422 naming `period`.
 
 **`thematic` on both trusted reads** (M11 sprint 3, additive): `effectiveIndicatorsAsSystem` rows and `indicatorsByIdAsSystem` rows carry the indicator's `thematic` (a term of the vocabulary `thematic-category`), so that `kpi.analytics` can filter a service's KPIs by category without reading `kpif_indicator`. Tested in `service/trusted.test.ts`.
@@ -85,11 +91,16 @@ them **after** its own scoped check, so a token needs the scopes of that module 
 `service/trusted.test.ts`.
 
 **Two trusted reads for `kpi.impact`** (M12 sprint 2, additive; on the service and so on `public.ts`; no permission check, descriptive fields and ids only).
-`evaluationOfServiceAsSystem(serviceId)` returns `{ setId, headline }` for the set a service has **now**, with `headline` `{ indicatorId, name, valueType, unit,
+`evaluationOfServiceAsSystem(serviceId)` returns `{ setId, headline }` for the **main** set a service has **now** (proposed or confirmed; an additional set gives no headline), with `headline` `{ indicatorId, name, valueType, unit,
 aggregate }` or `null` when the set has no evaluation; `null` when the service has no set or the id is no service. It is the **current** evaluation, whatever
 year the caller asks about. An evaluation never names an indicator that left the set (a composite key refuses it, and `sets.setIndicators` removes the
-evaluation with the indicator), so that case reads as no headline. `servicesOfSetAsSystem(setId)` returns the ids of the services that have a set, by id, at most
-5 000 (`MAX_SERVICES_OF_SET`). Tests: `service/trusted.test.ts`.
+evaluation with the indicator), so that case reads as no headline. `servicesOfSetAsSystem(setId)` returns the ids of the services that have a set as their main **or** an
+additional set (M16d, the same rule as the facet `kpi-set`), each once, by id, at most 5 000 (`MAX_SERVICES_OF_SET`). Tests: `service/trusted.test.ts`.
+
+**A trusted read for `denbi.srp`** (M16d sprint 1; on the service and so on `public.ts`; no permission check, ids only). `mainStateAsSystem(serviceId)`
+returns `{ setId, confirmed, confirmedBy, updatedBy }`, or `null` without a main set. `confirmedBy` is null for a proposed main set and for one that the
+migration confirmed; `updatedBy` is who last changed the main set or its state, and does not move when only the additional sets or the extras change. Together
+they tell a main set the SRP sync wrote from one a person chose. Tests: `service/trusted.test.ts`.
 
 **The in-use hook.** `kpi.framework` declares the registry `kpi.indicatorUsage`; an entry is `{ module, what, count(indicatorId) }` (a module id, a
 plural noun, and a function that counts that module's rows about the indicator). `indicators.delete` asks every entry after its own checks, and an
@@ -99,12 +110,31 @@ contributes the count of its measurements. A module that stores rows about an in
 
 ### The effective KPI set of a service
 
-One rule, written once in [service/merge.ts](service/merge.ts) (pure: the browser draws the same list the server answers with) and one
-query functions over it in [service/effective.ts](service/effective.ts), `effectiveSet` (the service's links, then `effectiveOf`) and `effectiveOf` (a given set and extras, also for a past state): the rows of the service's KPI set with their
-necessity, plus the extras that the set does **not** contain, each with the necessity `optional`. An indicator in the set cannot be an
-extra (it is dropped on write and ignored on read), the set's rows are never removed or changed by an extra, an indicator appears once,
-and the order is stable: set rows first, then extras, each by name without case, then name, then id, whatever the order of the input.
-Property tests over generated data prove it ([service/merge.test.ts](service/merge.test.ts)).
+A service has **one main KPI set** and up to 20 **additional sets** (`MAX_ADDITIONAL_SETS`): the categories are facets of one service, and the main
+one gives its headline. Its effective list is the **union** of all its sets plus its extras. One rule, written once in
+[service/merge.ts](service/merge.ts) (pure: the browser draws the same list the server answers with), and two query functions over it in
+[service/effective.ts](service/effective.ts): `effectiveOf` (given sets and extras, also for a past state) and `effectiveSet` (the service's links, then
+`effectiveOf`, and the state of the main set).
+
+- An indicator that several sets hold is **one row with the strongest necessity** any of them gives it. Each row of a set names the sets that hold it with
+  the necessity each gives (`sets`, the main set first, then by name), so a reader can say _which_ set made it mandatory.
+- **The order of the necessities is RIMO's**, in one function, `necessityRank` in [service/necessity.ts](service/necessity.ts), which the RDF export uses too:
+  `mandatory` (2) over `recommended` (1) over every other term (0: `optional` and each term an administrator adds). The vocabulary's `sortOrder` orders the
+  display and is not used here: reordering it must not change what a service has to report.
+- **Equal rank, different terms** (possible only with terms an administrator added): the main set's term wins when the main set holds the indicator, otherwise
+  the term of the first additional set by name (without case, then name, then id).
+- The extras that **no** set contains follow, each with the necessity `optional`; nobody can raise it. An indicator in a set cannot be an extra (it is dropped
+  on write and ignored on read), and the rows of the sets are never removed or changed by an extra.
+- An indicator appears once, a set listed twice counts once, and the order is stable: set rows first, then extras, each by name without case, then name, then
+  id, whatever the order of the input.
+
+A service with one set and no additional ones gets exactly the list, the history row and the event it got before there could be several
+([service/one-set.test.ts](service/one-set.test.ts)). Property tests over generated data prove the rest ([service/merge.test.ts](service/merge.test.ts)).
+
+**The main set is proposed or confirmed.** A person who chooses a different main set confirms it; a change of the additional sets or the extras keeps its
+state; `serviceKpis.confirmMain` confirms it, or makes one of the additional sets the main one (the two change places, so the KPIs stay and only the headline
+moves). Only a caller inside the process can propose: `serviceKpis.set(actor, id, input, { mainProposed: true })`, and the wizard's field `kpiSet`
+(`mainProposed`, how the SRP sync creates a service in one transaction). `PUT` and `POST …/kpis/main` refuse the word (422, strict bodies).
 
 ## Demo data (`scorpion seed --demo`)
 
@@ -216,37 +246,38 @@ migration for sets that name it and needs an ADR.
 
 ## Events
 
-| Event                      | Payload                                                                                                                                        |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kpi.indicator.changed@1`  | `{ indicatorId, change: created \| updated \| deleted, fields: string[], actorId }`                                                            |
-| `kpi.set.changed@1`        | `{ setId, change: created \| updated \| deleted, fields: string[], actorId }`; `fields` names `indicators` and `evaluation` when those changed |
-| `kpi.serviceSet.changed@1` | `{ serviceId, setId \| null, fields: string[], actorId }`; `fields` names `set` and `extras` when those changed (never the indicators)         |
+| Event                      | Payload                                                                                                                                                                                                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kpi.indicator.changed@1`  | `{ indicatorId, change: created \| updated \| deleted, fields: string[], actorId }`                                                                                                                                                                              |
+| `kpi.set.changed@1`        | `{ setId, change: created \| updated \| deleted, fields: string[], actorId }`; `fields` names `indicators` and `evaluation` when those changed                                                                                                                   |
+| `kpi.serviceSet.changed@1` | `{ serviceId, setId \| null, fields: string[], actorId }`; `setId` is the main set; `fields` names `set`, `additionalSets`, `extras` and `main` (the main set went from proposed to confirmed or back, or was confirmed again) when those changed, never the ids |
 
 Ids and field names only, never a name, a description or a value (a test refuses a payload that adds one). `core.audit` logs all three, not
 critical (see its README). Every write emits its event in the same transaction as the rows (the outbox), so a failed event leaves no row:
 
-| Write                                      | Event                    | `change` and `fields`                                                                                                                                                         |
-| ------------------------------------------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `indicators.create`, `update`, `delete`    | `kpi.indicator.changed`  | `created` / `deleted` with no fields; `updated` with the names of the fields that changed (`measuredBy`, `canBeAutomatedBy` included). Nothing changed: no write and no event |
-| `sets.create`, `update`, `delete`          | `kpi.set.changed`        | the same for `name`, `description`, `rimoCategory`                                                                                                                            |
-| `sets.setIndicators`                       | `kpi.set.changed`        | `updated`, `fields: ['indicators']`, plus `'evaluation'` when the headline was removed with its row                                                                           |
-| `evaluation.set`                           | `kpi.set.changed`        | `updated`, `fields: ['evaluation']`                                                                                                                                           |
-| `serviceKpis.set`, and the wizard's create | `kpi.serviceSet.changed` | `fields` is `set`, `extras` or both; nothing changed: no write and no event. The wizard's create writes it in the transaction of the service (see "The wizard step")          |
+| Write                                      | Event                    | `change` and `fields`                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `indicators.create`, `update`, `delete`    | `kpi.indicator.changed`  | `created` / `deleted` with no fields; `updated` with the names of the fields that changed (`measuredBy`, `canBeAutomatedBy` included). Nothing changed: no write and no event                                                                                                                                      |
+| `sets.create`, `update`, `delete`          | `kpi.set.changed`        | the same for `name`, `description`, `rimoCategory`                                                                                                                                                                                                                                                                 |
+| `sets.setIndicators`                       | `kpi.set.changed`        | `updated`, `fields: ['indicators']`, plus `'evaluation'` when the headline was removed with its row                                                                                                                                                                                                                |
+| `evaluation.set`                           | `kpi.set.changed`        | `updated`, `fields: ['evaluation']`                                                                                                                                                                                                                                                                                |
+| `serviceKpis.set`, and the wizard's create | `kpi.serviceSet.changed` | `fields` is one or more of `set`, `additionalSets`, `extras` and `main`; a person's change of the main set alone is `set`, as ever, and `main` joins it only when the state moved; nothing changed: no write and no event. The wizard's create writes it in the transaction of the service (see "The wizard step") |
+| `serviceKpis.confirmMain`                  | `kpi.serviceSet.changed` | `main`; when an additional set became the main one `set`, `additionalSets`, `main`. Always emitted: the event is the audit of a confirmation, which writes no history row                                                                                                                                          |
 
 ## Permissions
 
-| Permission                        | Grants                                                                                     | Default role                                                                                                                                                                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kpi.framework.indicator.read`    | read and list indicators, list the value types                                             | `user`, Admin                                                                                                                                                                                                                                        |
-| `kpi.framework.indicator.manage`  | create, change and delete indicators                                                       | Admin                                                                                                                                                                                                                                                |
-| `kpi.framework.set.read`          | read and list KPI sets, their rows and their evaluation                                    | `user`, Admin                                                                                                                                                                                                                                        |
-| `kpi.framework.set.manage`        | create, change and delete KPI sets, replace their rows, set the evaluation                 | Admin                                                                                                                                                                                                                                                |
-| `kpi.framework.service.kpis.edit` | change the KPI set and the extra indicators of one service; **scope `service`** (ADR-0036) | Admin; the approved **managers** of the service's provider through the policy `service.member` (a plain member reads the KPIs and cannot change them; choosing a set while creating the service is part of the create and stays open to its creator) |
-| `kpi.framework.v1.read`           | `GET /api/v1/categories` and `/api/v1/indicators` with a token that holds this scope       | `user`, Admin                                                                                                                                                                                                                                        |
+| Permission                        | Grants                                                                                                               | Default role                                                                                                                                                                                                                                         |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kpi.framework.indicator.read`    | read and list indicators, list the value types                                                                       | `user`, Admin                                                                                                                                                                                                                                        |
+| `kpi.framework.indicator.manage`  | create, change and delete indicators                                                                                 | Admin                                                                                                                                                                                                                                                |
+| `kpi.framework.set.read`          | read and list KPI sets, their rows and their evaluation                                                              | `user`, Admin                                                                                                                                                                                                                                        |
+| `kpi.framework.set.manage`        | create, change and delete KPI sets, replace their rows, set the evaluation                                           | Admin                                                                                                                                                                                                                                                |
+| `kpi.framework.service.kpis.edit` | change the KPI sets and the extra indicators of one service and confirm its main set; **scope `service`** (ADR-0036) | Admin; the approved **managers** of the service's provider through the policy `service.member` (a plain member reads the KPIs and cannot change them; choosing a set while creating the service is part of the create and stays open to its creator) |
+| `kpi.framework.v1.read`           | `GET /api/v1/categories` and `/api/v1/indicators` with a token that holds this scope                                 | `user`, Admin                                                                                                                                                                                                                                        |
 
 Each route names its permission and each service method checks it again with `ctx.authz.require`. The scoped permission is the one
-resource-scoped case: the route `PUT /kpi/services/{id}/kpis` names the plain `set.read` (ADR-0034: every signed-in person holds it) and
-`serviceKpis.set` calls `ctx.authz.require(actor, 'kpi.framework.service.kpis.edit', { type: 'service', id })`. The module contributes
+resource-scoped case: the routes `PUT /kpi/services/{id}/kpis` and `POST /kpi/services/{id}/kpis/main` name the plain `set.read` (ADR-0034: every
+signed-in person holds it) and `serviceKpis.set` and `serviceKpis.confirmMain` call `ctx.authz.require(actor, 'kpi.framework.service.kpis.edit', { type: 'service', id })`. The module contributes
 its own `authz.resourcePolicy` entry for the resource type `service`; it asks `registry.services` (`isProviderManagerAsSystem`) whether the
 user is an approved manager of the service's provider (a plain member reads and does not change), so the rule of ADR-0036 is written once and read at every call. The order
 is 404 (the service), 403, then 422; a plain member, a manager of another provider, a requested or left membership and a person with no membership are
@@ -255,19 +286,20 @@ without a grant (core.authz); the `user` grants are the module's `authz.defaultR
 
 ## Routes (internal API)
 
-| Route                                       | Permission                                                      | Notes                                                                                                                                                                                                                                     |
-| ------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /kpi/indicators`                       | `indicator.read`                                                | `q` (name, slug, description; `%` and `_` are literal), `thematic`, `unit`, `qualitative`, `sort` (`name`, `thematic`, `unit`, `valueType`; ties by name, then id), `page` from 0, `pageSize` 1 to 100                                    |
-| `POST /kpi/indicators`                      | `indicator.manage`, audited                                     | 201; slug made from the name when not given; 409 names `name` or `slug`; 422 names every bad path                                                                                                                                         |
-| `GET`, `PUT`, `DELETE /kpi/indicators/{id}` | read / manage, audited                                          | `PUT` replaces the editable fields (a field left out is cleared; the slug never changes); `DELETE` is 409 `kpi-in-use` while a set row or an evaluation uses it                                                                           |
-| `GET /kpi/value-types`                      | `indicator.read`                                                | the registry entries (id, labels, `numeric`, `range`, `aggregates`), by id                                                                                                                                                                |
-| `GET /kpi/sets`                             | `set.read`                                                      | `q`, `rimoCategory`, `sort` (`name`, `rimoCategory`); each row has `indicatorCount` and `necessityCounts` for the badges                                                                                                                  |
-| `POST /kpi/sets`                            | `set.manage`, audited                                           | 201; the set has no rows yet                                                                                                                                                                                                              |
-| `GET`, `PUT`, `DELETE /kpi/sets/{id}`       | read / manage, audited                                          | the detail has the rows and the evaluation; `DELETE` removes rows and evaluation (a service that uses the set blocks it from sprint 3)                                                                                                    |
-| `PUT /kpi/sets/{id}/indicators`             | `set.manage`, audited                                           | replaces the rows in one transaction (add, change necessity, remove); an empty necessity, an unknown term or indicator and a repeat are 422 naming `indicators[i].…`; removing the headline clears the evaluation in the same transaction |
-| `GET /kpi/services/{id}/kpis`               | `set.read`                                                      | the set (with its IRI), the effective rows (`necessity`, `source` `set` or `extra`), the stored extras and `canEdit`: whether the caller may change them; 404 for an unknown service                                                      |
-| `PUT /kpi/services/{id}/kpis`               | `set.read` + scoped `service.kpis.edit` in the service, audited | body `{ setId \| null, extras: [id] }` replaces the set and the extras in one transaction; an unknown set or indicator is 422 naming `setId` or `extras[i]`; an extra the new set contains is dropped; 403 for a caller who may not       |
-| `GET`, `PUT /kpi/sets/{id}/evaluation`      | read / manage, audited                                          | `GET` answers `{ evaluation: null }` without a headline; `PUT` needs a headline that is a row of the set and an aggregate that the value type allows and the vocabulary has active                                                        |
+| Route                                       | Permission                                                      | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /kpi/indicators`                       | `indicator.read`                                                | `q` (name, slug, description; `%` and `_` are literal), `thematic`, `unit`, `qualitative`, `sort` (`name`, `thematic`, `unit`, `valueType`; ties by name, then id), `page` from 0, `pageSize` 1 to 100                                                                                                                                                                                                                                                                                                   |
+| `POST /kpi/indicators`                      | `indicator.manage`, audited                                     | 201; slug made from the name when not given; 409 names `name` or `slug`; 422 names every bad path                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `GET`, `PUT`, `DELETE /kpi/indicators/{id}` | read / manage, audited                                          | `PUT` replaces the editable fields (a field left out is cleared; the slug never changes); `DELETE` is 409 `kpi-in-use` while a set row or an evaluation uses it                                                                                                                                                                                                                                                                                                                                          |
+| `GET /kpi/value-types`                      | `indicator.read`                                                | the registry entries (id, labels, `numeric`, `range`, `aggregates`), by id                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `GET /kpi/sets`                             | `set.read`                                                      | `q`, `rimoCategory`, `sort` (`name`, `rimoCategory`); each row has `indicatorCount` and `necessityCounts` for the badges                                                                                                                                                                                                                                                                                                                                                                                 |
+| `POST /kpi/sets`                            | `set.manage`, audited                                           | 201; the set has no rows yet                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `GET`, `PUT`, `DELETE /kpi/sets/{id}`       | read / manage, audited                                          | the detail has the rows and the evaluation; `DELETE` removes rows and evaluation (409 while a service has the set as its main or an additional one)                                                                                                                                                                                                                                                                                                                                                      |
+| `PUT /kpi/sets/{id}/indicators`             | `set.manage`, audited                                           | replaces the rows in one transaction (add, change necessity, remove); an empty necessity, an unknown term or indicator and a repeat are 422 naming `indicators[i].…`; removing the headline clears the evaluation in the same transaction                                                                                                                                                                                                                                                                |
+| `GET /kpi/services/{id}/kpis`               | `set.read`                                                      | the main set (`set`, with its IRI) and its state (`main`: `proposed`, `confirmed` or `null`), `additionalSets`, the effective rows (`necessity`, `source` `set` or `extra`, `sets`: which sets hold it with which necessity), the stored extras and `canEdit`: whether the caller may change them; 404 for an unknown service                                                                                                                                                                            |
+| `PUT /kpi/services/{id}/kpis`               | `set.read` + scoped `service.kpis.edit` in the service, audited | body `{ setId \| null, additionalSetIds?: [id], extras: [id] }` replaces the sets and the extras in one transaction; `additionalSetIds` left out keeps the stored ones; an unknown set or indicator is 422 naming `setId`, `additionalSetIds[i]` or `extras[i]`; no main set with additional ones (given or kept) is 422 naming `additionalSetIds`; the main set among the additional ones and an extra that a set contains are dropped; a different main set is confirmed; 403 for a caller who may not |
+| `POST /kpi/services/{id}/kpis/main`         | `set.read` + scoped `service.kpis.edit` in the service, audited | body `{ setId }`: one of the service's current sets becomes its confirmed main set (an additional one changes places with the main one); answers like the `GET`; 404 for an unknown service, then 403, then 422 naming `setId` for any other set                                                                                                                                                                                                                                                         |
+| `GET`, `PUT /kpi/sets/{id}/evaluation`      | read / manage, audited                                          | `GET` answers `{ evaluation: null }` without a headline; `PUT` needs a headline that is a row of the set and an aggregate that the value type allows and the vocabulary has active                                                                                                                                                                                                                                                                                                                       |
 
 Lists use the legacy envelope (`{ metadata, result }`, 0-based pages). An unknown id is 404, a malformed one 422, an unknown term 422 with
 the path, a duplicate name or slug 409, never a 500. Every string and list is bounded (names 200, descriptions 4000, examples 1000, 50
@@ -288,7 +320,8 @@ read is anonymous. Sorted by name without case, then id; pages from 0; `pageSize
 without case) marks the indicators of its effective set as `selected` and, without `category`, gives their necessity there; it does not
 remove the others. `totalCount` is the size of the filtered set (**defect 15**: the legacy count ignored the filters). A `category` or
 `service` that names nothing is 422 naming the parameter. The service row of `GET /api/v1/services` gains `category` (the name of the
-service's KPI set, `null` without one) and a `category` filter, contributed through the `service.facet` entry (see below). The unit is the
+service's main KPI set, `null` without one) and a `category` filter, contributed through the `service.facet` entry (see below); since M16d the filter also
+finds a service that has the named set as an additional one, whose `category` then names another set. The unit is the
 Units Ontology IRI for a seeded unit, an IRI minted here for an administrator's own. The same definitions as RDF are `GET /api/v1/kpi/rimo.ttl`
 and `.jsonld` (next section).
 
@@ -376,12 +409,12 @@ have table-driven tests.
 
 What the module contributes to `registry.services` (it holds no code there beyond the entries; see ADR-0040, addendum of sprint 3):
 
-| Registry                            | Entry                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `service.fieldType`                 | `kpi-set`: the value is `{ setId \| null, extras: [id] }`, widget `kpi-set`, storage `module` (its own tables, not `svc_field_value`); `check` answers 422 on the field for an unknown set or indicator; `choices` lists the sets by name (config `rimoCategory` narrows them to one RIMO service category); `store` writes in the create transaction |
-| `service.wizardStep`                | `kpi-set`, order 40 (after the three steps of `registry.services`): one optional field `kpiSet`                                                                                                                                                                                                                                                       |
-| `service.facet`                     | `kpi-set`: counted per set, `emptyLabel` "No KPI set", `unknownOf` (a value that is no set id is 422), `labelsOf` (the set's name), and `v1` (the `category` of the v1 row and its filter)                                                                                                                                                            |
-| `authz.resourcePolicy` (core.authz) | resource type `service`, for the permission `kpi.framework.service.kpis.edit`                                                                                                                                                                                                                                                                         |
+| Registry                            | Entry                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `service.fieldType`                 | `kpi-set`: the value is `{ setId \| null, additionalSetIds?: [id], extras: [id], mainProposed? }`, widget `kpi-set`, storage `module` (its own tables, not `svc_field_value`); `check` answers 422 on the field for an unknown set or indicator; `choices` lists the sets by name (config `rimoCategory` narrows them to one RIMO service category); `store` writes in the create transaction |
+| `service.wizardStep`                | `kpi-set`, order 40 (after the three steps of `registry.services`): one optional field `kpiSet`                                                                                                                                                                                                                                                                                               |
+| `service.facet`                     | `kpi-set`: counted per set, main **and** additional, `emptyLabel` "No KPI set", `unknownOf` (a value that is no set id is 422), `labelsOf` (the set's name), and `v1` (the `category` of the v1 row and its filter)                                                                                                                                                                           |
+| `authz.resourcePolicy` (core.authz) | resource type `service`, for the permission `kpi.framework.service.kpis.edit`                                                                                                                                                                                                                                                                                                                 |
 
 **The wizard step.** A person picks a KPI set (the sets come with the schema, so the step asks the API for nothing until a set is chosen),
 sees its indicators locked with their necessity, and adds extras found by a search. The value is sent in the one `POST /services` body at
@@ -392,11 +425,13 @@ service's id), emits `kpi.serviceSet.changed@1` there, and a failure of any part
 that could not be one transaction, and the field type's `store` is the same idea made atomic.
 
 **The service section.** The service page draws the section "KPIs" after the record (a section registered through the module's
-`wizardExtensions` export): the set with the necessity of each indicator, the extras with their units, and, when `canEdit` is true, the
-way to change them (the same editor as the wizard, saved in one request). It reads from the one `GET /kpi/services/{id}/kpis`.
+`wizardExtensions` export): the main set, the additional sets under it (read-only until M16d sprint 3), the necessity of each indicator and, when the service
+has several sets, which set gave it, the extras with their units, and, when `canEdit` is true, the
+way to change them (the same editor as the wizard, saved in one request; it edits the main set and the extras and keeps the additional sets). It reads from the one `GET /kpi/services/{id}/kpis`.
 
 **The facet and the filter.** `GET /services/facets` lists the sets with counts and "No KPI set"; `GET /services?kpi-set=<id>` (several
-ids are OR, `:none` is the services without one) filters by it; the catalogue page keeps it in its address as `?f.kpi-set=<id>`.
+ids are OR, `:none` is the services without one) filters by it; a service counts under its main set and under each additional one, so the counts can add up
+to more than the number of services; the catalogue page keeps it in its address as `?f.kpi-set=<id>`.
 
 **Calls added to a page that already loads.** The loaders of the pages run on the server and are unchanged. What the browser sends itself:
 the service page one `GET /kpi/services/{id}/kpis` and, the first time in a session and only when the service has rows, two reads of the
@@ -445,4 +480,6 @@ the wizard step and the service section. Sprint 4 adds the writer ([service/rdf.
 `jsonld`, hostile names, two committed snapshots in `service/__snapshots__/`), the model query and the service
 ([service/rdf-model.test.ts](service/rdf-model.test.ts)), the contract tests of the two v1 reads (`apps/server/src/kpi.contract.test.ts`), the public pair, the
 no-leak test and the denied cases (`apps/server/src/kpi-rdf-routes.test.ts`), and the journey from the indicator form to the RDF read and the
-navigation entries (`apps/web/e2e/kpi-framework.spec.ts`, `shell.spec.ts`). Factories: `makeIndicator`, `makeKpiSet` and `makeServiceKpis` in `packages/testing`.
+navigation entries (`apps/web/e2e/kpi-framework.spec.ts`, `shell.spec.ts`). M16d sprint 1 adds the order of the necessities ([service/necessity.test.ts](service/necessity.test.ts)), the union over several sets, the pinned one-set
+service ([service/one-set.test.ts](service/one-set.test.ts)) and the contract test of the three routes (`apps/server/src/service-kpis.contract.test.ts`).
+Factories: `makeIndicator`, `makeKpiSet`, `makeServiceKpis` and `makeServiceKpiHistory` in `packages/testing`.

@@ -104,3 +104,38 @@ export async function stored(pool: Queryable, serviceId: string) {
     extras: extras.rows.map((row) => row.indicator_id),
   };
 }
+
+/** The main set of a service with its state, and its additional sets, read straight from the tables; `null` without a main set. */
+export async function storedSets(pool: Queryable, serviceId: string) {
+  const { rows } = await pool.query<{
+    setId: string;
+    confirmed: boolean;
+    confirmedBy: string | null;
+    updatedBy: string | null;
+  }>(
+    `select set_id as "setId", main_confirmed_at is not null as confirmed,
+            main_confirmed_by as "confirmedBy", updated_by as "updatedBy"
+       from kpif_service_set where service_id = $1`,
+    [serviceId],
+  );
+  const additional = await pool.query<{ set_id: string }>(
+    'select set_id from kpif_service_additional_set where service_id = $1 order by set_id',
+    [serviceId],
+  );
+  return { main: rows[0] ?? null, additional: additional.rows.map((row) => row.set_id) };
+}
+
+/** The history rows of a service, oldest first: the sets, the extras and whether the row is the open one. */
+export async function historyOf(pool: Queryable, serviceId: string) {
+  const { rows } = await pool.query<{
+    set_id: string | null;
+    additional_sets: string[];
+    extras: string[];
+    open: boolean;
+  }>(
+    `select set_id, additional_sets, extras, valid_to is null as open
+       from kpif_service_kpi_history where service_id = $1 order by valid_from`,
+    [serviceId],
+  );
+  return rows;
+}
