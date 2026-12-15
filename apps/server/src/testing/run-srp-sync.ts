@@ -81,6 +81,7 @@ try {
             terminated: report.terminated,
             kept: report.kept,
             identifiers: report.identifiers,
+            kpis: report.kpis,
             problems: [...new Set(report.problems.map((line) => line.kind))].sort(),
           }
         : report,
