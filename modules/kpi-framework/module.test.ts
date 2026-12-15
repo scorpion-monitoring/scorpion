@@ -34,6 +34,7 @@ const TABLES = [
   'kpif_indicator_tool',
   'kpif_kpi_set',
   'kpif_kpi_set_indicator',
+  'kpif_service_additional_set',
   'kpif_service_extra_indicator',
   'kpif_service_kpi_history',
   'kpif_service_set',
@@ -97,7 +98,7 @@ describe('the manifest', () => {
       'necessity',
       'aggregate',
     ]);
-    // What it adds to the registries of registry.services (ADR-0040 addendum): one field type, step and facet, and
+    // What it adds to the registries of registry.services (ADR-0040 addendum): one field type and step, two facets, and
     // the policy of its scoped permission.
     expect((contributes['service.fieldType'] as { id: string }[]).map((t) => t.id)).toEqual([
       'kpi-set',
@@ -107,6 +108,7 @@ describe('the manifest', () => {
     ]);
     expect((contributes['service.facet'] as { id: string }[]).map((t) => t.id)).toEqual([
       'kpi-set',
+      'kpi-main',
     ]);
     expect(
       (contributes['authz.resourcePolicy'] as { resourceType: string }[]).map(
@@ -211,7 +213,14 @@ describe('the events carry ids and field names, never text', () => {
     const base = { serviceId: id, setId: id, fields: ['set', 'extras'], actorId: null };
     expect(schema.safeParse(base).success).toBe(true);
     expect(schema.safeParse({ ...base, setId: null }).success).toBe(true);
-    for (const extra of [{ name: 'KPI' }, { extras: [id] }, { indicatorIds: [id] }])
+    for (const fields of [['main'], ['set', 'additionalSets', 'main']])
+      expect(schema.safeParse({ ...base, fields }).success).toBe(true);
+    for (const extra of [
+      { name: 'KPI' },
+      { extras: [id] },
+      { indicatorIds: [id] },
+      { additionalSetIds: [id] },
+    ])
       expect(schema.safeParse({ ...base, ...extra }).success, JSON.stringify(extra)).toBe(false);
     expect(schema.safeParse({ ...base, serviceId: 'svc' }).success).toBe(false);
     expect(schema.safeParse({ ...base, setId: 'set' }).success).toBe(false);
@@ -242,7 +251,7 @@ describe('the schema', () => {
     (value): value is PgTable => is(value, PgTable),
   );
 
-  it('has the nine tables, each with the prefix of the manifest', () => {
+  it('has the ten tables, each with the prefix of the manifest', () => {
     expect(tables.map((table) => getTableName(table)).sort()).toEqual(TABLES);
     for (const table of tables)
       expect(getTableName(table).startsWith(manifest.tablePrefix!)).toBe(true);
@@ -279,7 +288,7 @@ describe('the schema', () => {
 });
 
 describe('in a profile', () => {
-  it('starts: the loader accepts the prefix, the migration creates exactly the nine tables, and every foreign key stays inside the module', async () => {
+  it('starts: the loader accepts the prefix, the migration creates exactly the ten tables, and every foreign key stays inside the module', async () => {
     const s = await h.start();
     const { rows } = await s.pool.query<{ table_name: string }>(
       `select table_name from information_schema.tables

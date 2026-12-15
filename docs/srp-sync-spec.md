@@ -124,6 +124,10 @@ admins on approved services), `associated_partner_note`, `biotoolsrecord.*`, `li
 
 ### 5.1 Categories → KPI set and extras
 
+> **Replaced (2026-12-15, M16d):** a service has several KPI sets, one of them its main set, and every mapped category gives its
+> set. See [kpi-multi-set-spec.md](kpi-multi-set-spec.md) §5 and
+> [ADR-0063](adr/0063-several-kpi-sets-per-service-with-a-main-set.md). The text below is what `0.21.0` and `0.22.0` did.
+
 In Scorpion the SRP categories are the KPI sets ("categories" in the UI); a service has **exactly one** KPI set
 (`kpif_service_set`, primary key `service_id`) plus optional **extras** (single indicators, `kpif_service_extra_indicator`).
 

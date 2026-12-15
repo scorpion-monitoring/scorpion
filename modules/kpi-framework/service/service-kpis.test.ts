@@ -8,10 +8,12 @@ import { useKpi } from '../test/harness.ts';
 import {
   breakOutbox,
   count,
+  historyOf,
   payloads,
   rejection,
   serviceWorld,
   stored,
+  storedSets,
   uniq,
   type ServiceWorld,
 } from '../test/world.ts';
@@ -310,6 +312,37 @@ describe('deleting what a service uses', () => {
     expect(await count(w.pool, 'kpif_kpi_set')).toBeGreaterThan(0);
   });
 
+  it('is 409 for a KPI set that is only an additional set of a service, and names both kinds of use', async () => {
+    const { w, set, second } = await start();
+    await makeServiceKpis(w.pool, {
+      serviceId: w.svc.id,
+      setId: set.id,
+      additionalSetIds: [second.id],
+    });
+    const only = await rejection(w.kpi.sets.delete(w.people.admin, second.id));
+    expect(only.status).toBe(409);
+    expect(only.errors).toEqual([
+      { in: 'usage', path: 'kpi.framework.additionalServices', message: '1' },
+    ]);
+    const other = await serviceWorld(w);
+    await makeServiceKpis(w.pool, { serviceId: other.svc.id, setId: second.id });
+    const both = await rejection(w.kpi.sets.delete(w.people.admin, second.id));
+    expect(both.message).toContain(
+      'kpi.framework (1 services), kpi.framework (1 services as an additional set)',
+    );
+    expect(both.errors?.map((e) => e.path)).toEqual([
+      'kpi.framework.services',
+      'kpi.framework.additionalServices',
+    ]);
+    // The key refuses too, for a writer that does not ask first.
+    await w.pool.query('delete from kpif_service_set where service_id = $1', [other.svc.id]);
+    await expect(
+      w.pool.query('delete from kpif_kpi_set where id = $1', [second.id]),
+    ).rejects.toMatchObject({
+      constraint: 'kpif_service_additional_set_set_id_kpif_kpi_set_id_fk',
+    });
+  });
+
   it('is 409 for an indicator that a service chose as an extra, and works once it is removed', async () => {
     const { w, d } = await start();
     await makeServiceKpis(w.pool, { serviceId: w.svc.id, extras: [d.id] });
@@ -318,5 +351,423 @@ describe('deleting what a service uses', () => {
     expect(error.errors).toEqual([{ in: 'usage', path: 'kpi.framework.services', message: '1' }]);
     await w.kpi.serviceKpis.set(w.people.admin, w.svc.id, { setId: null, extras: [] });
     await expect(w.kpi.indicators.delete(w.people.admin, d.id)).resolves.toBeUndefined();
+  });
+});
+
+// ----- several sets (M16d, ADR-0063) ---------------------------------------------------------------------
+
+const GHOST = '018f3b7e-0000-7000-8000-000000000001';
+
+/** Two sets that share `a`: _database_ has it mandatory, _web_ optional; `b` is web's alone, `c` and `d` are in neither. */
+async function several() {
+  const base = await start();
+  const { w, a, b, c } = base;
+  const database = await makeKpiSet(w.pool, {
+    name: uniq('Database'),
+    indicators: [{ indicatorId: a.id, necessity: 'mandatory' }],
+  });
+  const web = await makeKpiSet(w.pool, {
+    name: uniq('Web'),
+    indicators: [
+      { indicatorId: a.id, necessity: 'optional' },
+      { indicatorId: b.id, necessity: 'recommended' },
+    ],
+  });
+  const third = await makeKpiSet(w.pool, {
+    name: uniq('Third'),
+    indicators: [{ indicatorId: c.id, necessity: 'mandatory' }],
+  });
+  const events = async () =>
+    (await payloads(w.pool, 'kpi.serviceSet.changed@1')).filter((e) => e.serviceId === w.svc.id);
+  const fieldsOf = async () => (await events()).map((e) => e.fields);
+  return { ...base, database, web, third, events, fieldsOf };
+}
+
+describe('serviceKpis.set with additional sets', () => {
+  it('stores them, answers the union with the strongest necessity and the sets of each row, and records one row and one event', async () => {
+    const { w, a, b, d, database, web, events } = await several();
+    const view = await w.kpi.serviceKpis.set(w.people.manager, w.svc.id, {
+      setId: web.id,
+      additionalSetIds: [database.id],
+      extras: [d.id, b.id],
+    });
+    expect(view).toMatchObject({ set: { id: web.id }, main: 'confirmed' });
+    expect(view.additionalSets).toEqual([
+      expect.objectContaining({
+        id: database.id,
+        name: database.name,
+        iri: expect.stringMatching(new RegExp(`/kpi/set/${database.slug}$`)) as string,
+      }),
+    ]);
+    expect(rowsOf(view)).toEqual([
+      `${a.id}:mandatory:set`,
+      `${b.id}:recommended:set`,
+      `${d.id}:optional:extra`,
+    ]);
+    expect(view.rows.map((row) => row.sets)).toEqual([
+      [
+        { setId: web.id, necessity: 'optional' },
+        { setId: database.id, necessity: 'mandatory' },
+      ],
+      [{ setId: web.id, necessity: 'recommended' }],
+      [],
+    ]);
+    expect(await w.kpi.serviceKpis.get(w.people.manager, w.svc.id)).toEqual(view);
+    const manager = w.people.manager.userId;
+    expect(await storedSets(w.pool, w.svc.id)).toEqual({
+      main: { setId: web.id, confirmed: true, confirmedBy: manager, updatedBy: manager },
+      additional: [database.id],
+    });
+    expect(await historyOf(w.pool, w.svc.id)).toEqual([
+      { set_id: web.id, additional_sets: [database.id], extras: [d.id], open: true },
+    ]);
+    expect(await events()).toEqual([
+      {
+        serviceId: w.svc.id,
+        setId: web.id,
+        fields: ['set', 'additionalSets', 'extras'],
+        actorId: manager,
+      },
+    ]);
+  });
+
+  it('drops an extra that only an additional set holds', async () => {
+    const { w, b, d, database, web } = await several();
+    await w.kpi.serviceKpis.set(w.people.admin, w.svc.id, {
+      setId: database.id,
+      extras: [b.id, d.id],
+    });
+    expect((await stored(w.pool, w.svc.id)).extras).toEqual([b.id, d.id].sort());
+    const view = await w.kpi.serviceKpis.set(w.people.admin, w.svc.id, {
+      setId: database.id,
+      additionalSetIds: [web.id],
+      extras: [b.id, d.id],
+    });
+    expect((await stored(w.pool, w.svc.id)).extras).toEqual([d.id]);
+    expect(rowsOf(view)).toContain(`${b.id}:recommended:set`);
+  });
+
+  it('keeps the additional sets when they are left out, replaces them when given, and an empty list removes them', async () => {
+    const { w, database, web, third, fieldsOf } = await several();
+    const set = (input: { setId: string; additionalSetIds?: string[] }) =>
+      w.kpi.serviceKpis.set(w.people.admin, w.svc.id, { extras: [], ...input });
+    await set({ setId: database.id, additionalSetIds: [web.id] });
+    await set({ setId: database.id });
+    expect((await storedSets(w.pool, w.svc.id)).additional).toEqual([web.id]);
+    await set({ setId: database.id, additionalSetIds: [third.id] });
+    expect((await storedSets(w.pool, w.svc.id)).additional).toEqual([third.id]);
+    // Choosing a kept additional set as the main one: it is the main set then, and no longer an additional one.
+    await set({ setId: third.id });
+    expect(await storedSets(w.pool, w.svc.id)).toMatchObject({
+      main: { setId: third.id },
+      additional: [],
+    });
+    await set({ setId: third.id, additionalSetIds: [web.id] });
+    await set({ setId: third.id, additionalSetIds: [] });
+    expect((await storedSets(w.pool, w.svc.id)).additional).toEqual([]);
+    expect(await fieldsOf()).toEqual([
+      ['set', 'additionalSets'],
+      ['additionalSets'],
+      ['set', 'additionalSets'],
+      ['additionalSets'],
+      ['additionalSets'],
+    ]);
+  });
+
+  it('drops the main set from the additional ones, counts a repeat once, and the order given changes nothing', async () => {
+    const { w, database, web, third } = await several();
+    const set = (additionalSetIds: string[]) =>
+      w.kpi.serviceKpis.set(w.people.admin, w.svc.id, {
+        setId: database.id,
+        additionalSetIds,
+        extras: [],
+      });
+    await set([web.id, database.id, third.id, web.id]);
+    expect((await storedSets(w.pool, w.svc.id)).additional).toEqual([web.id, third.id].sort());
+    await set([third.id, web.id]);
+    const history = await historyOf(w.pool, w.svc.id);
+    expect(history).toHaveLength(1);
+    expect(history[0]!.additional_sets).toEqual([web.id, third.id].sort());
+  });
+
+  it('is 422 naming `additionalSetIds` without a main set, also when the additional ones are the stored ones', async () => {
+    const { w, database, web } = await several();
+    const set = (input: { setId: string | null; additionalSetIds?: string[] }) =>
+      w.kpi.serviceKpis.set(w.people.admin, w.svc.id, { extras: [], ...input });
+    const given = await rejection(set({ setId: null, additionalSetIds: [web.id] }));
+    expect([given.status, given.errors?.map((e) => e.path)]).toEqual([422, ['additionalSetIds']]);
+    await set({ setId: database.id, additionalSetIds: [web.id] });
+    const kept = await rejection(set({ setId: null }));
+    expect([kept.status, kept.errors?.map((e) => e.path)]).toEqual([422, ['additionalSetIds']]);
+    expect((await storedSets(w.pool, w.svc.id)).main?.setId).toBe(database.id);
+    const cleared = await set({ setId: null, additionalSetIds: [] });
+    expect(cleared).toMatchObject({ set: null, main: null, additionalSets: [], rows: [] });
+  });
+
+  it('is 422 naming `additionalSetIds[i]` for an unknown one, and the valid main set of the same call is not stored', async () => {
+    const { w, database, web } = await several();
+    const error = await rejection(
+      w.kpi.serviceKpis.set(w.people.admin, w.svc.id, {
+        setId: database.id,
+        additionalSetIds: [web.id, GHOST],
+        extras: [],
+      }),
+    );
+    expect([error.status, error.errors?.map((e) => e.path)]).toEqual([
+      422,
+      ['additionalSetIds[1]'],
+    ]);
+    expect(await storedSets(w.pool, w.svc.id)).toEqual({ main: null, additional: [] });
+    const tooMany = await rejection(
+      w.kpi.serviceKpis.set(w.people.admin, w.svc.id, {
+        setId: database.id,
+        additionalSetIds: Array.from({ length: 21 }, () => web.id),
+        extras: [],
+      }),
+    );
+    expect(tooMany.status).toBe(422);
+  });
+
+  it('writes every table or none: a failing additional set takes the main set, the extras and the history back', async () => {
+    const { w, d, database, web, events } = await several();
+    await w.pool.query(`
+      create or replace function test_break_additional() returns trigger as $$
+      begin raise exception 'broken for this test'; end $$ language plpgsql;
+      create trigger test_break_additional before insert on kpif_service_additional_set
+        for each row execute function test_break_additional();`);
+    try {
+      await expect(
+        w.kpi.serviceKpis.set(w.people.admin, w.svc.id, {
+          setId: database.id,
+          additionalSetIds: [web.id],
+          extras: [d.id],
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await w.pool.query('drop trigger test_break_additional on kpif_service_additional_set');
+    }
+    expect(await stored(w.pool, w.svc.id)).toEqual({ setId: null, extras: [] });
+    expect(await storedSets(w.pool, w.svc.id)).toEqual({ main: null, additional: [] });
+    expect(await historyOf(w.pool, w.svc.id)).toEqual([]);
+    expect(await events()).toEqual([]);
+  });
+
+  it("never touches another service's additional sets", async () => {
+    const { w, database, web } = await several();
+    const other = await serviceWorld(w);
+    for (const svc of [w.svc, other.svc])
+      await w.kpi.serviceKpis.set(w.people.admin, svc.id, {
+        setId: database.id,
+        additionalSetIds: [web.id],
+        extras: [],
+      });
+    await w.kpi.serviceKpis.set(w.people.admin, w.svc.id, {
+      setId: database.id,
+      additionalSetIds: [],
+      extras: [],
+    });
+    expect((await storedSets(w.pool, other.svc.id)).additional).toEqual([web.id]);
+  });
+
+  it('keeps two changes of one service apart: the stored state is one of the two, whole', async () => {
+    const { w, database, web, third } = await several();
+    const set = (setId: string, additionalSetIds: string[]) =>
+      w.kpi.serviceKpis.set(w.people.admin, w.svc.id, { setId, additionalSetIds, extras: [] });
+    await Promise.all([set(database.id, [web.id]), set(web.id, [third.id])]);
+    const { main, additional } = await storedSets(w.pool, w.svc.id);
+    expect([
+      [database.id, [web.id]],
+      [web.id, [third.id]],
+    ]).toContainEqual([main!.setId, additional]);
+    const history = await historyOf(w.pool, w.svc.id);
+    expect(history).toHaveLength(2);
+    expect(history[1]).toMatchObject({ set_id: main!.setId, additional_sets: additional });
+  });
+});
+
+describe('the state of the main set', () => {
+  it('is confirmed by a person who chooses a different one, and kept by one who does not', async () => {
+    const { w, d, database, web, fieldsOf } = await several();
+    const { admin, manager } = w.people;
+    await w.kpi.serviceKpis.set(
+      admin,
+      w.svc.id,
+      { setId: database.id, extras: [] },
+      { mainProposed: true },
+    );
+    expect((await storedSets(w.pool, w.svc.id)).main).toEqual({
+      setId: database.id,
+      confirmed: false,
+      confirmedBy: null,
+      updatedBy: admin.userId,
+    });
+    // The same main set with other extras: not a confirmation, and not a change of who wrote the main set.
+    const same = await w.kpi.serviceKpis.set(manager, w.svc.id, {
+      setId: database.id,
+      additionalSetIds: [web.id],
+      extras: [d.id],
+    });
+    expect(same.main).toBe('proposed');
+    expect((await storedSets(w.pool, w.svc.id)).main?.updatedBy).toBe(admin.userId);
+    const other = await w.kpi.serviceKpis.set(manager, w.svc.id, {
+      setId: web.id,
+      extras: [d.id],
+    });
+    expect(other.main).toBe('confirmed');
+    expect((await storedSets(w.pool, w.svc.id)).main?.confirmedBy).toBe(manager.userId);
+    expect(await fieldsOf()).toEqual([
+      ['set', 'main'],
+      ['additionalSets', 'extras'],
+      ['set', 'additionalSets', 'main'],
+    ]);
+  });
+
+  it('goes back to proposed when a caller inside the process says so: an event, no history row, and once', async () => {
+    const { w, database, fieldsOf } = await several();
+    const set = (mainProposed: boolean) =>
+      w.kpi.serviceKpis.set(
+        w.people.admin,
+        w.svc.id,
+        { setId: database.id, extras: [] },
+        { mainProposed },
+      );
+    await set(false);
+    expect((await set(true)).main).toBe('proposed');
+    await set(true);
+    expect(await fieldsOf()).toEqual([['set'], ['main']]);
+    expect(await historyOf(w.pool, w.svc.id)).toHaveLength(1);
+  });
+
+  it('cannot be proposed through the input: the object is strict', async () => {
+    const { w, database } = await several();
+    const error = await rejection(
+      w.kpi.serviceKpis.set(w.people.admin, w.svc.id, {
+        setId: database.id,
+        extras: [],
+        mainProposed: true,
+      } as never),
+    );
+    expect(error.status).toBe(422);
+    expect((await storedSets(w.pool, w.svc.id)).main).toBeNull();
+  });
+});
+
+describe('serviceKpis.confirmMain', () => {
+  async function proposed() {
+    const base = await several();
+    const { w, d, database, web } = base;
+    await w.kpi.serviceKpis.set(
+      w.people.admin,
+      w.svc.id,
+      { setId: database.id, additionalSetIds: [web.id], extras: [d.id] },
+      { mainProposed: true },
+    );
+    const confirm = (who: Actor, setId: string, id = w.svc.id) =>
+      w.kpi.serviceKpis.confirmMain(who, id, { setId });
+    return { ...base, confirm };
+  }
+
+  it('confirms the main set: one event with `main`, no history row, the same KPIs', async () => {
+    const { w, database, web, events, confirm } = await proposed();
+    const before = await w.kpi.serviceKpis.get(w.people.manager, w.svc.id);
+    const view = await confirm(w.people.manager, database.id);
+    expect(view).toEqual({ ...before, main: 'confirmed' });
+    const manager = w.people.manager.userId;
+    expect(await storedSets(w.pool, w.svc.id)).toEqual({
+      main: { setId: database.id, confirmed: true, confirmedBy: manager, updatedBy: manager },
+      additional: [web.id],
+    });
+    expect(await historyOf(w.pool, w.svc.id)).toHaveLength(1);
+    expect((await events()).slice(1)).toEqual([
+      { serviceId: w.svc.id, setId: database.id, fields: ['main'], actorId: manager },
+    ]);
+    // Confirming what is confirmed is audited too, and names the last person.
+    await confirm(w.people.admin, database.id);
+    expect((await events()).slice(2).map((e) => [e.fields, e.actorId])).toEqual([
+      [['main'], w.people.admin.userId],
+    ]);
+    expect(await historyOf(w.pool, w.svc.id)).toHaveLength(1);
+  });
+
+  it('swaps an additional set with the main one: one history row, one event, and the KPIs stay', async () => {
+    const { w, d, database, web, events, confirm } = await proposed();
+    const before = await w.kpi.serviceKpis.get(w.people.manager, w.svc.id);
+    const view = await confirm(w.people.manager, web.id);
+    expect(view).toMatchObject({ set: { id: web.id }, main: 'confirmed' });
+    expect(view.additionalSets.map((set) => set.id)).toEqual([database.id]);
+    expect(rowsOf(view)).toEqual(rowsOf(before));
+    expect(view.extras).toEqual(before.extras);
+    expect(await historyOf(w.pool, w.svc.id)).toEqual([
+      { set_id: database.id, additional_sets: [web.id], extras: [d.id], open: false },
+      { set_id: web.id, additional_sets: [database.id], extras: [d.id], open: true },
+    ]);
+    expect((await events()).slice(1)).toEqual([
+      {
+        serviceId: w.svc.id,
+        setId: web.id,
+        fields: ['set', 'additionalSets', 'main'],
+        actorId: w.people.manager.userId,
+      },
+    ]);
+  });
+
+  it('does not drop a stored extra that a set took in since, on a confirm or a swap', async () => {
+    const { w, d, database, web, fieldsOf, confirm } = await proposed();
+    await w.pool.query(
+      "insert into kpif_kpi_set_indicator (set_id, indicator_id, necessity) values ($1, $2, 'optional')",
+      [web.id, d.id],
+    );
+    await confirm(w.people.manager, database.id);
+    await confirm(w.people.manager, web.id);
+    expect((await stored(w.pool, w.svc.id)).extras).toEqual([d.id]);
+    expect((await fieldsOf()).slice(1)).toEqual([['main'], ['set', 'additionalSets', 'main']]);
+    // The history never names an extra that a set of the row holds.
+    expect((await historyOf(w.pool, w.svc.id)).map((row) => row.extras)).toEqual([[d.id], []]);
+  });
+
+  it('is 404 for an unknown service before 403, and 403 before 422', async () => {
+    const { w, confirm } = await proposed();
+    expect((await rejection(confirm(w.people.plain, GHOST, GHOST))).status).toBe(404);
+    expect((await rejection(confirm(w.people.plain, 'not-an-id'))).status).toBe(403);
+    expect((await rejection(confirm(w.people.manager, 'not-an-id'))).status).toBe(422);
+    expect((await rejection(confirm(w.people.manager, GHOST, 'not-an-id'))).status).toBe(422);
+  });
+
+  it('is 403 for a plain member, a manager of another provider, a requested or left membership and a stranger, 401 for nobody [ASVS-8.2.1]', async () => {
+    const { w, web, fieldsOf, confirm } = await proposed();
+    const before = await storedSets(w.pool, w.svc.id);
+    const { member, elsewhere, requested, left, plain } = w.people;
+    for (const who of [member, elsewhere, requested, left, plain])
+      expect((await rejection(confirm(who, web.id))).status).toBe(403);
+    expect((await rejection(confirm({ kind: 'anonymous' }, web.id))).status).toBe(401);
+    expect(await storedSets(w.pool, w.svc.id)).toEqual(before);
+    expect(await fieldsOf()).toHaveLength(1);
+  });
+
+  it('is 422 naming `setId` for a set that is not one of the service, an unknown one and a service without any', async () => {
+    const { w, third, database, confirm } = await proposed();
+    for (const setId of [third.id, GHOST]) {
+      const error = await rejection(confirm(w.people.manager, setId));
+      expect([error.status, error.errors?.map((e) => e.path)]).toEqual([422, ['setId']]);
+    }
+    const bare = await serviceWorld(w);
+    expect((await rejection(confirm(w.people.admin, database.id, bare.svc.id))).status).toBe(422);
+    expect((await storedSets(w.pool, w.svc.id)).main).toMatchObject({
+      setId: database.id,
+      confirmed: false,
+    });
+  });
+
+  it('swaps nothing when the event cannot be stored', async () => {
+    const { w, web, confirm } = await proposed();
+    const before = await storedSets(w.pool, w.svc.id);
+    const undo = await breakOutbox(w.pool);
+    try {
+      await expect(confirm(w.people.manager, web.id)).rejects.toThrow();
+    } finally {
+      await undo();
+    }
+    expect(await storedSets(w.pool, w.svc.id)).toEqual(before);
+    expect(await historyOf(w.pool, w.svc.id)).toHaveLength(1);
   });
 });

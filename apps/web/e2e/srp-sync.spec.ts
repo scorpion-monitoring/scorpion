@@ -4,8 +4,8 @@ import { runSrpSync, storeSrpKey, withDb } from './support/db.ts';
 import { admin, expect, signInThroughPage, test } from './support/fixtures.ts';
 import { rowOfTable, toast, uniqueAbbreviation } from './support/members.ts';
 
-// docs/srp-sync-plan.md sprint 4: an administrator maps an SRP host institute to a provider and an SRP category to a KPI set on the
-// mappings page, decides "new service" for a record, the sync runs, and the service is there with the KPI set of its category and,
+// docs/srp-sync-plan.md sprint 4: an administrator maps an SRP host institute to a provider and two SRP categories to KPI sets on the
+// mappings page, decides "new service" for a record, the sync runs, and the service is there with the KPI sets of its two categories (M16d) and,
 // since M16c sprint 1 (ADR-0061), its SRP id.
 // In `full` (ADR-0058, amended 2026-12-09), under `/` and under `/a/b` (defect 11).
 //
@@ -16,7 +16,7 @@ import { rowOfTable, toast, uniqueAbbreviation } from './support/members.ts';
 // every SRP id, name and label, and the category ids moved by a random base, so a retry or the other SRP spec never meets it.
 
 test.describe('journey: SRP mappings and the sync', () => {
-  test('an administrator maps an institute and a category, runs the sync, and the service appears with its KPI set', async ({
+  test('an administrator maps an institute and two categories, runs the sync, and the service appears with both KPI sets', async ({
     page,
     playwright,
     baseURL,
@@ -30,7 +30,7 @@ test.describe('journey: SRP mappings and the sync', () => {
     const institute = `${tag} University of Exampleton`;
     const aligner = `${tag} Fictional Sequence Aligner`;
 
-    // The provider the institute stands for, and the KPI set for the category "Data resources" (SRP id 3 in the snapshot).
+    // The provider the institute stands for, and the KPI sets for the two categories of the aligner.
     const abbreviation = uniqueAbbreviation('SRP');
     const provider = await api.send('POST', '/organisations', {
       type: 'provider',
@@ -39,22 +39,36 @@ test.describe('journey: SRP mappings and the sync', () => {
     });
     expect(provider.status, JSON.stringify(provider.body)).toBe(201);
     const providerId = (provider.body as { id: string }).id;
-    const indicator = await api.send('POST', '/kpi/indicators', {
-      name: `Downloads ${tag}`,
-      thematic: 'Usage',
-      valueType: 'integer',
-      unit: 'count',
-    });
-    expect(indicator.status, JSON.stringify(indicator.body)).toBe(201);
-    const setName = `Data services ${tag}`;
-    const set = await api.send('POST', '/kpi/sets', { name: setName });
-    expect(set.status, JSON.stringify(set.body)).toBe(201);
-    const setId = (set.body as { id: string }).id;
-    const setSlug = (set.body as { slug: string }).slug;
-    const rows = await api.send('PUT', `/kpi/sets/${setId}/indicators`, {
-      indicators: [{ indicatorId: (indicator.body as { id: string }).id, necessity: 'mandatory' }],
-    });
-    expect(rows.status, JSON.stringify(rows.body)).toBe(200);
+    /** A KPI set with these indicators, each with its necessity. */
+    const makeSet = async (name: string, rows: { indicatorId: string; necessity: string }[]) => {
+      const made = await api.send('POST', '/kpi/sets', { name });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      const set = made.body as { id: string; slug: string };
+      const filled = await api.send('PUT', `/kpi/sets/${set.id}/indicators`, { indicators: rows });
+      expect(filled.status, JSON.stringify(filled.body)).toBe(200);
+      return set;
+    };
+    const makeIndicator = async (name: string) => {
+      const made = await api.send('POST', '/kpi/indicators', {
+        name,
+        thematic: 'Usage',
+        valueType: 'integer',
+        unit: 'count',
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+      return (made.body as { id: string }).id;
+    };
+    const downloads = await makeIndicator(`Downloads ${tag}`);
+    const runs = await makeIndicator(`Runs ${tag}`);
+    // The aligner is in "Tools" (SRP id 7) and "Data resources" (3), in that order. `Downloads` is optional in the first set and
+    // mandatory in the second, so the service has it as mandatory although the second is not its main set.
+    const toolsName = `Tool services ${tag}`;
+    const tools = await makeSet(toolsName, [
+      { indicatorId: runs, necessity: 'recommended' },
+      { indicatorId: downloads, necessity: 'optional' },
+    ]);
+    const dataName = `Data services ${tag}`;
+    const data = await makeSet(dataName, [{ indicatorId: downloads, necessity: 'mandatory' }]);
 
     // What a created service gets: a stage and a contact type (empty, every create would fail).
     const { version, values } = await api.get<{ version: number; values: Record<string, unknown> }>(
@@ -99,12 +113,17 @@ test.describe('journey: SRP mappings and the sync', () => {
       await expect(rowOfTable(institutes, institute)).toHaveCount(0);
     });
 
-    await test.step('Choose the KPI set of the category', async () => {
-      const row = rowOfTable(categories, `SRP id ${base + 3}`);
-      await row.getByLabel('KPI set of "Data resources"').selectOption(setSlug);
-      await row.getByRole('button', { name: 'Save' }).click();
-      await expect(toast(page)).toContainText('"Data resources" is mapped.');
-      await expect(rowOfTable(categories, `SRP id ${base + 3}`)).toHaveCount(0);
+    await test.step('Choose the KPI set of each category', async () => {
+      for (const [id, name, slug] of [
+        [base + 3, 'Data resources', data.slug],
+        [base + 7, 'Tools', tools.slug],
+      ] as const) {
+        const row = rowOfTable(categories, `SRP id ${id}`);
+        await row.getByLabel(`KPI set of "${name}"`).selectOption(slug);
+        await row.getByRole('button', { name: 'Save' }).click();
+        await expect(toast(page).filter({ hasText: `"${name}" is mapped.` })).toBeVisible();
+        await expect(rowOfTable(categories, `SRP id ${id}`)).toHaveCount(0);
+      }
     });
 
     const stored = await withDb(basePath, async (client) => {
@@ -114,7 +133,8 @@ test.describe('journey: SRP mappings and the sync', () => {
       return found[0]!.value;
     });
     expect(stored.institutes).toContainEqual({ label: institute, organisationId: providerId });
-    expect(stored.categorySets).toContainEqual({ categoryId: base + 3, kpiSet: setSlug });
+    expect(stored.categorySets).toContainEqual({ categoryId: base + 3, kpiSet: data.slug });
+    expect(stored.categorySets).toContainEqual({ categoryId: base + 7, kpiSet: tools.slug });
 
     await test.step('Decide that the sync creates the service', async () => {
       await page.goto(at('/admin/srp?status=approved'));
@@ -127,10 +147,11 @@ test.describe('journey: SRP mappings and the sync', () => {
         status: 'ok',
         created: 1,
         identifiers: { set: 1, removed: 0 },
+        kpis: { mainProposed: 1, converted: 0 },
       });
     });
 
-    await test.step('Open the new service and see its KPI set and its SRP id', async () => {
+    await test.step('Open the new service and see both KPI sets and its SRP id', async () => {
       const { serviceId, srpId } = await withDb(basePath, async (client) => {
         const { rows: found } = await client.query<{ service_id: string; srp_id: string }>(
           `select l.service_id, l.srp_id from denbi_srp_link l join denbi_srp_record r using (srp_id)
@@ -143,10 +164,22 @@ test.describe('journey: SRP mappings and the sync', () => {
       await page.goto(at(`/services/${serviceId}`));
       await expect(page.getByRole('heading', { name: aligner, level: 1 })).toBeVisible();
       const section = page.getByTestId('service-kpis');
-      await expect(section.getByText(setName)).toBeVisible();
+      await expect(section.getByText(toolsName).first()).toBeVisible();
+      await expect(section.getByText(dataName).first()).toBeVisible();
       await expect(section.getByRole('row').filter({ hasText: `Downloads ${tag}` })).toContainText(
         'Mandatory',
       );
+      await expect(section.getByRole('row').filter({ hasText: `Runs ${tag}` })).toContainText(
+        'Recommended',
+      );
+      // The set of the category the SRP lists first is the main one, and only proposed: nobody confirmed it.
+      await expect(section.getByText(`Proposed: ${toolsName}`)).toBeVisible();
+      expect(await api.get(`/kpi/services/${serviceId}/kpis`)).toMatchObject({
+        set: { id: tools.id },
+        main: 'proposed',
+        additionalSets: [{ id: data.id }],
+        extras: [],
+      });
       // The SRP id under its label, as text (the scheme has no link).
       const identifier = page.getByTestId('service-identifier-denbi');
       await expect(identifier).toHaveText(srpId!);

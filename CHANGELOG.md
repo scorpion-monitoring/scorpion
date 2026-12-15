@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.23.0
+
+### Minor Changes
+
+- 965647b: **A service can have several KPI sets**: one main set and up to 20 additional ones.
+
+  - **What the service reports is the union of its sets.** An indicator that several sets contain counts once, with the strongest necessity any of them gives it (mandatory, then recommended, then everything else). The indicators a service added for itself stay optional. The service page lists the additional sets under the main one and says which set made an indicator as necessary as it is.
+  - **The main set is proposed or confirmed.** It gives the service its headline figure. Choosing a different main set confirms it. The upgrade marks every existing KPI set as the confirmed main set.
+  - **A service with one KPI set sees no change**: the same KPIs, the same history, the same audit entries.
+  - **Editing a KPI set reaches further.** As before, the rows of a set are read as they are now, for past months too; that now holds for every service that has the set, as its main or an additional one. A set that is an additional set of a service cannot be deleted, like a main one.
+  - **The filter "KPI set"** of the services list finds and counts a service under each of its sets, so the counts can add up to more than the number of services. The `category` filter of `GET /api/v1/services` follows the same rule; the field `category` still names the main set.
+  - **Internal API.** `GET` and `PUT /kpi/services/{id}/kpis` answer the new fields `main`, `additionalSets` and, per row, `sets`; `PUT` takes the optional `additionalSetIds` (left out, the stored ones stay). The new `POST /kpi/services/{id}/kpis/main` confirms the main set or makes one of the additional sets the main one, for the same people who may change the KPIs (administrators and the managers of the provider). The event `kpi.serviceSet.changed@1` names `additionalSets` and `main` among its fields, and each confirmation is in the audit trail.
+  - One migration adds the table `kpif_service_additional_set` and three columns.
+
+- bd6d9d0: **Several KPI sets per service can be edited on the pages.**
+
+  - **On the service page and in the wizard** a person chooses the main KPI set and ticks the additional ones. The list shows at once which indicators the service will have, how binding each is, and which set made it so. Choosing an additional set as the main one makes the two change places; choosing "No KPI set" removes the additional sets too.
+  - **A main set that was only proposed** (by the SRP sync) has the badge "Proposed" on the service page. Administrators and the managers of the provider confirm it there or make another of the service's sets the main one. The indicators stay the same; the headline figure follows the main set.
+  - **The services list has the filter "Main KPI set: Proposed"** for signed-in users. It shows how many services still wait for a confirmation, and it is not drawn when there is none.
+  - **The impact table marks a service whose main set is only proposed**: its headline figure is shown and says that nobody confirmed the set.
+  - **For services that the SRP sync looks after**: the sync owns their KPI sets. A set added by hand that no SRP category of the service gives is removed by a later run. Add a single indicator instead, or change the categories in the SRP.
+  - Internal API: the rows of `GET /kpi/impact/table` have the new field `mainProposed`. No migration.
+
+### Patch Changes
+
+- 83423b6: **The SRP sync gives a service the KPI sets of all its categories.** Until now the category with the lowest SRP id gave the KPI set, and the indicators of the other categories were added as optional ones.
+
+  - **After the upgrade a KPI can become recommended or mandatory that was optional before.** That is the fix: an indicator of a second category lost the necessity its KPI set gives it. It now has the strongest necessity of all the sets of the service. No KPI is removed, and past months keep the KPIs they had. Expect providers to ask about it: the approved members of the provider get one notice for each service whose KPI sets changed.
+  - **Nothing to run.** The first sync after the upgrade converts the services, each in one step. A service whose SRP record is terminated or has no mapped category stays as it is until its record has one. The sync's report says how many services it converted.
+  - **The main KPI set of a synced service is a proposal** until a manager of the provider or an administrator confirms it. The sync proposes the first category the SRP lists and then keeps the main set as long as one of the service's categories gives it. Main sets that the sync chose before are proposed again; one that a person chose stays confirmed.
+  - **Indicators that a provider added by hand stay**, and the sync no longer adds any.
+  - The notice to the provider names the additional sets, says when the main set is only proposed, and says when a confirmed one was replaced.
+  - A record mapped to more than 21 KPI sets is reported as `too-many-sets` (new) and keeps its KPIs. `too-many-extras` only appears in runs stored earlier. The output of `srp-sync` and the result of the job `denbi.srp.sync` count `mainProposed` and `converted`.
+
 ## 0.22.0
 
 ### Minor Changes

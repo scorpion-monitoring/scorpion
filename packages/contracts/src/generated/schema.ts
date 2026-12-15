@@ -12390,7 +12390,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description `kpi-in-use`: a service uses the set (from M9 sprint 3). */
+                /** @description `kpi-in-use`: a service uses the set, as its main or an additional one. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -12742,7 +12742,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The KPI set, the extras and the effective set of the service. */
+                /** @description The KPI sets, the extras and the effective set of the service. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -12750,7 +12750,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             serviceId: string;
-                            /** @description The KPI set of the service; `null` while it has none. */
+                            /** @description The main KPI set of the service; `null` while it has none. */
                             set: {
                                 id: string;
                                 slug: string;
@@ -12759,7 +12759,21 @@ export interface paths {
                                 description: string | null;
                                 rimoCategory: string | null;
                             } | null;
-                            /** @description The effective KPI set: the rows of the set with their necessity, then the extras the set does not contain. */
+                            /**
+                             * @description Whether a person confirmed the main set or it is only proposed; `null` while the service has none.
+                             * @enum {string|null}
+                             */
+                            main: "proposed" | "confirmed" | null;
+                            /** @description The KPI sets the service has beyond its main one, by name. */
+                            additionalSets: {
+                                id: string;
+                                slug: string;
+                                iri: string;
+                                name: string;
+                                description: string | null;
+                                rimoCategory: string | null;
+                            }[];
+                            /** @description The effective KPI set: the rows of all sets of the service, each indicator once, then the extras that no set contains. */
                             rows: {
                                 indicatorId: string;
                                 slug: string;
@@ -12769,12 +12783,17 @@ export interface paths {
                                 unit: string | null;
                                 thematic: string;
                                 qualitative: boolean;
-                                /** @description A term of the vocabulary `necessity`; `optional` for an extra. */
+                                /** @description A term of the vocabulary `necessity`: the strongest that a set of the service gives the indicator; `optional` for an extra. */
                                 necessity: string;
                                 /** @enum {string} */
                                 source: "set" | "extra";
+                                /** @description The sets of the service that contain the indicator, with the necessity each gives it: the main set first, then by name. Empty for an extra. */
+                                sets: {
+                                    setId: string;
+                                    necessity: string;
+                                }[];
                             }[];
-                            /** @description The indicators the service chose beyond its set. */
+                            /** @description The indicators the service chose beyond its sets. */
                             extras: {
                                 indicatorId: string;
                                 slug: string;
@@ -12787,8 +12806,6 @@ export interface paths {
                             }[];
                             /** @description Whether the caller may change them (Admin, or an approved manager of the provider). */
                             canEdit: boolean;
-                            /** @description Whether the caller may change which set the service has (Admin, or an approved manager of the provider). */
-                            canChangeSet: boolean;
                         };
                     };
                 };
@@ -12852,12 +12869,13 @@ export interface paths {
                     "application/json": {
                         /** Format: uuid */
                         setId: string | null;
+                        additionalSetIds?: string[];
                         extras: string[];
                     };
                 };
             };
             responses: {
-                /** @description The KPIs after the change. The set and the extras are replaced (managers of the provider and administrators only); an extra the set contains is dropped. */
+                /** @description The KPIs after the change. The sets and the extras are replaced (managers of the provider and administrators only); `additionalSetIds` left out keeps the additional sets; an extra that a set contains is dropped. A different main set is confirmed by this change. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -12865,7 +12883,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             serviceId: string;
-                            /** @description The KPI set of the service; `null` while it has none. */
+                            /** @description The main KPI set of the service; `null` while it has none. */
                             set: {
                                 id: string;
                                 slug: string;
@@ -12874,7 +12892,21 @@ export interface paths {
                                 description: string | null;
                                 rimoCategory: string | null;
                             } | null;
-                            /** @description The effective KPI set: the rows of the set with their necessity, then the extras the set does not contain. */
+                            /**
+                             * @description Whether a person confirmed the main set or it is only proposed; `null` while the service has none.
+                             * @enum {string|null}
+                             */
+                            main: "proposed" | "confirmed" | null;
+                            /** @description The KPI sets the service has beyond its main one, by name. */
+                            additionalSets: {
+                                id: string;
+                                slug: string;
+                                iri: string;
+                                name: string;
+                                description: string | null;
+                                rimoCategory: string | null;
+                            }[];
+                            /** @description The effective KPI set: the rows of all sets of the service, each indicator once, then the extras that no set contains. */
                             rows: {
                                 indicatorId: string;
                                 slug: string;
@@ -12884,12 +12916,17 @@ export interface paths {
                                 unit: string | null;
                                 thematic: string;
                                 qualitative: boolean;
-                                /** @description A term of the vocabulary `necessity`; `optional` for an extra. */
+                                /** @description A term of the vocabulary `necessity`: the strongest that a set of the service gives the indicator; `optional` for an extra. */
                                 necessity: string;
                                 /** @enum {string} */
                                 source: "set" | "extra";
+                                /** @description The sets of the service that contain the indicator, with the necessity each gives it: the main set first, then by name. Empty for an extra. */
+                                sets: {
+                                    setId: string;
+                                    necessity: string;
+                                }[];
                             }[];
-                            /** @description The indicators the service chose beyond its set. */
+                            /** @description The indicators the service chose beyond its sets. */
                             extras: {
                                 indicatorId: string;
                                 slug: string;
@@ -12902,8 +12939,6 @@ export interface paths {
                             }[];
                             /** @description Whether the caller may change them (Admin, or an approved manager of the provider). */
                             canEdit: boolean;
-                            /** @description Whether the caller may change which set the service has (Admin, or an approved manager of the provider). */
-                            canChangeSet: boolean;
                         };
                     };
                 };
@@ -12956,6 +12991,148 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/kpi/services/{id}/kpis/main": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the service. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        setId: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The KPIs after the change. The named set is the confirmed main set; when it was an additional one, the two changed places, so the KPIs are the same. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            serviceId: string;
+                            /** @description The main KPI set of the service; `null` while it has none. */
+                            set: {
+                                id: string;
+                                slug: string;
+                                iri: string;
+                                name: string;
+                                description: string | null;
+                                rimoCategory: string | null;
+                            } | null;
+                            /**
+                             * @description Whether a person confirmed the main set or it is only proposed; `null` while the service has none.
+                             * @enum {string|null}
+                             */
+                            main: "proposed" | "confirmed" | null;
+                            /** @description The KPI sets the service has beyond its main one, by name. */
+                            additionalSets: {
+                                id: string;
+                                slug: string;
+                                iri: string;
+                                name: string;
+                                description: string | null;
+                                rimoCategory: string | null;
+                            }[];
+                            /** @description The effective KPI set: the rows of all sets of the service, each indicator once, then the extras that no set contains. */
+                            rows: {
+                                indicatorId: string;
+                                slug: string;
+                                name: string;
+                                valueType: string;
+                                /** @description A term of the vocabulary `kpi.unit`. */
+                                unit: string | null;
+                                thematic: string;
+                                qualitative: boolean;
+                                /** @description A term of the vocabulary `necessity`: the strongest that a set of the service gives the indicator; `optional` for an extra. */
+                                necessity: string;
+                                /** @enum {string} */
+                                source: "set" | "extra";
+                                /** @description The sets of the service that contain the indicator, with the necessity each gives it: the main set first, then by name. Empty for an extra. */
+                                sets: {
+                                    setId: string;
+                                    necessity: string;
+                                }[];
+                            }[];
+                            /** @description The indicators the service chose beyond its sets. */
+                            extras: {
+                                indicatorId: string;
+                                slug: string;
+                                name: string;
+                                valueType: string;
+                                /** @description A term of the vocabulary `kpi.unit`. */
+                                unit: string | null;
+                                thematic: string;
+                                qualitative: boolean;
+                            }[];
+                            /** @description Whether the caller may change them (Admin, or an approved manager of the provider). */
+                            canEdit: boolean;
+                        };
+                    };
+                };
+                /** @description Not authenticated. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller may not change the KPIs of this service. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No such service. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid input; `errors` names every bad path (an unknown term, a bound the value type does not allow, …). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unexpected error. */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -14921,6 +15098,8 @@ export interface paths {
                                     /** @description The vocabulary’s label of the aggregate in the requested language. */
                                     label: string;
                                 } | null;
+                                /** @description The main KPI set of the service, which gives the headline, is only proposed: nobody confirmed it yet. `false` without a set. */
+                                mainProposed: boolean;
                                 /** @description January first: the stored value of the month, `null` for a month with no value (never zero). A duration is in seconds. */
                                 months: (number | null)[];
                                 /** @description The aggregate of the headline over the months that have a value; `null` when none has. */
@@ -16547,7 +16726,7 @@ export interface paths {
                     page?: string;
                     /** @description Items per page, 1 to 100. */
                     pageSize?: string;
-                    kind?: "invalid-record" | "unknown-status" | "status-reported" | "waiting-for-matching" | "link-broken" | "unknown-host-institute" | "unknown-service-center" | "no-mapped-category" | "several-licences" | "field-rejected" | "logo-failed" | "too-many-extras" | "write-failed" | "identifier-failed" | "mapping-invalid";
+                    kind?: "invalid-record" | "unknown-status" | "status-reported" | "waiting-for-matching" | "link-broken" | "unknown-host-institute" | "unknown-service-center" | "no-mapped-category" | "several-licences" | "field-rejected" | "logo-failed" | "too-many-sets" | "too-many-extras" | "write-failed" | "identifier-failed" | "mapping-invalid";
                 };
                 header?: never;
                 path: {
@@ -16576,7 +16755,7 @@ export interface paths {
                                 /** @description `null` for a problem of the settings. */
                                 srpId: string | null;
                                 serviceName: string | null;
-                                /** @description One of invalid-record, unknown-status, status-reported, waiting-for-matching, link-broken, unknown-host-institute, unknown-service-center, no-mapped-category, several-licences, field-rejected, logo-failed, too-many-extras, write-failed, identifier-failed, mapping-invalid (an older run may hold others). */
+                                /** @description One of invalid-record, unknown-status, status-reported, waiting-for-matching, link-broken, unknown-host-institute, unknown-service-center, no-mapped-category, several-licences, field-rejected, logo-failed, too-many-sets, too-many-extras, write-failed, identifier-failed, mapping-invalid (an older run may hold others). */
                                 kind: string;
                                 detail: string;
                                 /** @description What the sync did about it. */

@@ -41,6 +41,7 @@ export function formatSync(report: SyncReport & { status: 'ok' }): string[] {
     `Sync ${report.runId}: read ${report.seen} records.`,
     `Created ${report.created}, updated ${report.updated}, terminated ${report.terminated}, kept ${report.kept}.`,
     `SRP ids on services: set ${report.identifiers.set}, removed ${report.identifiers.removed}.`,
+    `Main KPI sets proposed: ${report.kpis.mainProposed}. Services converted to several KPI sets: ${report.kpis.converted}.`,
     '',
     `Problems (${report.problems.length})`,
     ...problemTable(report.problems),
@@ -95,7 +96,7 @@ export function formatDryRun(report: DryRunReport & { status: 'ok' }): string[] 
     );
   out.push('');
   out.push(
-    `Categories (setting "Categories and KPI sets"). The mapped category with the lowest id gives the KPI set; the other mapped categories add their indicators as extras (${summary.withExtras} records).`,
+    `Categories (setting "Categories and KPI sets"). Every mapped category gives the service its KPI set; the first one listed is proposed as the main set of a service that has none of them yet (${summary.severalSets} records have more than one set).`,
   );
   out.push(
     ...table(

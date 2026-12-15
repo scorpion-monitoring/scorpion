@@ -139,6 +139,11 @@ const rowSchema = z.object({
     .describe(
       'The headline of the set the service has now (the current evaluation applies to every year); `null` when there is none.',
     ),
+  mainProposed: z
+    .boolean()
+    .describe(
+      'The main KPI set of the service, which gives the headline, is only proposed: nobody confirmed it yet. `false` without a set.',
+    ),
   months: z
     .array(z.number().nullable())
     .length(12)
@@ -275,6 +280,7 @@ export function registerRoutes(r: RouteRegistrar, impact: ImpactService) {
               aggregate: row.headline.aggregate,
               label: row.headline.label,
             },
+            mainProposed: row.mainProposed,
             months: row.months,
             yearly: row.yearly,
             monthsWithValue: row.monthsWithValue,

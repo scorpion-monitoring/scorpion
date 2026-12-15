@@ -1,8 +1,8 @@
 // The sync (plan §8, spec §3 and §5): reads every page of the SRP and writes each record into Scorpion through the public
 // services of registry.services and kpi.framework, as the account `srp-sync` (ADR-0052 decision 5; Admin, decision D2).
 //
-// Each record is handled on its own, in one `ctx.db.tx()`: the service's fields, its KPI set and extras, the Markdown
-// description, the EDAM terms, the extras the sync added (D6) and the record's change marks commit or roll back together, with
+// Each record is handled on its own, in one `ctx.db.tx()`: the service's fields, its KPI sets, the Markdown
+// description, the EDAM terms and the record's change marks commit or roll back together, with
 // the events of the services in the same transaction. One record that fails is reported (`write-failed`) and the run goes on.
 // A record whose SRP `updated_at` and mapped values (the hash) are what the sync last wrote is skipped: nothing is written and
 // nothing is emitted. Its problems are still reported, so a run's report lists everything that is still wrong.
@@ -28,7 +28,7 @@ import type {
   SrpSubmission,
 } from '@scorpion/integrations';
 import { ids, type DbTx, type ModuleContext } from '@scorpion/kernel';
-import { MAX_EXTRAS, type KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
+import { MAX_ADDITIONAL_SETS, type KpiFrameworkPublic } from '@scorpion/kpi-framework/public';
 import type { OrganisationsPublic } from '@scorpion/registry-organisations/public';
 import { PROVIDER_ROLE, type ServicesPublic } from '@scorpion/registry-services/public';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -37,7 +37,7 @@ import type { SrpSettings } from '../settings-schema.ts';
 import type { AccountService } from './account.ts';
 import type { KpiNoticeSender } from './notice.ts';
 import { readAllServices } from './catalogue.ts';
-import { extraIndicators } from './category.ts';
+import { mainSetOf } from './category.ts';
 import { setIdsBySlug } from './kpi-sets.ts';
 import { linkedServiceOf, type EdamKind, type LinkDecision } from './decisions.ts';
 import type { ClientConfig } from './dry-run.ts';
@@ -75,6 +75,8 @@ export type SyncReport =
       kept: number;
       /** The SRP ids this run set on a service (a move counts once) and removed from one. */
       identifiers: { set: number; removed: number };
+      /** Services whose main KPI set this run proposed, and services the upgrade of M16d converted. */
+      kpis: { mainProposed: number; converted: number };
       problems: ProblemLine[];
     };
 
@@ -91,6 +93,10 @@ export interface SyncSummary extends SeenValues {
   /** SRP ids set on a service (a move counts once) and removed from one. */
   identifiersSet: number;
   identifiersRemoved: number;
+  /** Services whose main KPI set the run proposed (created ones too). Runs before M16d hold neither of these two. */
+  mainProposed: number;
+  /** Services the upgrade changed: the main set the sync chose proposed again, or its extras replaced by additional sets. */
+  converted: number;
 }
 
 type SyncServices = Pick<
@@ -117,9 +123,11 @@ export interface SyncDeps {
   kpis: {
     sets: Pick<KpiFrameworkPublic['sets'], 'list' | 'get'>;
     serviceKpis: Pick<KpiFrameworkPublic['serviceKpis'], 'get' | 'set'>;
+    /** Who chose and who confirmed a service's main set (a trusted read). */
+    mainStateAsSystem: KpiFrameworkPublic['mainStateAsSystem'];
   };
   account: Pick<AccountService, 'stateAsSystem'>;
-  /** The notice to the provider's members when a record's KPI set or extras change (plan §9 item 3). */
+  /** The notice to the provider's members when a record's KPI sets change (plan §9 item 3). */
   notice: KpiNoticeSender;
   /** Fetches a logo (https only, public addresses only, capped). */
   fetchLogo: (url: string, signal?: AbortSignal) => Promise<PublicFetchResult>;
@@ -143,13 +151,8 @@ interface SetInfo {
   indicators: string[];
 }
 
-/** What a record's categories give: the set, its indicators and the extras of the other categories. */
-interface KpiPlan {
-  setId: string;
-  setName: string;
-  setIndicators: string[];
-  categoryExtras: string[];
-}
+/** The most KPI sets a service may have: the main one and the additional ones. */
+const MAX_SETS = 1 + MAX_ADDITIONAL_SETS;
 
 interface EdamRow {
   kind: EdamKind;
@@ -228,25 +231,10 @@ export function createSyncService(
     return { sets, categorySets, problems };
   }
 
-  /** The record's KPI set and category extras, `undefined` without a mapped category, or the count past `MAX_EXTRAS`. */
-  function kpiPlan(
-    mapped: MappedRecord,
-    sets: ReadonlyMap<string, SetInfo>,
-  ): KpiPlan | undefined | { tooMany: number } {
-    if (mapped.kpiSet === undefined) return undefined;
-    const primary = sets.get(mapped.kpiSet)!;
-    const categoryExtras = extraIndicators(
-      primary.indicators,
-      mapped.extraSets.map((slug) => sets.get(slug)!.indicators),
-    );
-    if (categoryExtras.length > MAX_EXTRAS) return { tooMany: categoryExtras.length };
-    return {
-      setId: primary.id,
-      setName: primary.name,
-      setIndicators: primary.indicators,
-      categoryExtras,
-    };
-  }
+  /** The KPI sets of the record's categories in the SRP's order, each once (two slugs of the setting may differ only in case). */
+  const setsOf = (mapped: MappedRecord, sets: ReadonlyMap<string, SetInfo>): SetInfo[] => [
+    ...new Map(mapped.kpiSets.map((slug) => [sets.get(slug)!.id, sets.get(slug)!])).values(),
+  ];
 
   /** The contact point to send: both parts or neither; `undefined` to leave it as it is (with the reason). */
   function contactOf(
@@ -352,6 +340,8 @@ export function createSyncService(
         failed: 0,
         identifiersSet: 0,
         identifiersRemoved: 0,
+        mainProposed: 0,
+        converted: 0,
         // What the admin page lists without a mapping (sprint 4), as the dry run stores it.
         ...seenValues(listed.records, settings, context, names),
       };
@@ -406,14 +396,10 @@ export function createSyncService(
 
           const mapped = mapRecord(item, context);
           for (const found of mapped.problems) line(found.kind, found.detail, decision.outcome);
-          const plan = kpiPlan(mapped, catalogue.sets);
-          if (plan !== undefined && 'tooMany' in plan)
-            line(
-              'too-many-extras',
-              `${plan.tooMany} extras; at most ${MAX_EXTRAS}`,
-              decision.outcome,
-            );
-          const kpis = plan !== undefined && 'tooMany' in plan ? undefined : plan;
+          const sets = setsOf(mapped, catalogue.sets);
+          if (sets.length > MAX_SETS)
+            line('too-many-sets', `${sets.length} KPI sets; at most ${MAX_SETS}`, decision.outcome);
+          const kpis = sets.length === 0 || sets.length > MAX_SETS ? undefined : sets;
           const contact = contactOf(mapped);
           if (contact !== undefined && 'refused' in contact)
             line('field-rejected', contact.refused, decision.outcome);
@@ -427,7 +413,8 @@ export function createSyncService(
                 provider: mapped.provider ?? null,
                 consortia: mapped.consortia,
                 center: item.service_center?.id ?? null,
-                kpis: kpis ?? null,
+                // The mapped sets only: the main one and its state depend on what the service has, which is not read here.
+                kpis: kpis?.map((set) => set.id) ?? null,
                 markdown: mapped.markdown,
                 edam,
               }),
@@ -459,6 +446,7 @@ export function createSyncService(
             const created = await attempt(() => create(write), line, decision.outcome);
             if (created === undefined) return 'failed';
             target.serviceId = created;
+            if (kpis) summary.mainProposed += 1;
             done = { result: 'created', serviceId: created };
             if (settings.newServicePublic) {
               try {
@@ -475,7 +463,9 @@ export function createSyncService(
           } else {
             const changed = await attempt(() => update(write, serviceId), line, decision.outcome);
             if (changed === undefined) return 'failed';
-            done = { result: changed ? 'updated' : 'kept', serviceId };
+            if (changed.mainProposed) summary.mainProposed += 1;
+            if (changed.converted) summary.converted += 1;
+            done = { result: changed.any ? 'updated' : 'kept', serviceId };
           }
           if (item.logo_url !== null && mark?.logoUrl !== item.logo_url) {
             const stored = await logo(item, done.serviceId, actor, options.signal, line);
@@ -525,6 +515,7 @@ export function createSyncService(
         terminated: counts.terminated,
         kept: counts.kept + counts.failed,
         identifiers: { set: summary.identifiersSet, removed: summary.identifiersRemoved },
+        kpis: { mainProposed: summary.mainProposed, converted: summary.converted },
         problems,
       };
     },
@@ -583,7 +574,8 @@ export function createSyncService(
   interface Write {
     item: SrpSubmission;
     mapped: MappedRecord;
-    kpis: KpiPlan | undefined;
+    /** The KPI sets of the record's categories, in the SRP's order; `undefined` to leave the service's KPIs as they are. */
+    kpis: SetInfo[] | undefined;
     contact: { email: string | null; type: string | null } | undefined | { refused: string };
     edam: EdamRow[];
     hash: string;
@@ -638,21 +630,7 @@ export function createSyncService(
     return changed;
   }
 
-  /** Replaces the extras the sync added to a service (D6), by the service; `true` when they changed. */
-  async function storeAdded(tx: DbTx, serviceId: string, added: readonly string[]) {
-    const had = (
-      await tx
-        .select({ id: syncExtra.indicatorId })
-        .from(syncExtra)
-        .where(eq(syncExtra.serviceId, serviceId))
-    ).map((row) => row.id);
-    if (sameIds(had, added)) return;
-    await tx.delete(syncExtra).where(eq(syncExtra.serviceId, serviceId));
-    if (added.length > 0)
-      await tx.insert(syncExtra).values(added.map((indicatorId) => ({ serviceId, indicatorId })));
-  }
-
-  /** Creates the service with its KPI set, stores the link (`new`) and the module's rows; returns the new service's id. */
+  /** Creates the service with its KPI sets, stores the link (`new`) and the module's rows; returns the new service's id. */
   async function create(w: Write): Promise<string> {
     const { mapped, item, settings, actor } = w;
     const slug = await freeSlug(
@@ -674,9 +652,17 @@ export function createSyncService(
     if (mapped.fields.sameAs.length > 0) input.sameAs = mapped.fields.sameAs;
     if (w.contact !== undefined && !('refused' in w.contact) && w.contact.email !== null)
       input.contact = w.contact;
-    // The KPI set goes with the create (kpi.framework's field of the create wizard), in the same transaction: its own
+    // The KPI sets go with the create (kpi.framework's field of the create wizard), in the same transaction: its own
     // `serviceKpis.set` checks the service outside this transaction and would not find it yet.
-    if (w.kpis) input.kpiSet = { setId: w.kpis.setId, extras: w.kpis.categoryExtras };
+    const setIds = w.kpis?.map((set) => set.id) ?? [];
+    const main = mainSetOf(setIds, null);
+    if (main)
+      input.kpiSet = {
+        setId: main.set,
+        additionalSetIds: setIds.filter((id) => id !== main.set),
+        extras: [],
+        mainProposed: main.proposed,
+      };
 
     return ctx.db.tx(async (tx) => {
       const [current] = await tx.select().from(link).where(eq(link.srpId, item.id)).for('update');
@@ -716,14 +702,16 @@ export function createSyncService(
           previous: current ? { decision: current.decision, serviceId: current.serviceId } : null,
         },
       });
-      if (w.kpis) await storeAdded(tx, view.id, w.kpis.categoryExtras);
       await writeOwn(tx, w, view.id);
       return view.id;
     });
   }
 
-  /** Writes what differs of a linked service, its KPIs and the module's rows; `true` when anything changed. */
-  async function update(w: Write, serviceId: string): Promise<boolean> {
+  /** Writes what differs of a linked service, its KPIs and the module's rows; says what changed. */
+  async function update(
+    w: Write,
+    serviceId: string,
+  ): Promise<{ any: boolean; mainProposed: boolean; converted: boolean }> {
     const { mapped, actor } = w;
     const before = await deps.services.get(actor, serviceId);
     const patch: Record<string, unknown> = {};
@@ -752,7 +740,7 @@ export function createSyncService(
     if (centerKnown && !sameIds(idsOf(CONSORTIUM_ROLE), mapped.consortia))
       patch.consortia = mapped.consortia;
 
-    const kpis = w.kpis ? await kpiChange(w, serviceId, w.kpis) : undefined;
+    const kpis = w.kpis ? await kpiChange(w.actor, serviceId, w.kpis) : undefined;
 
     return ctx.db.tx(async (tx) => {
       let changed = false;
@@ -762,38 +750,50 @@ export function createSyncService(
         await deps.services.update(actor, serviceId, patch);
         changed = true;
       }
-      if (kpis) {
-        if (kpis.write) {
-          // The notice to the provider's members, in the record's transaction: a KPI write that fails takes it back with the
-          // record, and a run that writes no KPIs sends none.
+      if (kpis?.write) {
+        // The notice to the provider's members, in the record's transaction: a KPI write that fails takes it back with the
+        // record, and a run that does not change the service's sets sends none.
+        if (kpis.notice)
           await deps.notice.notify(tx, {
             serviceId,
             serviceName: fields.name ?? before.name,
             providerId: mapped.provider ?? idsOf(PROVIDER_ROLE)[0],
-            kpiSet: w.kpis!.setName,
-            previousSet: kpis.previous?.name ?? null,
-            setChanged: kpis.previous?.id !== kpis.write.setId,
-            extras: kpis.write.extras.length,
+            ...kpis.notice,
             actorId: actor.userId,
           });
-          await deps.kpis.serviceKpis.set(actor, serviceId, kpis.write);
-          changed = true;
-        }
-        await storeAdded(tx, serviceId, kpis.added);
+        await deps.kpis.serviceKpis.set(
+          actor,
+          serviceId,
+          kpis.write,
+          // Only when the run chose the main set: said otherwise, it would undo a person's confirmation.
+          kpis.mainProposed ? { mainProposed: true } : undefined,
+        );
+        changed = true;
       }
+      // The extras the sync once added are gone from the service with the write above, so their bookkeeping goes too.
+      if (kpis?.hadAdded) await tx.delete(syncExtra).where(eq(syncExtra.serviceId, serviceId));
       if (await writeOwn(tx, w, serviceId)) changed = true;
-      return changed;
+      return {
+        any: changed,
+        mainProposed: kpis?.mainProposed ?? false,
+        converted: kpis?.converted ?? false,
+      };
     });
   }
 
   /**
-   * The KPI write D6 asks for: the set of the first category, and as extras the service's current extras minus those the sync
-   * added last time, plus today's category extras. `write` only when the set or the extras differ; `added` is what the sync
-   * stores as its own (the category extras the provider did not have already).
+   * The KPI write a record's mapped sets ask for (spec §5.1): the main set of `mainSetOf`, the other mapped sets as additional
+   * sets, and the extras as they are. `write` only when something differs; `notice` only when the service's KPIs or sets do.
+   *
+   * It also converts a service that a run before M16d wrote (README, "The upgrade"), which its stored state shows: a confirmed
+   * main set that the sync's own account chose, confirmed by the migration (nobody) or by that account, is proposed again,
+   * since the lowest category id picked it and no person; and the extras that the sync added (`denbi_srp_sync_extra`) go,
+   * since their sets are now additional sets.
    */
-  async function kpiChange(w: Write, serviceId: string, plan: KpiPlan) {
-    const current = await deps.kpis.serviceKpis.get(w.actor, serviceId);
-    const lastAdded = new Set(
+  async function kpiChange(actor: UserActor, serviceId: string, sets: readonly SetInfo[]) {
+    const current = await deps.kpis.serviceKpis.get(actor, serviceId);
+    const state = await deps.kpis.mainStateAsSystem(serviceId);
+    const added = new Set(
       (
         await ctx.db
           .select({ id: syncExtra.indicatorId })
@@ -801,22 +801,47 @@ export function createSyncService(
           .where(eq(syncExtra.serviceId, serviceId))
       ).map((row) => row.id),
     );
+    const setIds = sets.map((set) => set.id);
+    const main = mainSetOf(setIds, current.set?.id ?? null)!;
+    const additional = sets.filter((set) => set.id !== main.set);
+    const ownChoice =
+      state !== null &&
+      state.confirmed &&
+      state.updatedBy === actor.userId &&
+      (state.confirmedBy === null || state.confirmedBy === actor.userId);
     const currentExtras = current.extras.map((row) => row.indicatorId);
-    const own = currentExtras.filter((id) => !lastAdded.has(id));
-    const inSet = new Set(plan.setIndicators);
-    const wanted = [...new Set([...own, ...plan.categoryExtras])]
-      .filter((id) => !inSet.has(id))
-      .sort();
-    const added = plan.categoryExtras.filter((id) => !own.includes(id));
-    if (wanted.length > MAX_EXTRAS) {
-      w.line('too-many-extras', `${wanted.length} extras; at most ${MAX_EXTRAS}`, 'update');
-      return undefined;
-    }
-    const same = current.set?.id === plan.setId && sameIds(wanted, currentExtras);
+    const extras = currentExtras.filter((id) => !added.has(id));
+
+    const mainProposed = main.proposed || ownChoice;
+    const extrasGone = extras.length !== currentExtras.length;
+    const setsDiffer =
+      main.proposed ||
+      !sameIds(
+        additional.map((set) => set.id),
+        current.additionalSets.map((set) => set.id),
+      );
+    const held = new Set(sets.flatMap((set) => set.indicators));
     return {
-      write: same ? undefined : { setId: plan.setId, extras: wanted },
-      added,
-      previous: current.set,
+      write:
+        setsDiffer || extrasGone || mainProposed
+          ? { setId: main.set, additionalSetIds: additional.map((set) => set.id), extras }
+          : undefined,
+      mainProposed,
+      converted: ownChoice || extrasGone,
+      hadAdded: added.size > 0,
+      notice:
+        setsDiffer || extrasGone
+          ? {
+              kpiSet: sets.find((set) => set.id === main.set)!.name,
+              previousSet: current.set?.name ?? null,
+              setChanged: main.proposed,
+              additionalSets: additional.map((set) => set.name),
+              mainProposed: mainProposed || current.main === 'proposed',
+              // A person's choice only: what the sync chose itself was never confirmed by anybody.
+              confirmedReplaced: main.proposed && state !== null && state.confirmed && !ownChoice,
+              extras: extras.filter((id) => !held.has(id)).length,
+            }
+          : undefined,
     };
   }
 

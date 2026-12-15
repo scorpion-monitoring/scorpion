@@ -1,6 +1,7 @@
-// The history of a service's KPIs (M10 sprint 1, ADR-0041 Decision 3): which KPI set and which extras a service had
-// in a given month. `appendHistory` is called by the one writer of the KPIs (`KpisWriter.write`), inside its
-// transaction, so every change of the set or the extras leaves a row and a rolled-back change leaves none.
+// The history of a service's KPIs (M10 sprint 1, ADR-0041 Decision 3): which KPI sets and which extras a service had
+// in a given month. `appendHistory` is called by the one writer of the KPIs (`KpisWriter`), inside its transaction, so
+// every change of the sets or the extras leaves a row and a rolled-back change leaves none. Whether the main set was
+// proposed or confirmed is not recorded: it does not change the KPIs (ADR-0063 decision 7).
 // `kpisInPeriod` is the question the other modules ask. Both read and write `kpif_service_kpi_history` only.
 import { Invalid } from '@scorpion/contracts';
 import type { Db, DbTx } from '@scorpion/kernel';
@@ -11,15 +12,17 @@ import { requireId } from './input.ts';
 
 /** The KPIs a service had in a month, as the history knows them. */
 export interface KpisInPeriod {
-  /** The set the service had at the end of the month, or `null` when it had none. */
+  /** The main set the service had at the end of the month, or `null` when it had none. */
   setId: string | null;
-  /** The stored extras at the end of the month, without the ones the set contained, sorted. */
+  /** The sets it had beyond the main one, sorted; `[]` for every month before a service could have several. */
+  additionalSetIds: string[];
+  /** The stored extras at the end of the month, without the ones the sets contained, sorted. */
   extras: string[];
   /** When this state began (it may be months before the period). */
   validFrom: Date;
   /**
-   * The effective list of that state: the rows of the set **as they are now** (a set's own rows are not versioned) and
-   * the extras, in the usual order. An indicator or set deleted since contributes nothing.
+   * The effective list of that state: the union of the rows of the sets **as they are now** (a set's own rows are not
+   * versioned) and the extras, in the usual order. An indicator or set deleted since contributes nothing.
    */
   rows: EffectiveRow<EffectiveIndicator>[];
 }
@@ -60,7 +63,11 @@ export function monthEndBoundary(period: string): Date {
 export async function appendHistory(
   tx: DbTx,
   serviceId: string,
-  state: { setId: string | null; extras: readonly string[] },
+  state: {
+    setId: string | null;
+    additionalSetIds: readonly string[];
+    extras: readonly string[];
+  },
   by: string | null,
 ): Promise<void> {
   const { rows } = await tx.execute<{ at: string }>(sql`
@@ -80,6 +87,7 @@ export async function appendHistory(
     serviceId,
     setId: state.setId,
     extras: [...state.extras].sort(),
+    additionalSets: [...state.additionalSetIds].sort(),
     validFrom: at,
     changedBy: by,
   });
@@ -100,6 +108,7 @@ export async function kpisInPeriod(
   const [row] = await db
     .select({
       setId: serviceKpiHistory.setId,
+      additionalSetIds: serviceKpiHistory.additionalSets,
       extras: serviceKpiHistory.extras,
       validFrom: serviceKpiHistory.validFrom,
     })
@@ -112,9 +121,14 @@ export async function kpisInPeriod(
       ),
     );
   if (!row) return null;
-  const effective = await effectiveOf(db, { setId: row.setId, extraIds: row.extras });
+  const effective = await effectiveOf(db, {
+    setId: row.setId,
+    additionalSetIds: row.additionalSetIds,
+    extraIds: row.extras,
+  });
   return {
     setId: row.setId,
+    additionalSetIds: [...row.additionalSetIds],
     extras: [...row.extras],
     validFrom: row.validFrom,
     rows: effective.rows,

@@ -8,6 +8,7 @@ import {
   rowsChanged,
   setNecessity,
   type Row,
+  necessitySets,
 } from './rows.ts';
 
 const a: Row = { indicatorId: 'a', name: 'A', necessity: 'mandatory' };
@@ -80,5 +81,44 @@ describe('badgeCounts', () => {
       { key: 'odd', count: 2 },
     ]);
     expect(badgeCounts({}, ['mandatory'])).toEqual([]);
+  });
+});
+
+describe('necessitySets', () => {
+  const sets = [
+    { id: 'db', name: 'Database' },
+    { id: 'web', name: 'Web' },
+    { id: 'tool', name: 'Tool' },
+  ];
+  it.each([
+    [
+      'the one set that is strong enough',
+      'mandatory',
+      ['db=mandatory', 'web=optional'],
+      ['Database'],
+    ],
+    [
+      'every set with that term',
+      'optional',
+      ['db=optional', 'tool=optional'],
+      ['Database', 'Tool'],
+    ],
+    [
+      'not a set with another term of the same rank',
+      'desirable',
+      ['db=desirable', 'web=optional'],
+      ['Database'],
+    ],
+    ['an unknown set is left out', 'mandatory', ['gone=mandatory'], []],
+    ['an extra has none', 'optional', [], []],
+  ])('names %s', (_what, necessity, holders, expected) => {
+    const row = {
+      necessity,
+      sets: holders.map((holder) => {
+        const [setId, term] = holder.split('=') as [string, string];
+        return { setId, necessity: term };
+      }),
+    };
+    expect(necessitySets(row, [null, ...sets])).toEqual(expected);
   });
 });

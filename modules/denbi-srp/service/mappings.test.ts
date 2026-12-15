@@ -96,6 +96,11 @@ describe('mappings.unmapped', () => {
       ['IMC', 'unmapped'],
       ['UNK', 'unmapped'],
     ]);
+    // A run stored before M16d, whose summary counted `withExtras`, reads the same.
+    await s.pool.query(
+      `update denbi_srp_run set summary = (summary - 'severalSets') || '{"withExtras": 1}'::jsonb`,
+    );
+    expect(await s.mappings.unmapped(admin)).toEqual(view);
 
     // Mapped through core.settings: the row goes at once, without another run.
     const settings = settingsOf(s);

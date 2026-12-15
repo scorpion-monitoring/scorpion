@@ -94,8 +94,8 @@ describe('dryRunAsSystem', () => {
       skip: 6,
     });
     expect(report.summary.matches).toEqual({ exact: 1, close: 1, none: 2 });
-    // The aligner is in categories 7 and 3: the set of 3, and the indicators of 7's set as extras, without a problem line.
-    expect(report.summary.withExtras).toBe(1);
+    // The aligner is in categories 7 and 3: two KPI sets, without a problem line.
+    expect(report.summary.severalSets).toBe(1);
     expect(report.matchRows.map((row) => [row.name, row.match, row.suggestions[0]?.name])).toEqual([
       ['Fictional Sequence Aligner', 'exact', 'Fictional Sequence Aligner'],
       ['Demo Genome Browser', 'close', 'Demo Genome Browsr'],
@@ -395,7 +395,7 @@ describe('dryRunAsSystem with the matching', () => {
     expect(lines(7)).toEqual([['status-reported', 'service kept as it is']]);
     expect(lines(9)).toEqual([['unknown-status', 'service kept as it is']]);
     expect(lines(3)).toEqual([]);
-    // A linked record is mapped as an update; its second category gives extras, not a problem.
+    // A linked record is mapped as an update; its second category gives a second KPI set, not a problem.
     expect(lines(1)).toEqual([]);
     // The new one is mapped as a creation.
     expect(lines(2).map(([kind]) => kind)).toEqual(['several-licences', 'unknown-service-center']);

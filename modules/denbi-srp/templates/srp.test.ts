@@ -1,5 +1,5 @@
 // The template of denbi.srp: both languages with the same keys, the escaping rules, a snapshot per language and case (a first
-// set, a new set, the same set with other extras), and nothing in the text that names a person or the product.
+// main set, a new one, a confirmed one replaced, the same one with other additional sets), and nothing in the text that names a person or the product.
 import type { TemplateBranding } from '@scorpion/core-notifications/public';
 import { templateProblems } from '@scorpion/testing';
 import { describe, expect, it } from 'vitest';
@@ -15,10 +15,35 @@ const BRANDING: TemplateBranding = {
 };
 const URL = 'https://example.org/services/018f3b7e-1111-7000-8000-000000000001';
 const CASES = {
-  first: { previousSet: null, setChanged: true },
-  set: { previousSet: 'Tools', setChanged: true },
-  extras: { previousSet: 'Data', setChanged: false },
-} as const;
+  first: {
+    previousSet: null,
+    setChanged: true,
+    additionalSets: [],
+    mainProposed: true,
+    confirmedReplaced: false,
+  },
+  set: {
+    previousSet: 'Tools',
+    setChanged: true,
+    additionalSets: ['Training'],
+    mainProposed: true,
+    confirmedReplaced: false,
+  },
+  replaced: {
+    previousSet: 'Tools',
+    setChanged: true,
+    additionalSets: ['Training'],
+    mainProposed: true,
+    confirmedReplaced: true,
+  },
+  additional: {
+    previousSet: 'Data',
+    setChanged: false,
+    additionalSets: ['Tools', 'Training'],
+    mainProposed: false,
+    confirmedReplaced: false,
+  },
+};
 const sample = (text: string, kind: keyof typeof CASES = 'set') => ({
   service: text,
   kpiSet: 'Data',

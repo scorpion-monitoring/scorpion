@@ -1,21 +1,31 @@
 <script lang="ts">
   // The KPIs of one service, as one editor for the two places that change them: the wizard step (before the service
-  // exists) and the service page (after). A select for the KPI set, the effective list below it (the set's rows are
-  // locked, each with its necessity; an extra can be removed) and a search to add indicators the set does not have. It
-  // holds no value of its own: the parent gives the set and the extras and hears every change. The rule that says what
-  // is in the list is the one the server applies (`mergeEffective`).
+  // exists) and the service page (after). A select for the main KPI set, checkboxes for the additional ones, the effective list
+  // below them (the rows of the sets are locked, each with its necessity; an extra can be removed) and a search to add
+  // indicators no set has. It holds no value of its own: the parent gives the whole value and hears every change of it, made by
+  // the pure functions of `kpi-types.ts`. The rule that says what is in the list is the one the server applies (`mergeEffective`).
   import { unwrap } from '@scorpion/contracts/client';
   import { getShell } from '@scorpion/ui-kit';
+  import { untrack } from 'svelte';
   import { mergeEffective } from '../service/merge.ts';
-  import type { Known, KpisValue } from './kpi-types.ts';
+  import { MAX_ADDITIONAL_SETS } from '../service/limits.ts';
+  import {
+    addExtra,
+    canAddSet,
+    chooseMain,
+    removeExtra,
+    toggleAdditional,
+    type Known,
+    type KpisValue,
+  } from './kpi-types.ts';
+  import { necessitySets } from './rows.ts';
   import { labelOf, type Term } from './terms.ts';
   import { vocabularyTerms } from './vocabulary.ts';
 
   let {
     id,
     sets,
-    setId,
-    extras,
+    value,
     known,
     onchange,
     disabled = false,
@@ -23,8 +33,7 @@
   }: {
     id: string;
     sets: readonly { id: string; name: string }[];
-    setId: string | null;
-    extras: readonly string[];
+    value: KpisValue;
     /** The indicators the parent already knows (the extras of a stored service). */
     known: readonly Known[];
     onchange: (next: KpisValue) => void;
@@ -44,51 +53,62 @@
     for (const entry of known) learned[entry.indicatorId] ??= entry;
   });
 
-  // ----- the rows of the chosen set --------------------------------------------------------------------
-  let setRows = $state<
-    { indicatorId: string; name: string; unit: string | null; necessity: string }[]
-  >([]);
-  let setFailed = $state(false);
-  let necessity = $state<Term[]>([]);
-  let units = $state<Term[]>([]);
+  // ----- the rows of the chosen sets -------------------------------------------------------------------
+  interface SetRow {
+    indicatorId: string;
+    name: string;
+    unit: string | null;
+    necessity: string;
+  }
+  const chosen = $derived([...(value.setId ? [value.setId] : []), ...value.additionalSetIds]);
+  let rowsOf = $state<Record<string, SetRow[]>>({});
+  let failedIds = $state<string[]>([]);
+  // Each set is read once while the editor is open, however often it is chosen; one that failed is asked for again.
+  // Not reactive: an answer must not run the effect again.
+  let asked: readonly string[] = [];
 
-  $effect(() => {
-    const wanted = setId;
-    setFailed = false;
-    if (!wanted) {
-      setRows = [];
-      return;
-    }
-    let current = true;
-    unwrap(api.GET('/kpi/sets/{id}', { params: { path: { id: wanted } } })).then(
+  function readSet(id: string) {
+    asked = [...asked, id];
+    failedIds = failedIds.filter((other) => other !== id);
+    unwrap(api.GET('/kpi/sets/{id}', { params: { path: { id } } })).then(
       (answer) => {
-        if (current)
-          setRows = answer.indicators.map((row) => ({
-            indicatorId: row.indicatorId,
-            name: row.name,
-            unit: row.unit,
-            necessity: row.necessity,
-          }));
+        rowsOf[id] = answer.indicators.map((row) => ({
+          indicatorId: row.indicatorId,
+          name: row.name,
+          unit: row.unit,
+          necessity: row.necessity,
+        }));
       },
       () => {
-        if (current) {
-          setRows = [];
-          setFailed = true;
-        }
+        asked = asked.filter((other) => other !== id);
+        failedIds = [...failedIds, id];
       },
     );
-    return () => {
-      current = false;
-    };
+  }
+  $effect(() => {
+    const missing = chosen.filter((id) => !asked.includes(id));
+    untrack(() => missing.forEach(readSet));
   });
 
+  const nameOf = (id: string) => sets.find((option) => option.id === id)?.name ?? '';
+  const failedNames = $derived(chosen.filter((id) => failedIds.includes(id)).map(nameOf));
+  const withRows = (setId: string) => ({
+    setId,
+    setName: nameOf(setId),
+    rows: rowsOf[setId] ?? [],
+  });
   const rows = $derived(
     mergeEffective(
-      setRows,
-      extras.flatMap((extra) => (learned[extra] ? [learned[extra]] : [])),
+      {
+        main: value.setId ? withRows(value.setId) : null,
+        additional: value.additionalSetIds.map(withRows),
+      },
+      value.extras.flatMap((extra) => (learned[extra] ? [learned[extra]] : [])),
     ),
   );
 
+  let necessity = $state<Term[]>([]);
+  let units = $state<Term[]>([]);
   $effect(() => {
     // The words of the necessity and the unit come from the vocabularies, read once per session and only when a row needs them.
     if (rows.length === 0) return;
@@ -151,13 +171,11 @@
 
   function add(entry: Known) {
     learned[entry.indicatorId] = entry;
-    onchange({ setId, extras: [...extras, entry.indicatorId] });
-  }
-  function remove(indicatorId: string) {
-    onchange({ setId, extras: extras.filter((extra) => extra !== indicatorId) });
+    onchange(addExtra(value, entry.indicatorId));
   }
   const unitLabel = (key: string | null) => (key ? labelOf(units, key, locale()) : '');
   const hintId = $derived(`${id}-hint`);
+  const additionalHintId = $derived(`${id}-additional-hint`);
   const errorId = $derived(`${id}-error`);
 </script>
 
@@ -170,9 +188,8 @@
       {disabled}
       aria-invalid={errors.length > 0 ? 'true' : undefined}
       aria-describedby={errors.length > 0 ? errorId : undefined}
-      value={setId ?? ''}
-      onchange={(event) =>
-        onchange({ setId: event.currentTarget.value || null, extras: [...extras] })}
+      value={value.setId ?? ''}
+      onchange={(event) => onchange(chooseMain(value, event.currentTarget.value || null))}
     >
       <option value="">{t('kpi.editor.noSet')}</option>
       {#each sets as option (option.id)}
@@ -180,8 +197,37 @@
       {/each}
     </select>
     {#if errors.length > 0}<p id={errorId} class="text-error text-sm">{errors.join(' ')}</p>{/if}
-    {#if setFailed}<p class="text-error text-sm" role="alert">{t('kpi.editor.setFailed')}</p>{/if}
+    {#if failedNames.length > 0}
+      <p class="text-error text-sm" role="alert">
+        {t('kpi.editor.setFailed', { sets: failedNames.join(', ') })}
+      </p>
+    {/if}
   </div>
+
+  {#if value.setId && sets.length > 1}
+    <fieldset class="flex flex-col gap-2" aria-describedby={additionalHintId} {disabled}>
+      <legend class="text-sm font-medium">{t('kpi.editor.additional')}</legend>
+      <p id={additionalHintId} class="text-sm opacity-70">
+        {t('kpi.editor.additional.help', { max: MAX_ADDITIONAL_SETS })}
+      </p>
+      <div class="flex flex-wrap gap-x-6 gap-y-2">
+        {#each sets.filter((option) => option.id !== value.setId) as option (option.id)}
+          {@const checked = value.additionalSetIds.includes(option.id)}
+          <label class="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              class="checkbox checkbox-sm"
+              {checked}
+              disabled={disabled || (!checked && !canAddSet(value))}
+              onchange={(event) =>
+                onchange(toggleAdditional(value, option.id, event.currentTarget.checked))}
+            />
+            <span>{option.name}</span>
+          </label>
+        {/each}
+      </div>
+    </fieldset>
+  {/if}
 
   <div class="flex flex-col gap-2">
     <h3 class="font-semibold">{t('kpi.editor.rows')}</h3>
@@ -208,6 +254,13 @@
                   <span class="badge badge-outline">
                     {labelOf(necessity, row.necessity, locale())}
                   </span>
+                  {#if value.additionalSetIds.length > 0 && row.source === 'set'}
+                    <span class="text-sm opacity-70">
+                      {t('kpi.section.necessityFrom', {
+                        sets: necessitySets(row, sets).join(', '),
+                      })}
+                    </span>
+                  {/if}
                 </td>
                 <td>
                   {#if row.source === 'set'}
@@ -219,7 +272,7 @@
                       class="btn btn-xs"
                       {disabled}
                       aria-label={t('kpi.editor.remove', { name: row.name })}
-                      onclick={() => remove(row.indicatorId)}
+                      onclick={() => onchange(removeExtra(value, row.indicatorId))}
                     >
                       {t('kpi.editor.removeShort')}
                     </button>

@@ -59,6 +59,8 @@ export interface ImpactRow {
   reason: RowReason;
   advice: string;
   headline: RowHeadline | null;
+  /** The main KPI set, which gives the headline, is only proposed: nobody confirmed it yet. `false` without a set. */
+  mainProposed: boolean;
   /** Twelve entries, January first: the stored value of the month or `null` (a gap, never zero). Durations are seconds. */
   months: (number | null)[];
   yearly: number | null;
@@ -111,6 +113,7 @@ export async function computeRow(
   service: ServiceRef,
   year: number,
 ): Promise<ImpactRow> {
+  let mainProposed = false;
   let show: (value: number | null) => string | null = writer(undefined, deps.locale ?? 'en');
   const row = (
     state: RowState,
@@ -126,6 +129,7 @@ export async function computeRow(
     reason,
     advice: ADVICE[reason],
     headline,
+    mainProposed,
     months,
     ...figure,
     shown: {
@@ -137,6 +141,7 @@ export async function computeRow(
   try {
     const found = await deps.evaluationOf(service.id);
     if (found === null) return row('no-evaluation', 'no-set', null);
+    mainProposed = found.mainProposed;
     if (found.headline === null) return row('no-evaluation', 'no-headline', null);
     const { indicatorId, name, unit, valueType, aggregate } = found.headline;
     const headline: RowHeadline = {

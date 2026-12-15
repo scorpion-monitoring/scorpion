@@ -14,6 +14,8 @@ export const PROBLEM_KINDS = [
   'several-licences',
   'field-rejected',
   'logo-failed',
+  'too-many-sets',
+  // No longer reported since M16d (the sync adds no extras any more); runs stored before it still hold it.
   'too-many-extras',
   'write-failed',
   'identifier-failed',
@@ -56,6 +58,8 @@ export function actionOf(kind: ProblemKind, outcome: Outcome | undefined): strin
       return creating ? 'that field left out' : 'that field kept, the others written';
     case 'logo-failed':
       return 'icon kept';
+    case 'too-many-sets':
+      return creating ? 'created without a KPI set' : 'KPI sets and extras kept';
     case 'too-many-extras':
       return creating ? 'created without a KPI set' : 'KPI set and extras kept';
     case 'identifier-failed':

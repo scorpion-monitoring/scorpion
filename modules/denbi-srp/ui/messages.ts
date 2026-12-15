@@ -125,6 +125,7 @@ export const messages: UiMessages = {
     'admin.srp.kind.several-licences': 'Several licences',
     'admin.srp.kind.field-rejected': 'Value refused by this instance',
     'admin.srp.kind.logo-failed': 'Logo not fetched or refused',
+    'admin.srp.kind.too-many-sets': 'Too many KPI sets',
     'admin.srp.kind.too-many-extras': 'Too many extra indicators',
     'admin.srp.kind.write-failed': 'Record not written',
     'admin.srp.kind.identifier-failed': 'SRP id not set or removed',
@@ -152,7 +153,7 @@ export const messages: UiMessages = {
     'admin.srp.mappings.centers.none': 'Every service center of the last run has a consortium.',
     'admin.srp.mappings.categories': 'Categories without a KPI set',
     'admin.srp.mappings.categories.lead':
-      'Of the mapped categories of a record, the one with the lowest id gives the KPI set; the others add their indicators as extras. Leave out a category that gives no KPI set (such as Toolbox): it stays in this list.',
+      'Every mapped category of a record gives the service its KPI set. One of them is the main set: the first category the SRP lists is proposed, and a service keeps its main set as long as one of its categories gives it. The others are additional sets; an indicator in several sets has the strongest necessity. Leave out a category that gives no KPI set (such as Toolbox): it stays in this list.',
     'admin.srp.mappings.categories.none': 'Every category of the last run has a KPI set.',
     'admin.srp.mappings.col.label': 'Host institute (as the SRP writes it)',
     'admin.srp.mappings.col.center': 'Service center',
@@ -307,6 +308,7 @@ export const messages: UiMessages = {
     'admin.srp.kind.several-licences': 'Mehrere Lizenzen',
     'admin.srp.kind.field-rejected': 'Wert von dieser Instanz abgelehnt',
     'admin.srp.kind.logo-failed': 'Logo nicht geladen oder abgelehnt',
+    'admin.srp.kind.too-many-sets': 'Zu viele KPI-Sets',
     'admin.srp.kind.too-many-extras': 'Zu viele zusätzliche Indikatoren',
     'admin.srp.kind.write-failed': 'Eintrag nicht geschrieben',
     'admin.srp.kind.identifier-failed': 'SRP-ID nicht gesetzt oder entfernt',
@@ -335,7 +337,7 @@ export const messages: UiMessages = {
     'admin.srp.mappings.centers.none': 'Jedes Servicezentrum des letzten Laufs hat ein Konsortium.',
     'admin.srp.mappings.categories': 'Kategorien ohne KPI-Set',
     'admin.srp.mappings.categories.lead':
-      'Von den zugeordneten Kategorien eines Eintrags gibt die mit der kleinsten Id das KPI-Set; die anderen fügen ihre Indikatoren als zusätzliche hinzu. Lassen Sie eine Kategorie ohne KPI-Set (etwa Toolbox) weg: Sie bleibt in dieser Liste.',
+      'Jede zugeordnete Kategorie eines Eintrags gibt dem Dienst ihr KPI-Set. Eines davon ist das Haupt-KPI-Set: Vorgeschlagen wird die erste Kategorie, die das SRP nennt, und ein Dienst behält sein Haupt-KPI-Set, solange eine seiner Kategorien es gibt. Die anderen sind weitere KPI-Sets; ein Indikator in mehreren Sets hat die stärkste Verbindlichkeit. Lassen Sie eine Kategorie ohne KPI-Set (etwa Toolbox) weg: Sie bleibt in dieser Liste.',
     'admin.srp.mappings.categories.none': 'Jede Kategorie des letzten Laufs hat ein KPI-Set.',
     'admin.srp.mappings.col.label': 'Gastinstitut (wie das SRP es schreibt)',
     'admin.srp.mappings.col.center': 'Servicezentrum',

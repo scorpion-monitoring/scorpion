@@ -272,6 +272,19 @@ describe('the constraints of the history of a service’s KPIs', () => {
     ).toBe('kpif_service_kpi_history_extras_check');
   });
 
+  it('refuses more additional sets than the service layer allows', async () => {
+    const s = await h.start();
+    const row = (n: number) =>
+      makeServiceKpiHistory(s.pool, {
+        serviceId: randomUUID(),
+        setId: randomUUID(),
+        additionalSetIds: Array.from({ length: n }, () => randomUUID()),
+        validFrom: '2026-01-01T00:00:00Z',
+      });
+    expect(await constraintOf(row(20))).toBeUndefined();
+    expect(await constraintOf(row(21))).toBe('kpif_service_kpi_history_additional_sets_check');
+  });
+
   it('is append-only: a delete is refused, and so is every update but closing the open row once', async () => {
     const s = await h.start();
     const serviceId = randomUUID();

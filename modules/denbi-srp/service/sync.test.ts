@@ -1,5 +1,5 @@
 // The sync against real Postgres with a stubbed SRP (records written here, every name invented): each row of the spec's
-// status table (§3), the acceptance criteria of spec §7 P0, the KPI set and extras of several categories with decision D6,
+// status table (§3), the acceptance criteria of spec §7 P0, the KPI sets of several categories, the upgrade of a service synced before M16d,
 // the transaction per record, a second run that writes nothing, the account it writes as, and the logo's refusals. No test
 // reaches the network: the logo fetch is the real `fetchPublicFile` over a fake resolver and a fake GET.
 import { createStubSrpClient, fetchPublicFile, type PublicResponse } from '@scorpion/integrations';
@@ -14,10 +14,11 @@ import {
   makeMembership,
   makeOrganisation,
   makeService,
+  makeServiceKpiHistory,
   makeServiceKpis,
   makeUser,
 } from '@scorpion/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { useSrp, type SrpStarted, type SrpStartOptions } from '../test/harness.ts';
 import { RUN_FINISHED_EVENT } from './events.ts';
 
@@ -25,6 +26,8 @@ const srp = useSrp();
 
 const CENTER = 'c0000000-0000-4000-8000-000000000001';
 const idOf = (n: number) => `b0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+/** A well-formed id that nothing has. */
+const GONE = '00000000-0000-7000-8000-000000000000';
 const UPDATED = '2026-12-01T10:00:00Z';
 
 /** An approved SRP record in category 3 of the provider "University of Exampleton"; `overrides` change it. */
@@ -63,6 +66,9 @@ function rec(n: number, overrides: Record<string, unknown> = {}): Record<string,
     ...overrides,
   };
 }
+
+/** The categories of a record, by SRP id. */
+const cats = (...ids: number[]) => ids.map((id) => ({ id, name: `Category ${id}` }));
 
 const page = (records: readonly Record<string, unknown>[]) => ({
   count: records.length,
@@ -198,12 +204,14 @@ const otherEvents = async (pool: Kernel['pool']) =>
     )
   ).map((row) => row.name);
 
-/** The current KPIs of a service: set id and sorted extras, straight from kpi.framework's read. */
+/** The current KPIs of a service: its sets with the main one's state, and sorted extras, from kpi.framework's read. */
 async function kpiState(s: SrpStarted, serviceId: string) {
   const admin = await s.actor('admin');
   const view = await kpis(s).serviceKpis.get(admin, serviceId);
   return {
     setId: view.set?.id ?? null,
+    main: view.main,
+    additional: view.additionalSets.map((set) => set.id).sort(),
     extras: view.extras.map((row) => row.indicatorId).sort(),
   };
 }
@@ -233,9 +241,14 @@ async function linkOf(s: SrpStarted, srpId: string) {
 }
 
 const history = (pool: Kernel['pool'], serviceId: string) =>
-  rows<{ set_id: string | null; extras: string[]; valid_to: Date | null }>(
+  rows<{
+    set_id: string | null;
+    additional_sets: string[];
+    extras: string[];
+    valid_to: Date | null;
+  }>(
     pool,
-    'select set_id, extras, valid_to from kpif_service_kpi_history where service_id = $1 order by valid_from',
+    'select set_id, additional_sets, extras, valid_to from kpif_service_kpi_history where service_id = $1 order by valid_from',
     [serviceId],
   );
 
@@ -375,34 +388,39 @@ describe('syncAsSystem: the acceptance criteria (spec §7 P0)', () => {
   });
 
   it.each([
-    ['7 then 3', [7, 3], [3, 7]],
-    ['3 then 7', [3, 7], [7, 3]],
-  ])(
-    'gives categories %s the set of 3 and the extras of 7, and a run with the order reversed writes nothing',
-    async (_label, first, second) => {
-      const cats = (ids: number[]) => ids.map((id) => ({ id, name: `Category ${id}` }));
-      const answer = { records: [rec(1, { service_categories: cats(first) })] };
+    ['7 then 3', [7, 3], [3, 7], 'tools', 'data'],
+    ['3 then 7', [3, 7], [7, 3], 'data', 'tools'],
+  ] as const)(
+    'proposes the set of the first of the categories %s, adds the other one, and a run with the order reversed writes nothing',
+    async (_label, first, second, mainSet, otherSet) => {
+      const answer = { records: [rec(1, { service_categories: cats(...first) })] };
       const { s, w } = await start(answer);
       const report = await s.sync.syncAsSystem();
-      expect(report).toMatchObject({ created: 1 });
-      const [created] = await rows<{ service_id: string }>(
-        s.pool,
-        'select service_id from denbi_srp_link where srp_id = $1',
-        [idOf(1)],
-      );
-      // The set of category 3 (data: 1, 2); the extras: tools (2, 3, 4) without what data holds.
-      expect(await kpiState(s, created!.service_id)).toEqual({
-        setId: w.sets.data,
-        extras: [w.ind[2]!, w.ind[3]!].sort(),
-      });
-      const historyRows = await history(s.pool, created!.service_id);
+      expect(report).toMatchObject({ created: 1, kpis: { mainProposed: 1, converted: 0 } });
+      const serviceId = (await linkOf(s, idOf(1)))!;
+      const state = {
+        setId: w.sets[mainSet],
+        main: 'proposed',
+        additional: [w.sets[otherSet]],
+        extras: [],
+      };
+      expect(await kpiState(s, serviceId)).toEqual(state);
+      const historyRows = await history(s.pool, serviceId);
+      expect(historyRows).toHaveLength(1);
       const events = await otherEvents(s.pool);
 
-      answer.records = [rec(1, { service_categories: cats(second) })];
+      answer.records = [rec(1, { service_categories: cats(...second) })];
       const again = await s.sync.syncAsSystem();
-      expect(again).toMatchObject({ created: 0, updated: 0, kept: 1 });
-      expect(await history(s.pool, created!.service_id)).toEqual(historyRows);
+      expect(again).toMatchObject({
+        created: 0,
+        updated: 0,
+        kept: 1,
+        kpis: { mainProposed: 0, converted: 0 },
+      });
+      expect(await kpiState(s, serviceId)).toEqual(state);
+      expect(await history(s.pool, serviceId)).toEqual(historyRows);
       expect(await otherEvents(s.pool)).toEqual(events);
+      expect(await mailbox(s.pool).of('denbi.srp.kpis-changed')).toEqual([]);
     },
   );
 
@@ -449,10 +467,11 @@ describe('syncAsSystem: the acceptance criteria (spec §7 P0)', () => {
       // The KPI write of record 2's service fails.
       serviceKpis: (real) => ({
         get: (actor, id) => real.get(actor, id),
-        set: (actor, id, input) =>
+        confirmMain: (actor, id, input) => real.confirmMain(actor, id, input),
+        set: (actor, id, input, options) =>
           id === linkedFor[idOf(2)]
             ? Promise.reject(new Error('the database went away'))
-            : real.set(actor, id, input),
+            : real.set(actor, id, input, options),
       }),
     });
     await link(s, linkedFor);
@@ -481,6 +500,7 @@ describe('syncAsSystem: one transaction per record', () => {
       },
       serviceKpis: (real) => ({
         get: (actor, id) => real.get(actor, id),
+        confirmMain: (actor, id, input) => real.confirmMain(actor, id, input),
         set: () => Promise.reject(new Error('refused')),
       }),
     });
@@ -537,7 +557,12 @@ describe('syncAsSystem: what a created and an updated service get', () => {
         ['provider', w.provider],
       ].sort(),
     );
-    expect(await kpiState(s, view.id)).toEqual({ setId: w.sets.data, extras: [] });
+    expect(await kpiState(s, view.id)).toEqual({
+      setId: w.sets.data,
+      main: 'proposed',
+      additional: [],
+      extras: [],
+    });
     expect(
       await rows(s.pool, 'select markdown from denbi_srp_description where service_id = $1', [
         view.id,
@@ -614,92 +639,435 @@ describe('syncAsSystem: what a created and an updated service get', () => {
   });
 });
 
-describe('syncAsSystem: extras (decision D6)', () => {
-  it('drops the extras of a category removed in the SRP and keeps an extra the provider added by hand', async () => {
-    const answer = {
-      records: [
-        rec(1, {
-          service_categories: [
-            { id: 3, name: 'Data' },
-            { id: 5, name: 'Training' },
-          ],
-        }),
-      ],
-    };
+/** The stored rows of the extras that a sync before M16d added. */
+const syncExtras = async (s: SrpStarted, serviceId: string) =>
+  (
+    await rows<{ indicator_id: string }>(
+      s.pool,
+      'select indicator_id from denbi_srp_sync_extra where service_id = $1',
+      [serviceId],
+    )
+  )
+    .map((row) => row.indicator_id)
+    .sort();
+
+const notices = (s: SrpStarted) => mailbox(s.pool).of('denbi.srp.kpis-changed');
+
+describe('syncAsSystem: the KPI sets of a linked service (spec of M16d §5)', () => {
+  /** A linked service with these KPIs and one approved member of its provider. */
+  async function linked(
+    answer: { records: Record<string, unknown>[] },
+    kpisOf: (w: World) => Omit<Parameters<typeof makeServiceKpis>[1], 'serviceId'>,
+    settings: Record<string, unknown> = {},
+    prepare?: (pool: Kernel['pool']) => Promise<void>,
+  ) {
     let serviceId = '';
-    let own = '';
     const { s, w } = await start(answer, {
+      settings,
       prepare: async (pool, w2) => {
-        serviceId = (await makeService(pool, { name: 'X', provider: w2.provider })).id;
-        // The provider chose indicator 6 as an extra before the sync.
-        own = w2.ind[5]!;
-        await makeServiceKpis(pool, { serviceId, setId: w2.sets.tools, extras: [own] });
+        serviceId = (await makeService(pool, { name: 'Invented Service 1', provider: w2.provider }))
+          .id;
+        await makeServiceKpis(pool, { serviceId, ...kpisOf(w2) });
+        const member = await makeUser(pool);
+        await makeMembership(pool, { organisationId: w2.provider, userId: member.id });
+        await prepare?.(pool);
       },
     });
     await link(s, { [idOf(1)]: serviceId });
-    await s.sync.syncAsSystem();
-    // The set of 3 (data), the extra of 5 (training: indicator 5), and the provider's own.
-    expect(await kpiState(s, serviceId)).toEqual({
-      setId: w.sets.data,
-      extras: [w.ind[4]!, own].sort(),
-    });
-    expect(
-      await rows(s.pool, 'select indicator_id from denbi_srp_sync_extra where service_id = $1', [
-        serviceId,
-      ]),
-    ).toEqual([{ indicator_id: w.ind[4] }]);
+    return { s, w, serviceId };
+  }
 
-    // Category 5 is removed in the SRP: its extra goes, the provider's stays.
-    answer.records = [rec(1, { updated_at: '2026-12-07T00:00:00Z' })];
-    const report = await s.sync.syncAsSystem();
-    expect(report).toMatchObject({ updated: 1 });
-    expect(await kpiState(s, serviceId)).toEqual({ setId: w.sets.data, extras: [own] });
-    expect(
-      await rows(s.pool, 'select * from denbi_srp_sync_extra where service_id = $1', [serviceId]),
-    ).toEqual([]);
+  it('keeps a confirmed main set when the SRP adds a category, and proposes another one when its category goes', async () => {
+    const answer = { records: [rec(1, { service_categories: cats(5, 7) })] };
+    const { s, w, serviceId } = await linked(answer, (w2) => ({ setId: w2.sets.tools }));
+    // Category 5 is listed first and has the lower id; the confirmed set of 7 stays the main one.
+    expect(await s.sync.syncAsSystem()).toMatchObject({ kpis: { mainProposed: 0, converted: 0 } });
+    expect(await kpiState(s, serviceId)).toEqual({
+      setId: w.sets.tools,
+      main: 'confirmed',
+      additional: [w.sets.training],
+      extras: [],
+    });
+
+    answer.records = [
+      rec(1, { service_categories: cats(5, 3), updated_at: '2026-12-07T00:00:00Z' }),
+    ];
+    expect(await s.sync.syncAsSystem()).toMatchObject({ kpis: { mainProposed: 1, converted: 0 } });
+    expect(await kpiState(s, serviceId)).toEqual({
+      setId: w.sets.training,
+      main: 'proposed',
+      additional: [w.sets.data],
+      extras: [],
+    });
+    const sent = await notices(s);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.text).not.toContain('only proposed');
+    expect(sent[1]!.text).toContain('The confirmed main KPI set of Invented Service 1, Tools,');
+    expect(sent[1]!.text).toContain('We proposed Training instead.');
+
+    // A proposed main set that goes is replaced too, but nobody had confirmed it.
+    answer.records = [rec(1, { updated_at: '2026-12-08T00:00:00Z' })];
+    await s.sync.syncAsSystem();
+    expect(await kpiState(s, serviceId)).toMatchObject({ setId: w.sets.data, main: 'proposed' });
+    expect((await notices(s))[2]!.text).toContain('is now Data (before: Training)');
   });
 
-  it('reports a record whose extras pass the limit and writes none of its KPIs', async () => {
-    const answer = {
-      records: [
-        rec(1, {
-          service_categories: [
-            { id: 3, name: 'Data' },
-            { id: 9, name: 'Huge' },
-          ],
-        }),
-      ],
-    };
-    let serviceId = '';
-    const { s, w } = await start(answer, {
-      settings: {
-        categorySets: [
-          { categoryId: 3, kpiSet: 'data' },
-          { categoryId: 9, kpiSet: 'huge' },
-        ],
-      },
-      prepare: async (pool, w2) => {
-        serviceId = (await makeService(pool, { name: 'X', provider: w2.provider })).id;
-        await makeServiceKpis(pool, { serviceId, setId: w2.sets.training });
-        const many = [];
-        for (let i = 0; i < 201; i++)
-          many.push({ indicatorId: (await makeIndicator(pool)).id, necessity: 'optional' });
-        await makeKpiSet(pool, { slug: 'huge', indicators: many });
-      },
+  it('never undoes a confirmation: what a person confirmed after a proposal stays through later changes', async () => {
+    const answer = { records: [rec(1, { service_categories: cats(3, 7) })] };
+    const { s, w, serviceId } = await linked(answer, () => ({}));
+    await s.sync.syncAsSystem();
+    expect(await kpiState(s, serviceId)).toMatchObject({ setId: w.sets.data, main: 'proposed' });
+    await kpis(s).serviceKpis.confirmMain(await s.actor('admin'), serviceId, {
+      setId: w.sets.tools,
     });
-    await link(s, { [idOf(1)]: serviceId });
+    answer.records = [
+      rec(1, { service_categories: cats(3, 7, 5), updated_at: '2026-12-07T00:00:00Z' }),
+    ];
+    await s.sync.syncAsSystem();
+    expect(await kpiState(s, serviceId)).toEqual({
+      setId: w.sets.tools,
+      main: 'confirmed',
+      additional: [w.sets.data, w.sets.training].sort(),
+      extras: [],
+    });
+  });
+
+  it('leaves the extras a person chose alone, through a change of the categories', async () => {
+    const answer = { records: [rec(1, { service_categories: cats(3, 5) })] };
+    const { s, w, serviceId } = await linked(answer, (w2) => ({
+      setId: w2.sets.data,
+      extras: [w2.ind[5]!],
+    }));
+    await s.sync.syncAsSystem();
+    answer.records = [rec(1, { updated_at: '2026-12-07T00:00:00Z' })];
+    await s.sync.syncAsSystem();
+    expect(await kpiState(s, serviceId)).toEqual({
+      setId: w.sets.data,
+      main: 'confirmed',
+      additional: [],
+      extras: [w.ind[5]],
+    });
+    expect(await syncExtras(s, serviceId)).toEqual([]);
+  });
+
+  it('counts two slugs of the mapping that differ only in case as one set', async () => {
+    const answer = { records: [rec(1, { service_categories: cats(3, 5) })] };
+    const { s, w, serviceId } = await linked(answer, () => ({}), {
+      categorySets: [
+        { categoryId: 3, kpiSet: 'data' },
+        { categoryId: 5, kpiSet: 'DATA' },
+      ],
+    });
+    await s.sync.syncAsSystem();
+    expect(await kpiState(s, serviceId)).toMatchObject({ setId: w.sets.data, additional: [] });
+  });
+
+  it('reports a record mapped to more sets than a service may have and writes none of its KPIs', async () => {
+    const numbers = Array.from({ length: 22 }, (_, i) => 100 + i);
+    const answer = { records: [rec(1, { service_categories: cats(...numbers) })] };
+    const { s, w, serviceId } = await linked(
+      answer,
+      (w2) => ({ setId: w2.sets.training }),
+      { categorySets: numbers.map((n) => ({ categoryId: n, kpiSet: `many-${n}` })) },
+      async (pool) => {
+        for (const n of numbers) await makeKpiSet(pool, { slug: `many-${n}`, name: `Many ${n}` });
+      },
+    );
     const report = await s.sync.syncAsSystem();
     expect((report as { problems: unknown[] }).problems).toContainEqual(
       expect.objectContaining({
-        kind: 'too-many-extras',
-        detail: '201 extras; at most 200',
-        action: 'KPI set and extras kept',
+        kind: 'too-many-sets',
+        detail: '22 KPI sets; at most 21',
+        action: 'KPI sets and extras kept',
       }),
     );
     // The fields are written, the KPIs are not.
-    expect((await serviceRow(s.pool, serviceId)).name).toBe('Invented Service 1');
-    expect(await kpiState(s, serviceId)).toEqual({ setId: w.sets.training, extras: [] });
+    expect((await serviceRow(s.pool, serviceId)).url).toBe('https://s1.example.org');
+    expect(await kpiState(s, serviceId)).toEqual({
+      setId: w.sets.training,
+      main: 'confirmed',
+      additional: [],
+      extras: [],
+    });
+    // One category less fits.
+    answer.records = [rec(1, { service_categories: cats(...numbers.slice(1)) })];
+    await s.sync.syncAsSystem();
+    expect((await kpiState(s, serviceId)).additional).toHaveLength(20);
   });
+
+  it('rolls a created service back when one of its additional sets is unknown [rollback]', async () => {
+    const { s, w } = await start({ records: [rec(1, { service_categories: cats(3, 7) })] });
+    // The set goes after the run read the catalogue: its id no longer exists when the service is created.
+    const real = kpis(s).sets;
+    const list = real.list.bind(real);
+    const spy = vi.spyOn(real, 'list').mockImplementation(async (...args) => {
+      const found = await list(...args);
+      return {
+        ...found,
+        sets: found.sets.map((set) => (set.slug === 'tools' ? { ...set, id: GONE } : set)),
+      };
+    });
+    const get = real.get.bind(real);
+    const getSpy = vi
+      .spyOn(real, 'get')
+      .mockImplementation(async (actor, id) =>
+        id === GONE ? { ...(await get(actor, w.sets.tools)), id: GONE } : get(actor, id),
+      );
+    const report = await s.sync.syncAsSystem();
+    expect(report).toMatchObject({ created: 0, kept: 1, kpis: { mainProposed: 0 } });
+    expect((report as { problems: { kind: string }[] }).problems.map((line) => line.kind)).toEqual([
+      'write-failed',
+    ]);
+    expect(await rows(s.pool, 'select id from svc_service')).toEqual([]);
+    expect(await rows(s.pool, 'select service_id from kpif_service_set')).toEqual([]);
+    expect(await linkOf(s, idOf(1))).toBeNull();
+    spy.mockRestore();
+    getSpy.mockRestore();
+  });
+});
+
+describe('syncAsSystem: the upgrade of a service synced before M16d', () => {
+  /**
+   * A linked service in the shape `0.22.0` left: categories 3 and 7, the main set `data` by the lowest-id rule, the indicators
+   * that `tools` adds (3, 4) as extras of the sync, and indicator 6 as the provider's own. `confirmedBy` and `updatedBy` say who
+   * chose the main set; the default is the sync, confirmed by the migration.
+   */
+  async function before(
+    answer: { records: Record<string, unknown>[] },
+    who: {
+      updatedBy?: (account: string, person: string) => string;
+      confirmedBy?: (account: string, person: string) => string;
+    } = {},
+    options: Pick<SrpStartOptions, 'serviceKpis'> & { mainOnly?: boolean } = {},
+  ) {
+    let serviceId = '';
+    const { s, w } = await start(answer, {
+      ...(options.serviceKpis ? { serviceKpis: options.serviceKpis } : {}),
+      prepare: async (pool, w2) => {
+        serviceId = (await makeService(pool, { name: 'Invented Service 1', provider: w2.provider }))
+          .id;
+        const member = await makeUser(pool);
+        await makeMembership(pool, { organisationId: w2.provider, userId: member.id });
+      },
+    });
+    const account = (await s.account.stateAsSystem())!.userId;
+    const person = (await makeUser(s.pool)).id;
+    const added = options.mainOnly ? [] : [w.ind[2]!, w.ind[3]!].sort();
+    const own = w.ind[5]!;
+    await makeServiceKpis(s.pool, {
+      serviceId,
+      setId: w.sets.data,
+      extras: [...added, own],
+      updatedBy: who.updatedBy?.(account, person) ?? account,
+    });
+    await makeServiceKpiHistory(s.pool, {
+      serviceId,
+      setId: w.sets.data,
+      extras: [...added, own],
+      validFrom: '2026-12-01T00:00:00Z',
+      changedBy: account,
+    });
+    if (who.confirmedBy)
+      await s.pool.query(
+        'update kpif_service_set set main_confirmed_by = $2 where service_id = $1',
+        [serviceId, who.confirmedBy(account, person)],
+      );
+    for (const id of added)
+      await s.pool.query(
+        'insert into denbi_srp_sync_extra (service_id, indicator_id) values ($1, $2)',
+        [serviceId, id],
+      );
+    await link(s, { [idOf(1)]: serviceId });
+    return { s, w, serviceId, added, own };
+  }
+  const kpiEvents = async (s: SrpStarted) =>
+    (
+      await rows<{ payload: { fields: string[] } }>(
+        s.pool,
+        `select payload from kernel_outbox where name = 'kpi.serviceSet.changed@1' order by occurred_at`,
+      )
+    ).map((row) => row.payload.fields);
+
+  it.each([
+    ['the migration', undefined],
+    ['the sync’s account, as sprint 1’s build did', (account: string) => account],
+  ])(
+    'proposes the main set again that %s confirmed and turns the sync’s extras into an additional set, once',
+    async (_label, confirmedBy) => {
+      const answer = { records: [rec(1, { service_categories: cats(7, 3) })] };
+      const { s, w, serviceId, own } = await before(answer, confirmedBy ? { confirmedBy } : {});
+      expect(await s.sync.syncAsSystem()).toMatchObject({
+        updated: 1,
+        kpis: { mainProposed: 1, converted: 1 },
+      });
+      const state = {
+        setId: w.sets.data,
+        main: 'proposed',
+        additional: [w.sets.tools],
+        extras: [own],
+      };
+      expect(await kpiState(s, serviceId)).toEqual(state);
+      expect(await syncExtras(s, serviceId)).toEqual([]);
+      // One new history row, one event, one notice.
+      const trail = await history(s.pool, serviceId);
+      expect(trail).toHaveLength(2);
+      expect(trail[1]).toMatchObject({
+        set_id: w.sets.data,
+        additional_sets: [w.sets.tools],
+        extras: [own],
+        valid_to: null,
+      });
+      expect(await kpiEvents(s)).toEqual([['additionalSets', 'extras', 'main']]);
+      const sent = await notices(s);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.text).toContain('Its main KPI set stays Data.');
+      expect(sent[0]!.text).toContain('Data is only proposed');
+      expect(sent[0]!.text).toContain('beyond its KPI sets: 1.');
+      const [stored] = await rows<{ summary: Record<string, unknown> }>(
+        s.pool,
+        `select summary from denbi_srp_run where mode = 'sync'`,
+      );
+      expect(stored!.summary).toMatchObject({ mainProposed: 1, converted: 1 });
+
+      // Again, also when the record changed: nothing more to convert.
+      for (const updated_at of [UPDATED, '2026-12-09T00:00:00Z']) {
+        answer.records = [rec(1, { service_categories: cats(7, 3), updated_at })];
+        expect(await s.sync.syncAsSystem()).toMatchObject({
+          updated: 0,
+          kept: 1,
+          kpis: { mainProposed: 0, converted: 0 },
+        });
+      }
+      expect(await kpiState(s, serviceId)).toEqual(state);
+      expect(await history(s.pool, serviceId)).toEqual(trail);
+      expect(await kpiEvents(s)).toHaveLength(1);
+      expect(await notices(s)).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ['that a person chose', { updatedBy: (_account: string, person: string) => person }],
+    ['that a person confirmed', { confirmedBy: (_account: string, person: string) => person }],
+  ])('keeps a main set %s confirmed, and converts the extras', async (_label, who) => {
+    const answer = { records: [rec(1, { service_categories: cats(7, 3) })] };
+    const { s, w, serviceId, own } = await before(answer, who);
+    expect(await s.sync.syncAsSystem()).toMatchObject({ kpis: { mainProposed: 0, converted: 1 } });
+    expect(await kpiState(s, serviceId)).toEqual({
+      setId: w.sets.data,
+      main: 'confirmed',
+      additional: [w.sets.tools],
+      extras: [own],
+    });
+    expect(await syncExtras(s, serviceId)).toEqual([]);
+    expect((await notices(s))[0]!.text).not.toContain('only proposed');
+  });
+
+  it('only proposes the main set again for a service with one category: an event, no history row, no notice', async () => {
+    const { s, w, serviceId, own } = await before({ records: [rec(1)] }, {}, { mainOnly: true });
+    const trail = await history(s.pool, serviceId);
+    expect(await s.sync.syncAsSystem()).toMatchObject({ kpis: { mainProposed: 1, converted: 1 } });
+    expect(await kpiState(s, serviceId)).toEqual({
+      setId: w.sets.data,
+      main: 'proposed',
+      additional: [],
+      extras: [own],
+    });
+    expect(await history(s.pool, serviceId)).toEqual(trail);
+    expect(await kpiEvents(s)).toEqual([['main']]);
+    expect(await notices(s)).toEqual([]);
+  });
+
+  it('says nothing about a confirmation when the category of a main set that only the sync chose is gone', async () => {
+    const answer = { records: [rec(1, { service_categories: cats(7) })] };
+    const { s, w, serviceId } = await before(answer);
+    await s.sync.syncAsSystem();
+    expect(await kpiState(s, serviceId)).toMatchObject({ setId: w.sets.tools, main: 'proposed' });
+    const [sent] = await notices(s);
+    expect(sent!.text).toContain('is now Tools (before: Data)');
+    expect(sent!.text).not.toContain('confirmed main KPI set');
+  });
+
+  it.each([
+    ['a terminated record', { status: 'deprecated' }],
+    ['a record without a mapped category', { service_categories: cats(12) }],
+  ])(
+    'leaves the KPIs and the bookkeeping of %s alone, and converts them once it is mapped again',
+    async (_label, over) => {
+      const answer = { records: [rec(1, over)] };
+      const { s, w, serviceId, added, own } = await before(answer);
+      const was = await kpiState(s, serviceId);
+      for (let i = 0; i < 2; i++) {
+        expect(await s.sync.syncAsSystem()).toMatchObject({
+          kpis: { mainProposed: 0, converted: 0 },
+        });
+        expect(await kpiState(s, serviceId)).toEqual(was);
+        expect(await syncExtras(s, serviceId)).toEqual(added);
+      }
+      expect(await notices(s)).toEqual([]);
+
+      answer.records = [
+        rec(1, { service_categories: cats(7, 3), updated_at: '2026-12-09T00:00:00Z' }),
+      ];
+      expect(await s.sync.syncAsSystem()).toMatchObject({
+        kpis: { mainProposed: 1, converted: 1 },
+      });
+      expect(await kpiState(s, serviceId)).toEqual({
+        setId: w.sets.data,
+        main: 'proposed',
+        additional: [w.sets.tools],
+        extras: [own],
+      });
+      expect(await syncExtras(s, serviceId)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['before', false],
+    ['after', true],
+  ])(
+    'rolls the record, its notice and the bookkeeping back when it fails %s the KPI write [rollback]',
+    async (_label, writes) => {
+      let broken = true;
+      const answer = {
+        records: [rec(1, { service_name: 'Renamed', service_categories: cats(7, 3) })],
+      };
+      const { s, serviceId, added } = await before(
+        answer,
+        {},
+        {
+          serviceKpis: (real) => ({
+            get: (actor, id) => real.get(actor, id),
+            confirmMain: (actor, id, input) => real.confirmMain(actor, id, input),
+            async set(actor, id, input, options) {
+              if (!broken) return real.set(actor, id, input, options);
+              if (writes) await real.set(actor, id, input, options);
+              throw new Error('refused');
+            },
+          }),
+        },
+      );
+      const was = await kpiState(s, serviceId);
+      expect(await s.sync.syncAsSystem()).toMatchObject({
+        updated: 0,
+        kept: 1,
+        kpis: { mainProposed: 0, converted: 0 },
+      });
+      expect((await serviceRow(s.pool, serviceId)).name).toBe('Invented Service 1');
+      expect(await kpiState(s, serviceId)).toEqual(was);
+      expect(await syncExtras(s, serviceId)).toEqual(added);
+      expect(await history(s.pool, serviceId)).toHaveLength(1);
+      expect(await kpiEvents(s)).toEqual([]);
+      expect(await notices(s)).toEqual([]);
+
+      // The next run tries it again, with the same rule.
+      broken = false;
+      expect(await s.sync.syncAsSystem()).toMatchObject({
+        updated: 1,
+        kpis: { mainProposed: 1, converted: 1 },
+      });
+      expect(await syncExtras(s, serviceId)).toEqual([]);
+    },
+  );
 });
 
 describe('syncAsSystem: the account and the key', () => {
@@ -1079,7 +1447,9 @@ describe('the notice to the provider (plan §9 item 3)', () => {
     const first = await notices(s.pool);
     expect(first).toHaveLength(1);
     expect(first[0]).toMatchObject({ userId: member });
-    expect(first[0]!.text).toContain('its KPI set is now Data (before: Tools)');
+    // The main set had been there before the sync and nobody's account chose it: it counts as confirmed.
+    expect(first[0]!.text).toContain('The confirmed main KPI set of Invented Service 1, Tools,');
+    expect(first[0]!.text).toContain('We proposed Data instead.');
 
     // The same SRP state again: nothing written, nothing sent.
     expect(await s.sync.syncAsSystem()).toMatchObject({ updated: 0 });
@@ -1090,7 +1460,7 @@ describe('the notice to the provider (plan §9 item 3)', () => {
     expect(await s.sync.syncAsSystem()).toMatchObject({ updated: 1 });
     expect(await notices(s.pool)).toHaveLength(1);
 
-    // Category 5 joins: the set stays, the extras change, one more notice that says so.
+    // Category 5 joins: the main set stays, its set is an additional one, one more notice that says so.
     answer.records = [
       rec(1, {
         service_name: 'Renamed',
@@ -1104,7 +1474,9 @@ describe('the notice to the provider (plan §9 item 3)', () => {
     expect(await s.sync.syncAsSystem()).toMatchObject({ updated: 1 });
     const all = await notices(s.pool);
     expect(all).toHaveLength(2);
-    expect(all[1]!.text).toContain('its KPI set stays Data');
+    expect(all[1]!.text).toContain('Its main KPI set stays Data.');
+    expect(all[1]!.text).toContain('Data is only proposed');
+    expect(all[1]!.text).toContain('Training');
     // An inbox item for each, too.
     expect(
       (await inboxRows(s.pool)).filter(
@@ -1126,6 +1498,7 @@ describe('the notice to the provider (plan §9 item 3)', () => {
       },
       serviceKpis: (real) => ({
         get: (actor, id) => real.get(actor, id),
+        confirmMain: (actor, id, input) => real.confirmMain(actor, id, input),
         set: () => Promise.reject(new Error('refused')),
       }),
     });

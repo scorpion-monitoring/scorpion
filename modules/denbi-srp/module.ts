@@ -235,6 +235,7 @@ export function createSrpModule(options: SrpOptions = {}) {
           serviceKpis: options.serviceKpis
             ? options.serviceKpis(kpis.serviceKpis)
             : kpis.serviceKpis,
+          mainStateAsSystem: (serviceId) => kpis.mainStateAsSystem(serviceId),
         },
         account,
         notice: createKpiNotice(ctx, {
