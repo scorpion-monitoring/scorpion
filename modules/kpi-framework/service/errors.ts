@@ -15,8 +15,10 @@ export const IN_USE = 'kpi-in-use';
 /** One place that still refers to a row: a module, what it holds, and how many. */
 export interface Use {
   module: string;
-  /** `sets`, `evaluations` or (sprint 3) `services`. */
+  /** `sets`, `evaluations`, `services` or `additionalServices` (services that have the set as an additional one). */
   what: string;
+  /** How the sentence says it, when `what` is not a word a person reads. */
+  words?: string;
   count: number;
 }
 
@@ -31,7 +33,7 @@ export class InUse extends DomainError {
       409,
       'Conflict',
       `The ${what} is still in use by: ${uses
-        .map((use) => `${use.module} (${use.count} ${use.what})`)
+        .map((use) => `${use.module} (${use.count} ${use.words ?? use.what})`)
         .join(', ')}.`,
       uses.map((use) => ({
         in: 'usage',

@@ -13,6 +13,7 @@ import type { RouteRegistrar } from '@scorpion/kernel';
 import type { KpiFrameworkService } from './module.ts';
 import type { ServiceKpisView } from './service/service-kpis.ts';
 import {
+  confirmMainSchema,
   createIndicatorSchema,
   createSetSchema,
   evaluationSchema,
@@ -289,7 +290,7 @@ export const deleteSetRoute = createRoute({
   responses: {
     204: { description: 'Deleted, with its rows and its evaluation.' },
     404: { description: 'No such KPI set.' },
-    409: { description: '`kpi-in-use`: a service uses the set (from M9 sprint 3).' },
+    409: { description: '`kpi-in-use`: a service uses the set, as its main or an additional one.' },
   },
 });
 
@@ -423,43 +424,55 @@ const effectiveIndicatorSchema = z.object({
   qualitative: z.boolean(),
 });
 
+const setOfServiceSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  iri: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  rimoCategory: z.string().nullable(),
+});
+
 const serviceKpisOutSchema = z.object({
   serviceId: z.string(),
-  set: z
-    .object({
-      id: z.string(),
-      slug: z.string(),
-      iri: z.string(),
-      name: z.string(),
-      description: z.string().nullable(),
-      rimoCategory: z.string().nullable(),
-    })
+  set: setOfServiceSchema
     .nullable()
-    .describe('The KPI set of the service; `null` while it has none.'),
+    .describe('The main KPI set of the service; `null` while it has none.'),
+  main: z
+    .enum(['proposed', 'confirmed'])
+    .nullable()
+    .describe(
+      'Whether a person confirmed the main set or it is only proposed; `null` while the service has none.',
+    ),
+  additionalSets: z
+    .array(setOfServiceSchema)
+    .describe('The KPI sets the service has beyond its main one, by name.'),
   rows: z
     .array(
       effectiveIndicatorSchema.extend({
         necessity: z
           .string()
-          .describe('A term of the vocabulary `necessity`; `optional` for an extra.'),
+          .describe(
+            'A term of the vocabulary `necessity`: the strongest that a set of the service gives the indicator; `optional` for an extra.',
+          ),
         source: z.enum(['set', 'extra']),
+        sets: z
+          .array(z.object({ setId: z.string(), necessity: z.string() }))
+          .describe(
+            'The sets of the service that contain the indicator, with the necessity each gives it: the main set first, then by name. Empty for an extra.',
+          ),
       }),
     )
     .describe(
-      'The effective KPI set: the rows of the set with their necessity, then the extras the set does not contain.',
+      'The effective KPI set: the rows of all sets of the service, each indicator once, then the extras that no set contains.',
     ),
   extras: z
     .array(effectiveIndicatorSchema)
-    .describe('The indicators the service chose beyond its set.'),
+    .describe('The indicators the service chose beyond its sets.'),
   canEdit: z
     .boolean()
     .describe(
       'Whether the caller may change them (Admin, or an approved manager of the provider).',
-    ),
-  canChangeSet: z
-    .boolean()
-    .describe(
-      'Whether the caller may change which set the service has (Admin, or an approved manager of the provider).',
     ),
 });
 
@@ -471,7 +484,7 @@ export const getServiceKpisRoute = createRoute({
   permission: PERMISSION_SET_READ,
   request: { params: serviceIdParam },
   responses: {
-    200: ok('The KPI set, the extras and the effective set of the service.', serviceKpisOutSchema),
+    200: ok('The KPI sets, the extras and the effective set of the service.', serviceKpisOutSchema),
     404: { description: 'No such service.' },
   },
 });
@@ -487,7 +500,7 @@ export const setServiceKpisRoute = createRoute({
   request: { params: serviceIdParam, body: body(serviceKpisSchema) },
   responses: {
     200: ok(
-      'The KPIs after the change. The set and the extras are replaced (managers of the provider and administrators only); an extra the set contains is dropped.',
+      'The KPIs after the change. The sets and the extras are replaced (managers of the provider and administrators only); `additionalSetIds` left out keeps the additional sets; an extra that a set contains is dropped. A different main set is confirmed by this change.',
       serviceKpisOutSchema,
     ),
     403: { description: 'The caller may not change the KPIs of this service.' },
@@ -497,9 +510,29 @@ export const setServiceKpisRoute = createRoute({
   },
 });
 
+export const confirmMainSetRoute = createRoute({
+  method: 'post',
+  path: '/kpi/services/{id}/kpis/main',
+  // Delegated (ADR-0034), as `PUT /kpi/services/{id}/kpis`: the service checks the scoped permission, 404, 403, then 422.
+  permission: PERMISSION_SET_READ,
+  audit: true,
+  request: { params: serviceIdParam, body: body(confirmMainSchema) },
+  responses: {
+    200: ok(
+      'The KPIs after the change. The named set is the confirmed main set; when it was an additional one, the two changed places, so the KPIs are the same.',
+      serviceKpisOutSchema,
+    ),
+    403: { description: 'The caller may not change the KPIs of this service.' },
+    404: { description: 'No such service.' },
+    422: R422,
+  },
+});
+
 const serviceKpisOut = (v: ServiceKpisView) => ({
   serviceId: v.serviceId,
   set: v.set,
+  main: v.main,
+  additionalSets: v.additionalSets,
   rows: v.rows.map((row) => ({
     indicatorId: row.indicatorId,
     slug: row.slug,
@@ -510,6 +543,7 @@ const serviceKpisOut = (v: ServiceKpisView) => ({
     qualitative: row.qualitative,
     necessity: row.necessity,
     source: row.source,
+    sets: row.sets,
   })),
   extras: v.extras.map((row) => ({
     indicatorId: row.indicatorId,
@@ -635,4 +669,13 @@ export function registerKpiRoutes(r: RouteRegistrar, service: KpiFrameworkServic
     );
     return c.json(serviceKpisOut(saved), 200);
   }) satisfies RouteHandler<typeof setServiceKpisRoute, AppEnv>);
+
+  r.internal(confirmMainSetRoute, (async (c) => {
+    const saved = await service.serviceKpis.confirmMain(
+      c.get('actor'),
+      c.req.valid('param').id,
+      c.req.valid('json'),
+    );
+    return c.json(serviceKpisOut(saved), 200);
+  }) satisfies RouteHandler<typeof confirmMainSetRoute, AppEnv>);
 }

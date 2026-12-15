@@ -12,6 +12,7 @@ const other = '0198f3a5-1d44-7e08-a6b1-93c2d0f47e56';
 const writerOf = (overrides: Partial<KpisWriter> = {}): KpisWriter => ({
   check: () => Promise.resolve(),
   write: () => Promise.resolve([]),
+  confirmMain: () => Promise.resolve([]),
   ...overrides,
 });
 const typeOf = (writer: KpisWriter) =>
@@ -35,6 +36,11 @@ describe('the field type kpi-set', () => {
     [{ setId: 'x', extras: [] }, false],
     [{ setId: id, extras: ['x'] }, false],
     [{ setId: id, extras: [], more: 1 }, false],
+    [{ setId: id, additionalSetIds: [other], extras: [] }, true],
+    [{ setId: id, additionalSetIds: ['x'], extras: [] }, false],
+    [{ setId: id, additionalSetIds: Array(21).fill(other), extras: [] }, false],
+    [{ setId: id, extras: [], mainProposed: true }, true],
+    [{ setId: id, extras: [], mainProposed: 'yes' }, false],
     ['a set', false],
     [null, false],
   ])('judges %j as %s with the same Zod schema the browser is given in JSON', (value, ok) => {
@@ -81,7 +87,23 @@ describe('the field type kpi-set', () => {
       config: {},
       actorId: 'user-1',
     });
-    expect(write).toHaveBeenCalledWith(tx, other, { setId: id, extras: [other] }, 'user-1');
+    expect(write).toHaveBeenCalledWith(tx, other, { setId: id, extras: [other] }, 'user-1', {
+      mainProposed: false,
+    });
+    // `mainProposed` is the option of the writer, never a part of the value it stores.
+    await type.store!(tx, {
+      serviceId: other,
+      value: { setId: id, additionalSetIds: [other, other], extras: [], mainProposed: true },
+      config: {},
+      actorId: 'user-1',
+    });
+    expect(write).toHaveBeenLastCalledWith(
+      tx,
+      other,
+      { setId: id, additionalSetIds: [other], extras: [] },
+      'user-1',
+      { mainProposed: true },
+    );
   });
 
   it('is a 422 on the field when a set or an indicator was deleted after the check (the key refuses)', async () => {

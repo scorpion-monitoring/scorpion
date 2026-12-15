@@ -55,6 +55,12 @@ async function setup() {
   return { s, admin, svc, a: a!, b: b!, c: c!, setA, setB };
 }
 
+/** The statement of a migration file that contains `text`. */
+const statementOf = (file: string, text: string) =>
+  readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8')
+    .split('--> statement-breakpoint')
+    .find((statement) => statement.includes(text))!;
+
 describe('monthEndBoundary: the first instant after the month of a period', () => {
   it.each([
     ['2026-01', '2026-02-01T00:00:00.000Z'],
@@ -351,18 +357,53 @@ describe('the backfill of the migration', () => {
   });
 });
 
+describe('the migration to several sets (M16d)', () => {
+  it('confirms every main set at its own time and by nobody, and leaves who last wrote it alone', async () => {
+    const { s, setA } = await setup();
+    const [user, serviceId] = [randomUUID(), randomUUID()];
+    const updated = new Date('2026-03-04T05:06:07Z');
+    // A row as it was before the migration: the new columns are empty.
+    await s.pool.query(
+      'insert into kpif_service_set (service_id, set_id, updated_at, updated_by) values ($1, $2, $3, $4)',
+      [serviceId, setA.id, updated, user],
+    );
+    expect((await s.kpi.mainStateAsSystem(serviceId))?.confirmed).toBe(false);
+    await s.pool.query(
+      statementOf('0003_service_additional_sets.sql', 'UPDATE "kpif_service_set"'),
+    );
+    expect(await s.kpi.mainStateAsSystem(serviceId)).toEqual({
+      setId: setA.id,
+      confirmed: true,
+      confirmedBy: null,
+      updatedBy: user,
+    });
+    const { rows } = await s.pool.query<{ main_confirmed_at: Date; updated_at: Date }>(
+      'select main_confirmed_at, updated_at from kpif_service_set where service_id = $1',
+      [serviceId],
+    );
+    expect(Date.now() - rows[0]!.main_confirmed_at.getTime()).toBeLessThan(60_000);
+    expect(rows[0]!.updated_at).toEqual(updated);
+  });
+});
+
 describe('kpisInPeriod', () => {
   const T = (iso: string) => new Date(iso);
 
   async function series(
     s: KpiStarted,
     serviceId: string,
-    states: { from: string; setId?: string | null; extras?: string[] }[],
+    states: {
+      from: string;
+      setId?: string | null;
+      additionalSetIds?: string[];
+      extras?: string[];
+    }[],
   ) {
     for (const [i, state] of states.entries())
       await makeServiceKpiHistory(s.pool, {
         serviceId,
         setId: state.setId ?? null,
+        additionalSetIds: state.additionalSetIds ?? [],
         extras: state.extras ?? [],
         validFrom: state.from,
         validTo: states[i + 1]?.from ?? null,
@@ -417,6 +458,43 @@ describe('kpisInPeriod', () => {
     );
     const later = await s.kpi.kpisInPeriod(svc.id, '2026-02-28');
     expect(later?.rows.map((row) => row.indicatorId)).toContain(c.id);
+  });
+
+  it('gives the union of the sets of a past month, and that month only', async () => {
+    const { s, svc, setA, setB, a, b, c } = await setup();
+    await s.pool.query(
+      "insert into kpif_kpi_set_indicator (set_id, indicator_id, necessity) values ($1, $2, 'mandatory')",
+      [setA.id, b.id],
+    );
+    await series(s, svc.id, [
+      {
+        from: '2026-01-01T00:00:00Z',
+        setId: setB.id,
+        additionalSetIds: [setA.id],
+        extras: [c.id],
+      },
+      { from: '2026-03-10T00:00:00Z', setId: setB.id },
+    ]);
+    const february = await s.kpi.kpisInPeriod(svc.id, '2026-02');
+    expect(february).toMatchObject({
+      setId: setB.id,
+      additionalSetIds: [setA.id],
+      extras: [c.id],
+    });
+    expect(february?.rows.map((row) => [row.indicatorId, row.necessity, row.source])).toEqual([
+      [a.id, 'mandatory', 'set'],
+      [b.id, 'mandatory', 'set'], // recommended in the main set, mandatory in the additional one
+      [c.id, 'optional', 'extra'],
+    ]);
+    expect(february?.rows[1]?.sets).toEqual([
+      { setId: setB.id, necessity: 'recommended' },
+      { setId: setA.id, necessity: 'mandatory' },
+    ]);
+    const march = await s.kpi.kpisInPeriod(svc.id, '2026-03');
+    expect(march?.additionalSetIds).toEqual([]);
+    expect(march?.rows.map((row) => [row.indicatorId, row.necessity])).toEqual([
+      [b.id, 'recommended'],
+    ]);
   });
 
   it('gives a service with no set the extras only, and one with nothing an empty list', async () => {

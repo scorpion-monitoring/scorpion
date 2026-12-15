@@ -12,6 +12,8 @@ export const MAX_KEY = 64;
 export const MAX_TERMS = 50;
 export const MAX_SET_ROWS = 500;
 export const MAX_EXTRAS = 200;
+/** The most KPI sets a service may have beyond its main one (the history's check says the same). */
+export const MAX_ADDITIONAL_SETS = 20;
 
 /** Text that is trimmed; an empty text is "none" (`null`). */
 const optionalText = (max: number) =>
@@ -96,18 +98,35 @@ export const setIndicatorsSchema = z.strictObject({
 export type SetIndicatorsInput = z.output<typeof setIndicatorsSchema>;
 
 /**
- * What a service's KPIs are set to: its KPI set (`null` for none) and the indicators it opted into beyond the
- * set. The same body is the value of the wizard's field. An indicator listed twice counts once; one that the
- * set contains is dropped by the service, not refused.
+ * What a service's KPIs are set to: its main KPI set (`null` for none), its additional sets and the indicators it opted
+ * into beyond them. Left out, `additionalSetIds` keeps the ones the service has, so a caller that does not know them does
+ * not remove them. A set or an indicator listed twice counts once; the main set among the additional ones and an extra
+ * that a set contains are dropped by the service, not refused. There is no way to say that the main set is only proposed:
+ * the object is strict, so a request that tries is a 422 (ADR-0063 decision 4).
  */
 export const serviceKpisSchema = z.strictObject({
   setId: z.uuid().nullable(),
+  additionalSetIds: z
+    .array(z.uuid())
+    .max(MAX_ADDITIONAL_SETS)
+    .transform((list) => [...new Set(list)])
+    .optional(),
   extras: z
     .array(z.uuid())
     .max(MAX_EXTRAS)
     .transform((list) => [...new Set(list)]),
 });
 export type ServiceKpisInput = z.output<typeof serviceKpisSchema>;
+
+/**
+ * The value of the wizard's field `kpiSet`: the same, and whether the main set is only a proposal. The SRP sync creates a
+ * service through this field in one transaction (plan D3); a person who marks their own choice as proposed only weakens it.
+ */
+export const wizardKpisSchema = serviceKpisSchema.extend({ mainProposed: z.boolean().optional() });
+
+/** Which of the sets a service has is its main one, from now on confirmed. */
+export const confirmMainSchema = z.strictObject({ setId: z.uuid() });
+export type ConfirmMainInput = z.output<typeof confirmMainSchema>;
 
 export const evaluationSchema = z.strictObject({
   indicatorId: z.uuid(),

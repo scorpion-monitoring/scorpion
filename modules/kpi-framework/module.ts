@@ -21,10 +21,12 @@ import {
   effectiveIndicatorsAsSystem,
   evaluationOfServiceAsSystem,
   indicatorsByIdAsSystem,
+  mainStateAsSystem,
   servicesOfSetAsSystem,
   type EffectiveIndicatorRow,
   type EvaluationOfService,
   type IndicatorRowAsSystem,
+  type MainStateAsSystem,
 } from './service/trusted.ts';
 import { iriBaseOf } from './service/shared.ts';
 import { createEvaluationService, type EvaluationService } from './service/evaluation.ts';
@@ -76,7 +78,7 @@ export interface KpiFrameworkService {
   indicators: IndicatorsService;
   sets: SetsService;
   evaluation: EvaluationService;
-  /** The KPI set and the extra indicators of a service. */
+  /** The KPI sets (main and additional) and the extra indicators of a service. */
   serviceKpis: ServiceKpisService;
   /** The reads of the public API. */
   v1: V1Service;
@@ -103,12 +105,20 @@ export interface KpiFrameworkService {
    */
   indicatorsByIdAsSystem(ids: readonly string[]): Promise<IndicatorRowAsSystem[]>;
   /**
-   * The set a service has now and the evaluation of that set (M12 sprint 2): `null` for a service with no set, `headline: null` for a set with no
+   * The main set a service has now and the evaluation of that set (M12 sprint 2): `null` for a service with no set, `headline: null` for a set with no
    * evaluation. The current evaluation, whatever year the caller asks about. A trusted read like the ones above.
    */
   evaluationOfServiceAsSystem(serviceId: string): Promise<EvaluationOfService | null>;
-  /** The ids of the services that have a set, by id, at most 5 000 (M12 sprint 2). A trusted read: no permission, ids only. */
+  /**
+   * The ids of the services that have a set as their main or an additional set, each once, by id, at most 5 000 (M12 sprint 2; both
+   * kinds since M16d, the rule of the facet `kpi-set`). A trusted read: no permission, ids only.
+   */
   servicesOfSetAsSystem(setId: string): Promise<string[]>;
+  /**
+   * Whether the main set of a service is confirmed, by whom, and who last changed it (M16d); `null` without a main set. A trusted
+   * read like the ones above, for `denbi.srp`, which must tell a main set it wrote from one a person chose.
+   */
+  mainStateAsSystem(serviceId: string): Promise<MainStateAsSystem | null>;
 }
 
 // The service types of the dependencies shape `ctx.deps`.
@@ -164,7 +174,7 @@ export function createKpiFrameworkModule() {
       [PERMISSION_SERVICE_KPIS_EDIT]: {
         scope: RESOURCE_SERVICE,
         description:
-          'Change the KPI set and the extra indicators of a service after it was created (Admin, and the approved managers of the service provider through the policy `service.member`)',
+          'Change the KPI sets and the extra indicators of a service after it was created, and confirm its main KPI set (Admin, and the approved managers of the service provider through the policy `service.member`)',
       },
       [PERMISSION_V1_READ]: {
         description:
@@ -193,7 +203,8 @@ export function createKpiFrameworkModule() {
           fields: fieldNames,
           actorId,
         }),
-        // `fields` names `set` and `extras`; the ids of the extras are not in the payload.
+        // `setId` is the main set. `fields` names `set`, `additionalSets`, `extras` and `main` (the main set was confirmed or
+        // proposed); the ids of the additional sets and the extras are not in the payload.
         'kpi.serviceSet.changed@1': z.strictObject({
           serviceId: uuid,
           setId: uuid.nullable(),
@@ -288,6 +299,7 @@ export function createKpiFrameworkModule() {
         indicatorsByIdAsSystem: (ids) => indicatorsByIdAsSystem(ctx.db, iriBaseOf(ctx), ids),
         evaluationOfServiceAsSystem: (serviceId) => evaluationOfServiceAsSystem(ctx.db, serviceId),
         servicesOfSetAsSystem: (setId) => servicesOfSetAsSystem(ctx.db, setId),
+        mainStateAsSystem: (serviceId) => mainStateAsSystem(ctx.db, serviceId),
       };
     },
 

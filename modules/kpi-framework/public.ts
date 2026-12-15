@@ -57,11 +57,14 @@ export type {
   EffectiveIndicatorRow,
   EvaluationOfService,
   IndicatorRowAsSystem,
+  MainStateAsSystem,
 } from './service/trusted.ts';
 export { MAX_SERVICES_OF_SET } from './service/trusted.ts';
 // The most extras a service may have (`serviceKpis.set`): the SRP sync reports a record past it instead of sending it.
 export { MAX_EXTRAS } from './service/input.ts';
-export type { EffectiveRow } from './service/merge.ts';
+// The most sets a service may have beyond its main one (`serviceKpis.set`'s `additionalSetIds`, M16d).
+export { MAX_ADDITIONAL_SETS } from './service/input.ts';
+export type { EffectiveRow, SetNecessity, SetRows } from './service/merge.ts';
 
 import type { KpiFrameworkService } from './module.ts';
 

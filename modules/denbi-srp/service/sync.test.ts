@@ -449,6 +449,7 @@ describe('syncAsSystem: the acceptance criteria (spec §7 P0)', () => {
       // The KPI write of record 2's service fails.
       serviceKpis: (real) => ({
         get: (actor, id) => real.get(actor, id),
+        confirmMain: (actor, id, input) => real.confirmMain(actor, id, input),
         set: (actor, id, input) =>
           id === linkedFor[idOf(2)]
             ? Promise.reject(new Error('the database went away'))
@@ -481,6 +482,7 @@ describe('syncAsSystem: one transaction per record', () => {
       },
       serviceKpis: (real) => ({
         get: (actor, id) => real.get(actor, id),
+        confirmMain: (actor, id, input) => real.confirmMain(actor, id, input),
         set: () => Promise.reject(new Error('refused')),
       }),
     });
@@ -1126,6 +1128,7 @@ describe('the notice to the provider (plan §9 item 3)', () => {
       },
       serviceKpis: (real) => ({
         get: (actor, id) => real.get(actor, id),
+        confirmMain: (actor, id, input) => real.confirmMain(actor, id, input),
         set: () => Promise.reject(new Error('refused')),
       }),
     });
