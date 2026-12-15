@@ -1,6 +1,6 @@
 # Implementation plan: several KPI sets per service, with a main set
 
-Status: **in progress** (sprint 1 built 2026-12-15). Milestone **M16d**, proposed release `0.23.0` (D1). Scope comes from a brainstorm with the
+Status: **in progress** (sprints 1 and 2 built 2026-12-15). Milestone **M16d**, proposed release `0.23.0` (D1). Scope comes from a brainstorm with the
 maintainer on 2026-12-14 and the [spec](kpi-multi-set-spec.md); [ADR-0063](adr/0063-several-kpi-sets-per-service-with-a-main-set.md)
 records the architecture. The decisions taken in the brainstorm are listed in §2 and are not open again.
 
@@ -281,6 +281,38 @@ is not affected.
 
 **Done when:** two runs in a row on a copy of the dev database (§3) — the first converts every linked service, the second writes
 nothing — and the numbers (services converted, main sets proposed, KPIs whose necessity rose) are written into this plan.
+
+**As built (sprint 2, 2026-12-15, branch `feature/m16d-srp-several-sets`):** the model of §5, with the corrections of §1 and these decisions.
+
+- **The upgrade depends on the stored state** (§5). `converted` counts the services whose main set it proposed again or whose sync extras it removed.
+- **No notice for a main set that is only proposed again.** Its KPIs and sets are the same, so "the KPIs of X changed" would be wrong. On the copy that is 84
+  of the 126 converted services. Their managers learn of the proposal from sprint 3's badge and filter.
+- **`mainSetOf()` works on set ids**, after `categorySets()` gave the slugs: two slugs of the setting that differ only in case are one set.
+- **The notice does not say that the categories changed.** In the first run after the upgrade they did not; it says that the sets follow them.
+  `confirmedReplaced` is true only for a main set that a person chose or confirmed, never for one that the sync chose.
+- **A main set that no account is named for** (`updatedBy` null) counts as a person's: nothing says that the sync wrote it.
+- **`too-many-sets` is new** next to `too-many-extras`, so the filter of the internal route `GET /denbi-srp/runs/{id}/problems` and the typed client changed.
+- **The dry run's `withExtras` is `severalSets`** in new runs. Nothing reads the old key of a stored summary.
+- **The counts `mainProposed` and `converted`** are in the stored summary, the command's output and the job's result, as those of the SRP ids are; the run page
+  shows neither.
+- **`kpi.framework` needed no change.**
+
+**The upgrade on a copy of the dev database (2026-12-15),** with the SRP's real answer (176 records, read once for both runs), mail off and no logo fetched:
+
+| What                                                        | Count                                                                                              |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Services with a main set, before and after                  | 147 (140 of them linked)                                                                           |
+| Services converted by the first run                         | 126: 42 with extras of the sync, 84 with the main set only                                         |
+| Main sets proposed                                          | 126; 21 stay confirmed (14 linked ones that another account chose, 7 without a link)               |
+| Services with additional sets                               | 43 (36 with one, 5 with two, 2 with three); one of them has a main set that a person chose         |
+| Notices written                                             | 42 (few of the dev instance's providers have members)                                              |
+| History rows written                                        | 43, one per service whose sets changed                                                             |
+| KPIs lost, or with a lower necessity                        | 0                                                                                                  |
+| KPIs whose necessity rose                                   | 145 on 43 services: 89 optional → recommended, 37 optional → mandatory, 19 recommended → mandatory |
+| Rows left in `denbi_srp_sync_extra`                         | 0 of 227: every service with rows has an approved record with a mapped category                    |
+| Second run: services, history rows, events, notices written | 0                                                                                                  |
+
+The 6 linked services without a mapped category have no KPI set and no rows, so nothing was left to convert.
 
 ## 9. Sprint 3: UI, journeys, release
 
