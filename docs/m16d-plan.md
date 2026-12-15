@@ -1,6 +1,6 @@
 # Implementation plan: several KPI sets per service, with a main set
 
-Status: **in progress** (sprint 1 built 2026-12-15). Milestone **M16d**, proposed release `0.23.0` (D1). Scope comes from a brainstorm with the
+Status: **in progress** (sprints 1 and 2 built 2026-12-15). Milestone **M16d**, proposed release `0.23.0` (D1). Scope comes from a brainstorm with the
 maintainer on 2026-12-14 and the [spec](kpi-multi-set-spec.md); [ADR-0063](adr/0063-several-kpi-sets-per-service-with-a-main-set.md)
 records the architecture. The decisions taken in the brainstorm are listed in §2 and are not open again.
 
@@ -44,6 +44,18 @@ corrections and additions:
 - **A new route touches `docs/security/authorization.md`** (its table is generated from the live routes and a test compares them). That file is in the
   ASVS scope (`docs/security/**`), for every chapter: the label of §4 is needed for that reason too.
 
+**Checked again on 2026-12-15 on `dev` at `cea6cce`, for sprint 2.** The rows on `denbi.srp` hold, with these corrections:
+
+- **Not every linked record is visited by the first run.** The hash of a record that `terminate`s holds no KPIs, and that of a record without a mapped
+  category holds `kpis: null` before and after, so neither changes. Ignored, broken, held and failing records are not converted either. "The first run
+  visits every record" and "`denbi_srp_sync_extra` is empty afterwards" do not hold in general (§5).
+- **The hash also held the set's name and its indicators**, so an Admin's edit of a KPI set made every record of it be visited again.
+- **`updated_by` of `0.22.0` is who chose the set:** its writer stamped it only when the set changed, never for a change of the extras.
+- **A queued mail is stored as rendered text** (`enqueueTemplate` renders when it is called, the inbox item too), so a change of the template's schema
+  does not touch mails that are already queued.
+- **`withExtras` of the dry run has one reader, the command's report of the same run.** The mappings page reads only the categories, institutes and
+  centers of a stored summary.
+
 ## 2. Decided in the brainstorm (2026-12-14)
 
 1. **A main category exists** for every service; the categories are facets of one service, and the main one gives the headline.
@@ -60,7 +72,8 @@ corrections and additions:
 
 - [x] D1 to D6 decided (§10, 2026-12-14).
 - [x] ADR-0063 reviewed; status moves to Accepted with the decisions of §10 (2026-12-15, sprint 1).
-- [ ] A copy of the dev instance's database for sprint 3's upgrade check (§8), taken after the last SRP run of `0.22.0`.
+- [x] A copy of the dev instance's database for the upgrade check (§8, and §9 item 6), taken after the last SRP run of `0.22.0` (2026-12-15, before any
+      M16d code started against it; kept outside the repository).
 
 ## 4. Cross-sprint rules
 
@@ -129,19 +142,20 @@ kpif_service_kpi_history         + additional_sets uuid[] not null default '{}' 
 - Create: the wizard field with `mainProposed: true` and `additionalSetIds`.
 - The notice gains `mainProposed` and `confirmedReplaced` (a confirmed main set whose category is gone).
 
-### The upgrade, run once (sprint 2)
+### The upgrade (sprint 2)
 
-For each linked record the first run after the upgrade visits (all of them: the hash changes, §1):
+Corrected on 2026-12-15: it depends on **what is stored**, not on being the first run (§1). Whenever a run visits a linked record with a mapped category:
 
-1. Read `mainStateAsSystem`. If the main set is **confirmed by the backfill** (`confirmedBy` null) and was last written by the
-   `srp-sync` account (`updatedBy`), it came from the lowest-id rule: write it as proposed.
+1. Read `mainStateAsSystem`. The main set is **the sync's own** when it is confirmed, `updatedBy` is the `srp-sync` account, and `confirmedBy` is null (the
+   backfill) or that same account (an instance that ran sprint 1's build). It came from the lowest-id rule: write it as proposed.
 2. Read `denbi_srp_sync_extra` for the service. Remove those extras from the extras list; their sets come in as additional sets.
-3. One `serviceKpis.set` per service: one history row, one event, one notice.
-4. Clear the service's rows in `denbi_srp_sync_extra`. After the run the table is empty and stays so; the table is dropped one
-   release later (§12).
+3. One `serviceKpis.set` per service: at most one history row, one event, at most one notice. A service whose main set is only proposed again keeps its
+   KPIs, so it gets the event (the audit) and neither a history row nor a notice.
+4. Clear the service's rows in `denbi_srp_sync_extra`, in the record's transaction.
 
-Step 1 relies on the run being the first; a later run never meets a backfilled main state that `srp-sync` wrote, since the run
-itself confirms nothing. A record that fails in the first run is retried by the next one with the same rule.
+No later run meets the state of step 1 again: the sync only ever proposes, and a person's confirmation stamps that person. A record that the first run
+does not visit (terminated, without a mapped category, held, failed) keeps its KPIs and its rows, and is converted by the run that first visits it with a
+mapped category. The table is dropped only when it is empty (§12).
 
 ## 6. Sprint overview
 
@@ -232,11 +246,14 @@ is not affected.
 1. `category.ts`: `categorySets()` returns the mapped sets in SRP order; `mainSetOf()`; `extraIndicators()` removed. The file's
    header comment rewritten (the reason given there for avoiding the array order is now handled by "keep the current main set").
 2. `sync.ts`: `kpiChange()` per §5; create through the wizard field with `mainProposed`; `storeAdded()` removed; the hash's `kpis`
-   part becomes `{ mapped, main, proposed }`.
-3. The upgrade of §5 ("The upgrade, run once"), as a step of the run, not a separate command: it needs the run's account, its
+   part becomes the ids of the mapped sets, in the SRP's order. (Corrected: not `{ mapped, main, proposed }`. The main set and its state depend on what the
+   service has now, which is not read before the skip.)
+3. The upgrade of §5, as a step of the run, not a separate command: it needs the run's account, its
    transaction per record and its report line.
 4. The notice: `mainProposed`, `confirmedReplaced`, and the additional sets by name; the template texts (en, de) updated. Still in
    the record's transaction; still not for a created service.
+   The problem kind `too-many-extras` loses its cause. A record mapped to more than `1 + MAX_ADDITIONAL_SETS` (21) sets is reported as the new kind
+   `too-many-sets` and none of its KPIs is written; the old kind keeps its label and its filter for stored runs.
 5. The run's summary and report: `mainProposed` (count of services whose main set the run proposed) and `converted` (services the
    upgrade step changed). The event `denbi.srp.run.finished@1` is unchanged (counts go in the stored summary only).
 6. README of `denbi.srp`: "Categories → KPI set and extras" replaced by spec §5; the mappings page text. ADR-0060 gets a line under
@@ -259,11 +276,43 @@ is not affected.
   - a service whose main set a person changed before the upgrade (`updatedBy` not `srp-sync`) keeps it confirmed;
   - a create gets a proposed main set and its additional sets in the create's transaction; a create whose additional set is
     unknown rolls back the service with it.
-- e2e `srp-sync.spec.ts`: a record with two categories creates a service whose page shows _Proposed_ and both sets, under `/`
-  and `/a/b`.
+- e2e `srp-sync.spec.ts`: a record with two categories creates a service whose page shows both sets, and whose main set is `proposed` in the internal API,
+  under `/` and `/a/b`. (Corrected: the _Proposed_ badge on the page is sprint 3's.)
 
 **Done when:** two runs in a row on a copy of the dev database (§3) — the first converts every linked service, the second writes
 nothing — and the numbers (services converted, main sets proposed, KPIs whose necessity rose) are written into this plan.
+
+**As built (sprint 2, 2026-12-15, branch `feature/m16d-srp-several-sets`):** the model of §5, with the corrections of §1 and these decisions.
+
+- **The upgrade depends on the stored state** (§5). `converted` counts the services whose main set it proposed again or whose sync extras it removed.
+- **No notice for a main set that is only proposed again.** Its KPIs and sets are the same, so "the KPIs of X changed" would be wrong. On the copy that is 84
+  of the 126 converted services. Their managers learn of the proposal from sprint 3's badge and filter.
+- **`mainSetOf()` works on set ids**, after `categorySets()` gave the slugs: two slugs of the setting that differ only in case are one set.
+- **The notice does not say that the categories changed.** In the first run after the upgrade they did not; it says that the sets follow them.
+  `confirmedReplaced` is true only for a main set that a person chose or confirmed, never for one that the sync chose.
+- **A main set that no account is named for** (`updatedBy` null) counts as a person's: nothing says that the sync wrote it.
+- **`too-many-sets` is new** next to `too-many-extras`, so the filter of the internal route `GET /denbi-srp/runs/{id}/problems` and the typed client changed.
+- **The dry run's `withExtras` is `severalSets`** in new runs. Nothing reads the old key of a stored summary.
+- **The counts `mainProposed` and `converted`** are in the stored summary, the command's output and the job's result, as those of the SRP ids are; the run page
+  shows neither.
+- **`kpi.framework` needed no change.**
+
+**The upgrade on a copy of the dev database (2026-12-15),** with the SRP's real answer (176 records, read once for both runs), mail off and no logo fetched:
+
+| What                                                        | Count                                                                                              |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Services with a main set, before and after                  | 147 (140 of them linked)                                                                           |
+| Services converted by the first run                         | 126: 42 with extras of the sync, 84 with the main set only                                         |
+| Main sets proposed                                          | 126; 21 stay confirmed (14 linked ones that another account chose, 7 without a link)               |
+| Services with additional sets                               | 43 (36 with one, 5 with two, 2 with three); one of them has a main set that a person chose         |
+| Notices written                                             | 42 (few of the dev instance's providers have members)                                              |
+| History rows written                                        | 43, one per service whose sets changed                                                             |
+| KPIs lost, or with a lower necessity                        | 0                                                                                                  |
+| KPIs whose necessity rose                                   | 145 on 43 services: 89 optional → recommended, 37 optional → mandatory, 19 recommended → mandatory |
+| Rows left in `denbi_srp_sync_extra`                         | 0 of 227: every service with rows has an approved record with a mapped category                    |
+| Second run: services, history rows, events, notices written | 0                                                                                                  |
+
+The 6 linked services without a mapped category have no KPI set and no rows, so nothing was left to convert.
 
 ## 9. Sprint 3: UI, journeys, release
 
@@ -325,6 +374,6 @@ caps the result.
 
 ## 12. Out of scope (goes to `docs/backlog.md`)
 
-Dropping `denbi_srp_sync_extra` (the release after `0.23.0`); bulk confirmation of proposed main sets by Admins; the SRP's main
+Dropping `denbi_srp_sync_extra` (the release after `0.23.0`, and only where it is empty); bulk confirmation of proposed main sets by Admins; the SRP's main
 category (spec §8) once the SRP provides it; a reminder in `kpi.ingestion` to confirm (spec open question 2); sets composed of
 other sets (a common baseline); versioning a set's rows for past months; a public v1 field for the sets of a service.

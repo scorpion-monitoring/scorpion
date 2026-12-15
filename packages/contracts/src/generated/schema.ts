@@ -16724,7 +16724,7 @@ export interface paths {
                     page?: string;
                     /** @description Items per page, 1 to 100. */
                     pageSize?: string;
-                    kind?: "invalid-record" | "unknown-status" | "status-reported" | "waiting-for-matching" | "link-broken" | "unknown-host-institute" | "unknown-service-center" | "no-mapped-category" | "several-licences" | "field-rejected" | "logo-failed" | "too-many-extras" | "write-failed" | "identifier-failed" | "mapping-invalid";
+                    kind?: "invalid-record" | "unknown-status" | "status-reported" | "waiting-for-matching" | "link-broken" | "unknown-host-institute" | "unknown-service-center" | "no-mapped-category" | "several-licences" | "field-rejected" | "logo-failed" | "too-many-sets" | "too-many-extras" | "write-failed" | "identifier-failed" | "mapping-invalid";
                 };
                 header?: never;
                 path: {
@@ -16753,7 +16753,7 @@ export interface paths {
                                 /** @description `null` for a problem of the settings. */
                                 srpId: string | null;
                                 serviceName: string | null;
-                                /** @description One of invalid-record, unknown-status, status-reported, waiting-for-matching, link-broken, unknown-host-institute, unknown-service-center, no-mapped-category, several-licences, field-rejected, logo-failed, too-many-extras, write-failed, identifier-failed, mapping-invalid (an older run may hold others). */
+                                /** @description One of invalid-record, unknown-status, status-reported, waiting-for-matching, link-broken, unknown-host-institute, unknown-service-center, no-mapped-category, several-licences, field-rejected, logo-failed, too-many-sets, too-many-extras, write-failed, identifier-failed, mapping-invalid (an older run may hold others). */
                                 kind: string;
                                 detail: string;
                                 /** @description What the sync did about it. */

@@ -1,5 +1,5 @@
 // The field mapping of spec §5, pure: one SRP record → the fields of a `registry.services` create or update, the provider,
-// the consortia, the KPI set and the sets that give its extras, with the problems found on the way. Every value goes through the same parsers the service
+// the consortia and the KPI sets of its categories, with the problems found on the way. Every value goes through the same parsers the service
 // form uses (registry.organisations' field rules, through its public.ts), so a value Scorpion would refuse is reported here
 // and left out, not sent to the service layer to fail there.
 //
@@ -52,9 +52,8 @@ export interface MappedRecord {
   /** The provider organisation, or `undefined` when the label is not mapped. */
   provider: string | undefined;
   consortia: string[];
-  kpiSet: string | undefined;
-  /** The KPI sets of the record's other mapped categories, whose indicators join the service as extras (spec §5.1). */
-  extraSets: string[];
+  /** The slugs of the KPI sets of the record's mapped categories, each once, in the SRP's order; empty without one. */
+  kpiSets: string[];
   /** The SRP's Markdown, kept for a later Markdown description (spec §9); `description` gets the plain text. */
   markdown: string | null;
   problems: { kind: ProblemKind; detail: string }[];
@@ -136,8 +135,8 @@ export function mapRecord(record: SrpSubmission, context: MappingContext): Mappe
       });
   }
 
-  const category = categorySets(record.service_categories, context.categorySets);
-  if (category.kpiSet === undefined)
+  const { mapped: kpiSets } = categorySets(record.service_categories, context.categorySets);
+  if (kpiSets.length === 0)
     problems.push({
       kind: 'no-mapped-category',
       detail:
@@ -150,8 +149,7 @@ export function mapRecord(record: SrpSubmission, context: MappingContext): Mappe
     fields,
     provider,
     consortia,
-    kpiSet: category.kpiSet,
-    extraSets: category.extraSets,
+    kpiSets,
     markdown,
     problems,
   };

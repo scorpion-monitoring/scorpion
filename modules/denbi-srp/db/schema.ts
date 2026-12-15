@@ -144,9 +144,10 @@ export const edamTerm = pgTable(
 );
 
 /**
- * The extra indicators the sync itself gave a service (decision D6 of the plan): the indicators of its other mapped categories'
- * KPI sets. Each run sets the service's extras to (its current extras minus these) plus today's, and stores today's here, so
- * an extra a provider added by hand stays and the extras of a category removed in the SRP go.
+ * The extra indicators the sync gave a service before M16d: the indicators of its other mapped categories' KPI sets. Since then
+ * those sets are additional sets of the service. Nothing is added here any more: the run that converts a service removes these
+ * from its extras and deletes its rows. A service no run has converted yet keeps them (README, "The upgrade"); the table is
+ * dropped once it is empty.
  */
 export const syncExtra = pgTable(
   'denbi_srp_sync_extra',

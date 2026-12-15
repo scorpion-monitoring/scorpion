@@ -1,6 +1,6 @@
 # ADR-0060: `denbi.srp`, the sync of de.NBI services from the SRP
 
-- Status: Accepted
+- Status: Accepted. Decisions 4 and 5 superseded by [ADR-0063](0063-several-kpi-sets-per-service-with-a-main-set.md)
 - Date: 2026-12-10
 - Relates to: [ADR-0004](0004-migration-journal-and-locking.md), [ADR-0052](0052-legacy-migration-snapshot-and-actor.md),
   [ADR-0057](0057-settings-checks-that-need-another-module.md), [ADR-0058](0058-denbi-and-nfdi-profiles.md) (amended
