@@ -666,7 +666,8 @@ policy `service.member` ([ADR-0036](../adr/0036-service-access.md) part 4), nobo
 | `kpiSet` of the create body                                   | not applicable                                                           | the callers who may create the service                                                                                                                                                          | Written with the service or not at all; a `PATCH /services/{id}` that names it is 422. It may say `mainProposed` (the SRP sync does): a creator who marks their own choice as proposed only weakens it. |
 
 The catalogue filter `?kpi-set=<id>` and the facet of the same id show the **name** of a set to every signed-in person who may read the catalogue;
-a set's name is not secret, and the facet lists no service the caller could not already list.
+a set's name is not secret, and the facet lists no service the caller could not already list. The facet `kpi-main` (`?kpi-main=proposed`, M16d) counts the services
+whose main KPI set nobody confirmed, for the same people; the service page shows them the same state.
 
 ### Measurements and ingestion runs (signed-in and token)
 

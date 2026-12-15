@@ -1513,6 +1513,12 @@ What sprint 1 of M16d (the model in `kpi.framework`) found outside its scope. Wh
   set between that read and the write gets it proposed again, if the same run converts the service. It needs the conversion and the click within
   milliseconds, and a service is converted once. Closing it needs a compare-and-set in `serviceKpis.set`.
 
+- **The editor does not say that the sync owns the sets of an SRP-linked service** (sprint 3). A set that a person adds there and that no SRP category gives
+  goes with the next run that visits the record. `kpi.framework` does not know the link, so the page needs a hint from outside, for example a registry to which
+  `denbi.srp` contributes "the sets of this service come from the SRP". It belongs with the read-only SRP fields (SRP sync spec, P2).
+- **A permission for a facet** (sprint 3). `facetEntrySchema` of `registry.services` has only `public`. The filter "Main KPI set: proposed" is meant for the
+  platform team, and every signed-in user gets it. An optional `permission` on the entry, checked for the list and for its counts, would limit it.
+
 ## From the lint split (2026-12-15)
 
 - **The shards of CI are uneven.** On `dev` the end-to-end shards took 267 to 847 s and the unit shards 219 to 410 s (one run, 2026-12). A run takes as

@@ -238,7 +238,8 @@ mapped category of a record gives the service its set, each once (`service/categ
   it is the set of the first mapped category in the order the SRP lists them, marked as **proposed**: the SRP does not say which
   category is the main one, so a manager of the provider or an Admin confirms it. `mainSetOf()` is the only place that chooses.
 - **The additional sets** are the other mapped sets. A set that a person added and that no category gives is removed by the next run
-  that visits the record: the SRP owns the categories.
+  that visits the record: the SRP owns the categories. The editor on the service page does not say so (it does not know the link; backlog), so tell providers:
+  a further category belongs in the SRP, a further indicator can be added in the service.
 - **The extras** are what people chose. The sync does not touch them.
 - A change of the order of the categories writes nothing. A record without a mapped category keeps its sets and extras. A record
   mapped to more than 21 sets keeps them too and is reported (`too-many-sets`).
