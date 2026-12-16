@@ -29,7 +29,12 @@ export const OSIRIS_MAX_RETRY_AFTER_MS = 30_000;
 export const OSIRIS_MAX_BODY_BYTES = 5 * 1024 * 1024;
 /** Rows asked for per page (`limit`). */
 export const OSIRIS_PAGE_SIZE = 100;
-/** A loop guard: 200 pages of 100 rows. */
+/**
+ * Rows asked for per page of the infrastructure list. OSIRIS puts each row's `image` and `logo` into it as base64: 100 rows of
+ * de.NBI's OSIRIS were 11.2 MB (2026-12-16), past `OSIRIS_MAX_BODY_BYTES`; 10 rows are about 1.1 MB.
+ */
+export const OSIRIS_INFRASTRUCTURE_PAGE_SIZE = 10;
+/** A loop guard: 200 pages (20,000 activities, 2,000 infrastructures). */
 export const OSIRIS_MAX_PAGES = 200;
 /** The most rows one page may carry, whatever `limit` asked for. */
 export const OSIRIS_MAX_ROWS_PER_PAGE = 1000;
@@ -279,6 +284,7 @@ export interface OsirisClientOptions {
   backoffMs?: number;
   maxRetryAfterMs?: number;
   maxBodyBytes?: number;
+  /** Rows asked for per page of every list. Default: `OSIRIS_PAGE_SIZE`, and `OSIRIS_INFRASTRUCTURE_PAGE_SIZE` for the infrastructures. */
   pageSize?: number;
   maxPages?: number;
   /** For tests: replaces the wait between attempts. */
@@ -328,7 +334,6 @@ export function createOsirisClient(options: OsirisClientOptions): OsirisClient {
   const backoff = options.backoffMs ?? OSIRIS_BACKOFF_MS;
   const maxRetryAfter = options.maxRetryAfterMs ?? OSIRIS_MAX_RETRY_AFTER_MS;
   const maxBody = options.maxBodyBytes ?? OSIRIS_MAX_BODY_BYTES;
-  const pageSize = Math.max(options.pageSize ?? OSIRIS_PAGE_SIZE, 1);
   const maxPages = options.maxPages ?? OSIRIS_MAX_PAGES;
   const sleep =
     options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
@@ -416,12 +421,14 @@ export function createOsirisClient(options: OsirisClientOptions): OsirisClient {
   /** Every page of a list, with `limit` and `offset`, until the first page's `count` is reached. */
   async function list<T>(
     path: string,
+    defaultPageSize: number,
     parse: (raw: unknown, position: number) => { row: T } | { invalid: OsirisInvalidRow },
     signal: AbortSignal | undefined,
   ): Promise<OsirisListResult<T>> {
     if (osirisBaseUrlProblem(options.baseUrl) !== undefined)
       return { status: 'failed', reason: 'invalid-base-url', pages: 0 };
     if (options.apiKey.trim() === '') return { status: 'failed', reason: 'no-key', pages: 0 };
+    const pageSize = Math.max(options.pageSize ?? defaultPageSize, 1);
     const rows: T[] = [];
     const invalid: OsirisInvalidRow[] = [];
     let count: number | undefined;
@@ -457,7 +464,12 @@ export function createOsirisClient(options: OsirisClientOptions): OsirisClient {
 
   return {
     listInfrastructures(listOptions) {
-      return list('/portfolio/infrastructures', parseInfrastructureRow, listOptions?.signal);
+      return list(
+        '/portfolio/infrastructures',
+        OSIRIS_INFRASTRUCTURE_PAGE_SIZE,
+        parseInfrastructureRow,
+        listOptions?.signal,
+      );
     },
 
     listActivities(infrastructureId, listOptions) {
@@ -465,6 +477,7 @@ export function createOsirisClient(options: OsirisClientOptions): OsirisClient {
         return Promise.resolve({ status: 'failed', reason: 'invalid-id', pages: 0 });
       return list(
         `/portfolio/infrastructure/${encodeURIComponent(infrastructureId)}/activities`,
+        OSIRIS_PAGE_SIZE,
         parseActivityRow,
         listOptions?.signal,
       );
