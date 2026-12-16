@@ -1472,6 +1472,9 @@ What sprint 3 of M16c (the import) found outside its scope.
   and, for some, an `image` with base64 data (about 70 KB for one logo; 135 KB for five rows). With many infrastructures the page
   of 100 could reach the adapter's 5 MB body cap (`too-large`, the run fails). Watch it; if it happens, ask OSIRIS for a smaller
   page or a field list, or lower the page size of that list.
+  **Happened 2026-12-16, done:** the first page of 100 rows was 11.2 MB (`image` and the new `logo`), so the dry run failed with
+  `too-large`. The list is now read 10 rows per page (`OSIRIS_INFRASTRUCTURE_PAGE_SIZE`), about 1.1 MB each. A field list in
+  OSIRIS would still save the download of the images.
 - **Old held removals pile up.** Each run that finds the same removals over the hold limit stores them again (one set per run),
   until an admin decides one; deciding the newest set makes the older ones `stale` at their decision. Sprint 4's page should show
   only the latest undecided set per service, or a run should drop the undecided sets of a service it holds again.

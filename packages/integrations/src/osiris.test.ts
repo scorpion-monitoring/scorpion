@@ -12,6 +12,8 @@ import {
 import {
   createOsirisClient,
   createStubOsirisClient,
+  OSIRIS_INFRASTRUCTURE_PAGE_SIZE,
+  OSIRIS_MAX_BODY_BYTES,
   osirisActivityIdOf,
   osirisBaseUrlProblem,
   osirisUrl,
@@ -329,6 +331,38 @@ describe('createOsirisClient', () => {
       maxBodyBytes: 1000,
     }).osiris.listInfrastructures();
     expect(result).toMatchObject({ status: 'failed', reason: 'too-large' });
+  });
+
+  it('reads infrastructures that carry their images, in small pages below the body cap', async () => {
+    // As de.NBI's OSIRIS answers (2026-12-16): about 112 KB of base64 per row, so 100 rows in one page are past the cap.
+    const image = 'A'.repeat(112 * 1024);
+    const all = Array.from({ length: 105 }, (_, i) => ({
+      id: `infra-${i}`,
+      name: `I ${i}`,
+      image,
+    }));
+    expect(JSON.stringify(all.slice(0, 100)).length).toBeGreaterThan(OSIRIS_MAX_BODY_BYTES);
+    const limits: (string | null)[] = [];
+    const paged = (input: string | URL | Request) => {
+      const { searchParams } = new URL(input instanceof Request ? input.url : input);
+      const limit = searchParams.get('limit');
+      limits.push(limit);
+      const offset = Number(searchParams.get('offset'));
+      return Promise.resolve(
+        Response.json(envelope(all.slice(offset, offset + Number(limit)), all.length)),
+      );
+    };
+    const result = await client({ fetch: paged }).osiris.listInfrastructures();
+    expect(result).toMatchObject({ status: 'complete', count: 105, pages: 11, invalid: [] });
+    if (result.status !== 'complete') throw new Error('not complete');
+    expect(result.rows.map((r) => r.id)).toEqual(all.map((r) => r.id));
+    expect(new Set(limits)).toEqual(new Set([String(OSIRIS_INFRASTRUCTURE_PAGE_SIZE)]));
+  });
+
+  it('asks for 100 activities per page', async () => {
+    const net = scripted(json(envelope(ids(1))));
+    await client(net).osiris.listActivities('x');
+    expect(net.seen.map((s) => new URL(s.url).searchParams.get('limit'))).toEqual(['100']);
   });
 
   it('times out a request that does not answer', async () => {
