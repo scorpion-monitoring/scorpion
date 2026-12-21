@@ -13,10 +13,10 @@
   },
   "dependencies": {
     "@scorpion/contracts": "workspace:*",
-    "@testcontainers/postgresql": "^12.2.2",
-    "jose": "^6.2.18",
+    "@testcontainers/postgresql": "^12.2.3",
+    "jose": "^6.3.1",
     "pg": "^8.23.1",
-    "testcontainers": "^12.2.2"
+    "testcontainers": "^12.2.3"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1"
